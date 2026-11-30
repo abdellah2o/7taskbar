@@ -39,6 +39,9 @@ constexpr UINT_PTR kSweepTimerId = 2;
 constexpr UINT kSweepIntervalMs = 1000;
 // Environ 60 images par seconde ; la présentation est calée sur l'écran.
 constexpr UINT_PTR kFrameTimerId = 3;
+// Tant qu'une fenêtre plein écran existe : suivi du premier plan.
+constexpr UINT_PTR kFullscreenTimerId = 4;
+constexpr UINT kFullscreenIntervalMs = 100;
 constexpr UINT kFrameIntervalMs = 15;
 // Une pulsation d'une seconde reste fluide à 30 images par seconde.
 constexpr UINT kSlowFrameIntervalMs = 31;
@@ -257,8 +260,63 @@ void BarWindow::StartEnforcing() noexcept {
     SetTimer(window_, kEnforceTimerId, kStartupEnforceIntervalMs, nullptr);
 }
 
+bool BarWindow::IsFullscreen(HWND window) const noexcept {
+    if (!window || !IsWindow(window) || !IsWindowVisible(window) || IsIconic(window)) {
+        return false;
+    }
+    DWORD process = 0;
+    GetWindowThreadProcessId(window, &process);
+    if (process == GetCurrentProcessId()) {
+        return false;
+    }
+    // Le bureau recouvre aussi l'écran.
+    wchar_t name[32] = {};
+    GetClassNameW(window, name, static_cast<int>(std::size(name)));
+    if (lstrcmpW(name, L"Progman") == 0 || lstrcmpW(name, L"WorkerW") == 0) {
+        return false;
+    }
+    const HMONITOR monitor = MonitorFromWindow(window_, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    RECT rect{};
+    if (MonitorFromWindow(window, MONITOR_DEFAULTTONULL) != monitor ||
+        !GetMonitorInfoW(monitor, &info) || !GetWindowRect(window, &rect)) {
+        return false;
+    }
+    return Covers({rect.left, rect.top, rect.right, rect.bottom},
+                  {info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right,
+                   info.rcMonitor.bottom});
+}
+
+void BarWindow::UpdateFullscreenLayer() noexcept {
+    if (!active_) {
+        return;
+    }
+    const HWND foreground = GetForegroundWindow();
+    const bool below = IsFullscreen(foreground);
+    if (below) {
+        fullscreenWindow_ = foreground;
+    } else if (fullscreenWindow_ && !IsFullscreen(fullscreenWindow_)) {
+        fullscreenWindow_ = nullptr;  // fermée, réduite ou sortie du plein écran
+    }
+    if (below != belowFullscreen_) {
+        belowFullscreen_ = below;
+        if (below && flyout_) {
+            flyout_->Dismiss();
+        }
+        SetWindowPos(window_, below ? HWND_BOTTOM : HWND_TOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+    // Suivi rapide seulement tant qu'une fenêtre plein écran peut revenir.
+    if (fullscreenWindow_ || fullScreenAppOpen_) {
+        SetTimer(window_, kFullscreenTimerId, kFullscreenIntervalMs, nullptr);
+    } else {
+        KillTimer(window_, kFullscreenTimerId);
+    }
+}
+
 void BarWindow::KeepOnTop() noexcept {
-    if (!active_ || fullScreenAppOpen_ || !IsWindowVisible(window_)) {
+    if (!active_ || belowFullscreen_ || !IsWindowVisible(window_)) {
         return;
     }
     // Seules les fenêtres au-dessus de la barre sont parcourues : elles sont peu
@@ -291,6 +349,7 @@ void BarWindow::Deactivate() noexcept {
     KillTimer(window_, kEnforceTimerId);
     KillTimer(window_, kSweepTimerId);
     KillTimer(window_, kFrameTimerId);
+    KillTimer(window_, kFullscreenTimerId);
     animating_ = false;
     DeregisterShellHookWindow(window_);
     UnregisterHotKey(window_, kQuitHotKeyId);
@@ -325,7 +384,7 @@ void BarWindow::Reposition() noexcept {
                           info.rcMonitor.bottom};
         const Rect bar =
             appBar_.Reserve(screen, ScaleDip(config_->config().barHeight, Dpi()));
-        SetWindowPos(window_, fullScreenAppOpen_ ? HWND_BOTTOM : HWND_TOPMOST, bar.left,
+        SetWindowPos(window_, belowFullscreen_ ? HWND_BOTTOM : HWND_TOPMOST, bar.left,
                      bar.top, bar.right - bar.left, bar.bottom - bar.top, SWP_NOACTIVATE);
     }
 
@@ -540,6 +599,7 @@ void BarWindow::OnShellHook(WPARAM code, HWND target) noexcept {
             if (notification_) {
                 notification_->OnForegroundChanged(GetForegroundWindow());
             }
+            UpdateFullscreenLayer();
             KeepOnTop();
             RefreshButtons();
             break;
@@ -1341,11 +1401,7 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
                 Reposition();
             } else if (wParam == ABN_FULLSCREENAPP) {
                 fullScreenAppOpen_ = lParam != 0;
-                if (fullScreenAppOpen_ && flyout_) {
-                    flyout_->Dismiss();
-                }
-                SetWindowPos(window_, fullScreenAppOpen_ ? HWND_BOTTOM : HWND_TOPMOST, 0, 0,
-                             0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                UpdateFullscreenLayer();
             }
             return 0;
         case WM_MOUSEACTIVATE:
@@ -1382,7 +1438,11 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             if (wParam == kFrameTimerId) {
                 OnFrame();
             }
+            if (wParam == kFullscreenTimerId) {
+                UpdateFullscreenLayer();
+            }
             if (wParam == kSweepTimerId) {
+                UpdateFullscreenLayer();  // plein écran que Windows n'a pas signalé
                 KeepOnTop();
                 ReloadConfig();
                 // Diaporama, image d'Open-Shell : changements sans notification.

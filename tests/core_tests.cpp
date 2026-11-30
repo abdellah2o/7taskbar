@@ -615,6 +615,15 @@ void BackdropTests() {
     Check(odd && odd->blur && odd->barOpacity == 100, "valeurs inconnues ou hors bornes");
 }
 
+void FullscreenTests() {
+    const Rect screen{0, 0, 1920, 1080};
+    Check(Covers(screen, screen) && Covers({-8, -8, 1928, 1088}, screen),
+          "plein ecran, bords compris");
+    Check(!Covers({0, 0, 1920, 1030}, screen), "fenetre agrandie : zone de travail seule");
+    Check(!Covers({1920, 0, 3840, 1080}, screen), "plein ecran sur un autre ecran");
+    Check(!Covers(screen, Rect{}), "ecran vide");
+}
+
 void WallpaperTests() {
     const auto sharp = ParseConfig("{\"blurRadius\": 0}");
     const auto huge = ParseConfig("{\"blurRadius\": 500}");
@@ -720,6 +729,7 @@ int main() {
     LabelAndStartupTests();
     BackdropTests();
     WallpaperTests();
+    FullscreenTests();
     StartButtonTests();
     ExampleConfigTests();
     return failures == 0 ? 0 : 1;
