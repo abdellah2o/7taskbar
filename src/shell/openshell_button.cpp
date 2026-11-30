@@ -7,6 +7,8 @@
 
 #include <atomic>
 
+#include "core/color.h"
+
 using Microsoft::WRL::ComPtr;
 
 namespace seventaskbar {
@@ -23,6 +25,16 @@ std::wstring ReadString(const wchar_t* name) {
                      RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, nullptr, value,
                      &size) != ERROR_SUCCESS) {
         return {};
+    }
+    return value;
+}
+
+std::optional<DWORD> ReadDword(const wchar_t* name) {
+    DWORD value = 0;
+    DWORD size = sizeof(value);
+    if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, name, RRF_RT_REG_DWORD, nullptr, &value,
+                     &size) != ERROR_SUCCESS) {
+        return std::nullopt;
     }
     return value;
 }
@@ -102,6 +114,15 @@ IconPtr LoadOpenShellButton() noexcept {
     } catch (...) {
         return nullptr;
     }
+}
+
+std::optional<std::uint32_t> ReadOpenShellMenuColor() noexcept {
+    const std::optional<DWORD> overridden = ReadDword(L"GlassOverride");
+    const std::optional<DWORD> color = ReadDword(L"GlassColor");
+    if (!overridden || *overridden == 0 || !color) {
+        return std::nullopt;
+    }
+    return ColorRefToArgb(*color);
 }
 
 std::wstring OpenShellButtonFingerprint() noexcept {

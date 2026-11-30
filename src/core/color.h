@@ -20,4 +20,11 @@ constexpr Rgba GlassTint(std::uint32_t argb, float opacity) noexcept {
     return {channel(16), channel(8), channel(0), opacity};
 }
 
+// Couleur au format COLORREF de Windows (0x00BBGGRR), telle qu'Open-Shell
+// l'enregistre, en 0xFFRRGGBB.
+constexpr std::uint32_t ColorRefToArgb(std::uint32_t colorRef) noexcept {
+    return 0xFF000000u | ((colorRef & 0xFFu) << 16) | (colorRef & 0xFF00u) |
+           ((colorRef >> 16) & 0xFFu);
+}
+
 }  // namespace seventaskbar

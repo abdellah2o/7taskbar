@@ -101,6 +101,17 @@ void ColorTests() {
     const Rgba tint = GlassTint(0xC4FF0080u, 0.5f);
     Check(tint.r == 1.0f && tint.g == 0.0f && tint.b == 128.0f / 255.0f && tint.a == 0.5f,
           "teinte depuis ARGB");
+    // Couleur d'Open-Shell (COLORREF) : 16486191 = 0xFB8F2F, soit #2F8FFB.
+    Check(ColorRefToArgb(16486191u) == 0xFF2F8FFBu && ColorRefToArgb(0) == 0xFF000000u,
+          "COLORREF vers ARGB");
+
+    const auto openShell = ParseConfig("{\"color\": \"openshell\"}");
+    const auto own = ParseConfig("{\"color\": \"#102030\"}");
+    const auto automatic = ParseConfig("{\"color\": \"auto\"}");
+    Check(openShell && openShell->openShellColor && !openShell->color && own &&
+              !own->openShellColor && own->color == 0x102030u && automatic &&
+              !automatic->openShellColor && !automatic->color && !Config{}.openShellColor,
+          "couleur openshell");
 }
 
 void EligibilityTests() {
@@ -650,7 +661,7 @@ void WallpaperTests() {
 void ExampleConfigTests() {
     std::ifstream file(SEVENTASKBAR_EXAMPLE_CONFIG, std::ios::binary);
     std::string text{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-    std::erase(text, '');  // fins de ligne de Windows à l'extraction
+    std::erase(text, '\r');  // fins de ligne de Windows à l'extraction
     Check(!text.empty(), "config.example.json lisible");
     Check(text == DefaultConfigText(),
           "config.example.json identique a la configuration par defaut");
