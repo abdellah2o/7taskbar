@@ -155,19 +155,17 @@ void PaintBattery(const Pen& pen, const SystemStatus& status) noexcept {
 
 // Halo sombre et diffus autour des symboles blancs, comme sur la barre de
 // Windows 7 : les symboles sont tracés dans une liste de commandes, leur
-// silhouette est épaissie d'environ un pixel (densité près du symbole), puis
-// largement floutée et peinte en dessous.
-constexpr float kGlyphShadowSigma = 1.8f;  // unités
-constexpr float kGlyphShadowAlpha = 0.85f;
+// silhouette est largement floutée et peinte en dessous, assez légère pour ne
+// pas ressortir de la barre.
+constexpr float kGlyphShadowSigma = 1.6f;  // unités
+constexpr float kGlyphShadowAlpha = 0.55f;
 
 template <typename Paint>
 void PaintWithHalo(ID2D1DeviceContext* context, float u, const Paint& paint) noexcept {
     ComPtr<ID2D1CommandList> glyphs;
     ComPtr<ID2D1Image> previous;
-    ComPtr<ID2D1Effect> dilate;
     ComPtr<ID2D1Effect> shadow;
     if (FAILED(context->CreateCommandList(&glyphs)) ||
-        FAILED(context->CreateEffect(CLSID_D2D1Morphology, &dilate)) ||
         FAILED(context->CreateEffect(CLSID_D2D1Shadow, &shadow))) {
         paint();  // sans ombre plutôt que sans symbole
         return;
@@ -179,13 +177,7 @@ void PaintWithHalo(ID2D1DeviceContext* context, float u, const Paint& paint) noe
     if (FAILED(glyphs->Close())) {
         return;
     }
-    // Noyau impair : la silhouette grossit autant de chaque côté.
-    const UINT kernel = 1u + 2u * static_cast<UINT>(std::max(1.0f, std::round(u)));
-    dilate->SetInput(0, glyphs.Get());
-    dilate->SetValue(D2D1_MORPHOLOGY_PROP_MODE, D2D1_MORPHOLOGY_MODE_DILATE);
-    dilate->SetValue(D2D1_MORPHOLOGY_PROP_WIDTH, kernel);
-    dilate->SetValue(D2D1_MORPHOLOGY_PROP_HEIGHT, kernel);
-    shadow->SetInputEffect(0, dilate.Get());
+    shadow->SetInput(0, glyphs.Get());
     shadow->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, kGlyphShadowSigma * u);
     shadow->SetValue(D2D1_SHADOW_PROP_COLOR,
                      D2D1::Vector4F(0.0f, 0.0f, 0.0f, kGlyphShadowAlpha));
