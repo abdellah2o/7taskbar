@@ -2,7 +2,19 @@
 
 Une AppBar Win32 en C++20 qui vise à remplacer la barre des tâches de Windows 11 par une barre au comportement et au style de Windows 7 (Aero). Projet personnel, conçu pour fonctionner à côté d'[Open-Shell](https://github.com/Open-Shell/Open-Shell-Menu).
 
-**État : M0 (socle).** L'exécutable n'affiche encore rien et ne modifie rien dans Windows.
+**État : M1.** La barre en verre remplace la barre native et propose un bouton Démarrer. Elle n'affiche **pas encore** les fenêtres, l'horloge ni la zone de notification : elle n'est pas utilisable au quotidien.
+
+## Utiliser
+
+Lancer `build/Release/7taskbar.exe`. Pour quitter : clic droit sur la barre, ou **Ctrl+Alt+Maj+Q**. La barre de Windows est alors rétablie. Fermer TranslucentTB et les outils similaires avant.
+
+Si la barre de Windows ne revient pas :
+
+```powershell
+.\build\Release\7taskbar.exe --restore
+```
+
+Détails : [masquage de la barre native](docs/native-taskbar.md).
 
 ## Compiler
 
@@ -27,7 +39,7 @@ L'exécutable est produit dans `build/Release/7taskbar.exe`.
 | Jalon | Contenu | État |
 |---|---|---|
 | M0 | Socle : CMake, CI, licence | fait ([note](docs/m0.md)) |
-| M1 | AppBar en verre, zone de travail, barre native masquée et restaurée | à faire |
+| M1 | AppBar en verre, zone de travail, barre native masquée et restaurée | fait ([note](docs/m1.md)) |
 | M2 | Boutons de tâches | à faire |
 | M3 | Apparence Windows 7 | à faire |
 | M4 | Regroupement, épingles, menu, glisser-déposer | à faire |

@@ -3,36 +3,38 @@
 #include <shellapi.h>
 
 #include <memory>
-#include <new>
 #include <string_view>
-#include <type_traits>
 #include <vector>
 
+#include "app_ids.h"
+#include "appbar/native_taskbar.h"
+#include "appbar/watchdog.h"
 #include "core/command_line.h"
+#include "ui/bar_window.h"
+#include "win/handles.h"
 
 namespace {
 
-constexpr wchar_t kInstanceMutexName[] = L"Local\\7taskbar.SingleInstance";
+using seventaskbar::Command;
+using seventaskbar::CommandLine;
+using seventaskbar::UniqueHandle;
 
 constexpr int kExitOk = 0;
 constexpr int kExitError = 1;
 constexpr int kExitBadArguments = 2;
 
-struct HandleCloser {
-    void operator()(HANDLE handle) const noexcept { CloseHandle(handle); }
-};
-using UniqueHandle = std::unique_ptr<std::remove_pointer_t<HANDLE>, HandleCloser>;
+constexpr DWORD kCloseTimeoutMs = 5000;
 
 struct LocalMemoryFreer {
     void operator()(void* memory) const noexcept { LocalFree(memory); }
 };
 
-seventaskbar::Command ReadCommand() {
+CommandLine ReadCommandLine() {
     int count = 0;
     const std::unique_ptr<LPWSTR[], LocalMemoryFreer> argv(
         CommandLineToArgvW(GetCommandLineW(), &count));
     if (!argv) {
-        return seventaskbar::Command::Invalid;
+        return {};
     }
     std::vector<std::wstring_view> args;
     for (int i = 1; i < count; ++i) {
@@ -41,32 +43,73 @@ seventaskbar::Command ReadCommand() {
     return seventaskbar::ParseCommandLine(args);
 }
 
+// Ferme l'instance en cours, de force si elle ne répond pas.
+void StopRunningInstance() noexcept {
+    const HWND window = FindWindowW(seventaskbar::kBarWindowClass, nullptr);
+    if (!window) {
+        return;
+    }
+    DWORD processId = 0;
+    GetWindowThreadProcessId(window, &processId);
+    const UniqueHandle process(
+        OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, FALSE, processId));
+    PostMessageW(window, WM_CLOSE, 0, 0);
+    if (process && WaitForSingleObject(process.get(), kCloseTimeoutMs) != WAIT_OBJECT_0) {
+        TerminateProcess(process.get(), kExitError);
+        WaitForSingleObject(process.get(), kCloseTimeoutMs);
+    }
+}
+
+int RunBar(HINSTANCE instance) noexcept {
+    const UniqueHandle mutex(
+        CreateMutexW(nullptr, FALSE, seventaskbar::kInstanceMutexName));
+    if (!mutex) {
+        return kExitError;
+    }
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        return kExitOk;
+    }
+
+    seventaskbar::BarWindow bar;
+    if (!bar.Create(instance)) {
+        return kExitError;
+    }
+    // Sans filet de sécurité, on ne touche pas à la barre native.
+    if (!seventaskbar::watchdog::Start() || !bar.Activate()) {
+        MessageBoxW(nullptr,
+                    L"7taskbar n'a pas pu démarrer. La barre des tâches de Windows "
+                    L"n'a pas été remplacée.",
+                    L"7taskbar", MB_ICONERROR | MB_OK);
+        return kExitError;
+    }
+
+    MSG message{};
+    while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+    return static_cast<int>(message.wParam);
+}
+
 }  // namespace
 
-int WINAPI wWinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ PWSTR, _In_ int) {
+int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR, _In_ int) {
     try {
-        switch (ReadCommand()) {
-            case seventaskbar::Command::Invalid:
-                return kExitBadArguments;
-            case seventaskbar::Command::Restore:
-                // M0 ne modifie rien dans Windows : il n'y a rien à restaurer.
-                // La restauration de la barre native arrive avec M1.
-                return kExitOk;
-            case seventaskbar::Command::Run:
+        const CommandLine commandLine = ReadCommandLine();
+        switch (commandLine.command) {
+            case Command::Run:
+                return RunBar(instance);
+            case Command::Restore:
+                StopRunningInstance();
+                return seventaskbar::native_taskbar::Restore() ? kExitOk : kExitError;
+            case Command::Watchdog:
+                return seventaskbar::watchdog::Run(commandLine.parentHandle,
+                                                   commandLine.readyHandle);
+            case Command::Invalid:
                 break;
         }
-
-        const UniqueHandle instance(CreateMutexW(nullptr, FALSE, kInstanceMutexName));
-        if (!instance) {
-            return kExitError;
-        }
-        if (GetLastError() == ERROR_ALREADY_EXISTS) {
-            return kExitOk;
-        }
-
-        // La barre elle-même (AppBar, rendu) arrive avec M1.
-        return kExitOk;
-    } catch (const std::bad_alloc&) {
+        return kExitBadArguments;
+    } catch (...) {
         return kExitError;
     }
 }
