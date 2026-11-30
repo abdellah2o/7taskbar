@@ -62,6 +62,12 @@ private:
     // tout, y compris des fenêtres « toujours au premier plan » : la barre est
     // remise au-dessus si une fenêtre ordinaire la recouvre.
     void KeepOnTop() noexcept;
+    // Plein écran : la barre passe sous une application en plein écran tant que
+    // celle-ci est au premier plan, et revient au-dessus dès qu'autre chose prend
+    // la main (menu Démarrer, Alt+Tab...), comme sur Windows 7.
+    void UpdateFullscreenLayer() noexcept;
+    // La fenêtre, visible et non réduite, recouvre tout l'écran de la barre.
+    bool IsFullscreen(HWND window) const noexcept;
 
     int Dpi() const noexcept;
     int IconSize() const noexcept;
@@ -145,7 +151,9 @@ private:
     bool listBusy_ = false;  // une opération sur la liste est en cours
     bool animating_ = false;
     bool slowFrames_ = false;
-    bool fullScreenAppOpen_ = false;
+    bool fullScreenAppOpen_ = false;  // signalé par Windows (ABN_FULLSCREENAPP)
+    bool belowFullscreen_ = false;    // la barre est sous l'application plein écran
+    HWND fullscreenWindow_ = nullptr;  // dernière fenêtre vue en plein écran
     bool orbHover_ = false;
     bool orbPressed_ = false;
     Fade orbHoverFade_;

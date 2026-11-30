@@ -26,6 +26,13 @@ struct Size {
     friend constexpr bool operator==(const Size&, const Size&) = default;
 };
 
+// `window` recouvre entièrement `area` (fenêtre en plein écran sur un écran).
+constexpr bool Covers(const Rect& window, const Rect& area) noexcept {
+    return area.right > area.left && area.bottom > area.top && window.left <= area.left &&
+           window.top <= area.top && window.right >= area.right &&
+           window.bottom >= area.bottom;
+}
+
 // Bande de `height` pixels collée au bord bas de `area`. Sert à la proposition
 // envoyée avec ABM_QUERYPOS, puis à recadrer le rectangle que le système a
 // ajusté (son bord bas peut remonter, la hauteur doit être rétablie).
