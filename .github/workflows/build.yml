@@ -15,7 +15,7 @@ jobs:
       matrix:
         config: [debug, release]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Configurer
         run: cmake --preset msvc
       - name: Compiler
