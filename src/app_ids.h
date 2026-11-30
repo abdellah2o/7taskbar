@@ -38,4 +38,8 @@ inline constexpr unsigned kQueryZoneCountMessage = 0x8000 + 140;
 inline constexpr unsigned kQueryZoneItemMessage = kQueryZoneCountMessage + 1;
 inline constexpr unsigned kQueryHostedCountMessage = kQueryZoneCountMessage + 2;
 
+// Nombre d'images du dessous de la barre composées depuis le lancement
+// (fenêtres floutées sous la barre) : sert à mesurer la cadence réelle.
+inline constexpr unsigned kQueryBehindFramesMessage = 0x8000 + 160;
+
 }  // namespace seventaskbar

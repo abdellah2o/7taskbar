@@ -837,7 +837,7 @@ std::vector<HWND> BarWindow::WindowsBehindBar(const Rect& bar) const {
     return search.found;
 }
 
-bool BarWindow::RefreshBehind() noexcept {
+bool BarWindow::RefreshBehind(bool enumerate) noexcept {
     static std::uint64_t nextId = 0x2000000000000000ull;  // à part des autres images
     const Config* config = config_ ? &config_->config() : nullptr;
     RECT window{};
@@ -847,9 +847,19 @@ bool BarWindow::RefreshBehind() noexcept {
     std::vector<HWND> windows;
     if (wanted) {
         try {
-            windows = WindowsBehindBar(bar);
+            if (enumerate) {
+                // Parcourir toutes les fenêtres coûte : pas à chaque image.
+                behindWindows_ = WindowsBehindBar(bar);
+            } else {
+                std::erase_if(behindWindows_, [](HWND w) {
+                    return !IsWindow(w) || !IsWindowVisible(w) || IsIconic(w);
+                });
+            }
+            windows = behindWindows_;
         } catch (...) {
         }
+    } else {
+        behindWindows_.clear();
     }
     MONITORINFO info{};
     info.cbSize = sizeof(info);
@@ -897,6 +907,7 @@ bool BarWindow::RefreshBehind() noexcept {
         capturer_.Compose(strip);
         strip.id = nextId++;
         behind_ = std::make_shared<const WallpaperStrip>(std::move(strip));
+        ++behindFrames_;
     } catch (...) {
         return false;
     }
@@ -918,10 +929,9 @@ double BarWindow::RefreshRate() const noexcept {
 }
 
 void BarWindow::OnBehindTimer() noexcept {
-    if (behindPacer_.running()) {
-        return;  // le rythme de l'écran s'en charge
-    }
-    const bool changed = RefreshBehind();
+    // Recherche des fenêtres sous la barre ; entre deux, le rythme de l'écran
+    // reprend leurs images.
+    const bool changed = RefreshBehind(true);
     if (behind_) {
         behindPacer_.Start(window_, kBehindFrameMessage, RefreshRate());
     }
@@ -932,7 +942,7 @@ void BarWindow::OnBehindTimer() noexcept {
 
 void BarWindow::OnBehindFrame() noexcept {
     behindPacer_.Acknowledge();
-    const bool changed = RefreshBehind();
+    const bool changed = RefreshBehind(false);
     if (!behind_) {
         behindPacer_.Stop();  // plus de fenêtre dessous : détection lente
     }
@@ -1608,6 +1618,8 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
         case kQueryButtonWindowCountMessage:
         case kQueryButtonSpanMessage:
             return HandleQuery(message, static_cast<std::size_t>(wParam));
+        case kQueryBehindFramesMessage:
+            return static_cast<LRESULT>(behindFrames_);
         case kQueryZoneCountMessage:
         case kQueryZoneItemMessage:
         case kQueryHostedCountMessage:
