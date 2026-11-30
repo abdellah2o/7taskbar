@@ -13,6 +13,7 @@
 #include "render/renderer.h"
 #include "shell/config_store.h"
 #include "ui/button_list.h"
+#include "ui/notification_area.h"
 #include "ui/thumbnail_flyout.h"
 
 namespace seventaskbar {
@@ -89,6 +90,11 @@ private:
     // Fenêtres et position d'un bouton, pour le panneau des miniatures.
     std::optional<FlyoutSource> FlyoutSourceFor(std::uint64_t id) const;
     void UpdateFlyoutStyle() noexcept;
+    void CreateNotificationArea(HINSTANCE instance) noexcept;
+    void ApplyNotificationConfig() noexcept;
+    // Recalcule la zone de droite et renvoie la limite des boutons.
+    void LayoutNotificationArea() noexcept;
+    bool InNotificationArea(int x, int y) const noexcept;
     std::uint32_t GlassColor() const noexcept;
 
     HWND window_ = nullptr;
@@ -97,6 +103,7 @@ private:
     std::unique_ptr<ConfigStore> config_;
     std::unique_ptr<ButtonList> list_;
     std::unique_ptr<ThumbnailFlyout> flyout_;
+    std::unique_ptr<NotificationArea> notification_;
     Drag drag_;
     UINT taskbarCreatedMessage_ = 0;
     UINT shellHookMessage_ = 0;
@@ -108,6 +115,8 @@ private:
     int startupTicksLeft_ = 0;
     bool active_ = false;
     bool positioning_ = false;
+    bool nativeHeld_ = false;  // barre native volontairement visible
+    int ownBroadcasts_ = 0;    // TaskbarCreated que nous avons nous-mêmes envoyés
     bool listBusy_ = false;  // une opération sur la liste est en cours
     bool animating_ = false;
     bool fullScreenAppOpen_ = false;

@@ -9,6 +9,7 @@ inline constexpr wchar_t kStateMutexName[] = L"Local\\7taskbar.NativeTaskbarStat
 inline constexpr wchar_t kBarWindowClass[] = L"7taskbar.Bar";
 inline constexpr wchar_t kFlyoutWindowClass[] = L"7taskbar.Thumbnails";
 inline constexpr wchar_t kPeekWindowClass[] = L"7taskbar.Peek";
+inline constexpr wchar_t kOverflowWindowClass[] = L"7taskbar.Overflow";
 
 // Messages de diagnostic en lecture seule, utilisés par les essais. wParam est
 // l'indice du bouton (sauf pour le nombre de boutons).
@@ -26,5 +27,11 @@ inline constexpr unsigned kQueryFlyoutCountMessage = 0x8000 + 120;
 inline constexpr unsigned kQueryFlyoutWindowMessage = kQueryFlyoutCountMessage + 1;
 inline constexpr unsigned kQueryFlyoutImageMessage = kQueryFlyoutCountMessage + 2;
 inline constexpr unsigned kQueryFlyoutCloseMessage = kQueryFlyoutCountMessage + 3;
+
+// Zone de droite : nombre d'éléments ; type et centre d'un élément ; nombre
+// d'icônes hébergées (-1 si l'hébergement est inactif).
+inline constexpr unsigned kQueryZoneCountMessage = 0x8000 + 140;
+inline constexpr unsigned kQueryZoneItemMessage = kQueryZoneCountMessage + 1;
+inline constexpr unsigned kQueryHostedCountMessage = kQueryZoneCountMessage + 2;
 
 }  // namespace seventaskbar

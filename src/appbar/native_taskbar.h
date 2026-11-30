@@ -1,8 +1,32 @@
 #pragma once
 
+#include <windows.h>
+
 // Masquage et restauration de la barre native de Windows 11.
 // Voir docs/native-taskbar.md.
 namespace seventaskbar::native_taskbar {
+
+// Propriété des fenêtres de 7taskbar qui portent le nom de classe de la barre
+// native (hébergement de la zone de notification) : elles doivent être ignorées.
+inline constexpr wchar_t kOwnWindowProperty[] = L"7taskbar.OwnTrayWindow";
+
+// La barre principale de Windows, ou nullptr.
+HWND FindNative() noexcept;
+
+// Fait reculer notre fenêtre d'hébergement le temps d'un appel SHAppBarMessage
+// fait par 7taskbar lui-même. Lors des essais, ces appels passés à travers elle
+// répondaient « succès » sans effet (ceux des autres programmes passaient). Sans
+// hébergement, la garde ne fait rien.
+class DirectShellCall {
+public:
+    DirectShellCall() noexcept;
+    ~DirectShellCall();
+    DirectShellCall(const DirectShellCall&) = delete;
+    DirectShellCall& operator=(const DirectShellCall&) = delete;
+
+private:
+    HWND lowered_ = nullptr;
+};
 
 // Enregistre l'état d'origine sur disque, puis active le masquage automatique
 // et masque les fenêtres de la barre. Ne modifie rien si l'enregistrement échoue.

@@ -1,0 +1,550 @@
+#include "ui/notification_area.h"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+#include "app_ids.h"
+#include "core/geometry.h"
+
+namespace seventaskbar {
+namespace {
+
+constexpr UINT_PTR kPeekTimerId = 20;
+constexpr UINT_PTR kRevealTimerId = 21;
+constexpr UINT kRevealPollMs = 150;
+// Sans prise de focus après ce délai, ou au bout de la durée maximale, la barre
+// native est remasquée.
+constexpr ULONGLONG kRevealGraceMs = 1500;
+constexpr ULONGLONG kRevealMaxMs = 120000;
+constexpr int kClockPaddingDip = 8;
+
+// Touche Windows + `key` : calendrier (N), réglages rapides (A), zone de
+// notification (B).
+void SendWindowsShortcut(WORD key) noexcept {
+    INPUT inputs[4]{};
+    for (INPUT& input : inputs) {
+        input.type = INPUT_KEYBOARD;
+    }
+    inputs[0].ki.wVk = VK_LWIN;
+    inputs[1].ki.wVk = key;
+    inputs[2].ki.wVk = key;
+    inputs[2].ki.dwFlags = KEYEVENTF_KEYUP;
+    inputs[3].ki.wVk = VK_LWIN;
+    inputs[3].ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(4, inputs, sizeof(INPUT));
+}
+
+// La fenêtre appartient-elle à la barre native, ou à l'un de ses menus ?
+bool IsExplorerTray(HWND window) noexcept {
+    wchar_t name[96] = {};
+    GetClassNameW(window, name, static_cast<int>(std::size(name)));
+    const std::wstring_view cls = name;
+    return cls == L"Shell_TrayWnd" || cls == L"Shell_SecondaryTrayWnd" ||
+           cls == L"TopLevelWindowForOverflowXamlIsland" ||
+           cls == L"NotifyIconOverflowWindow" || cls == L"#32768" ||
+           cls == L"Xaml_WindowedPopupClass";
+}
+
+}  // namespace
+
+NotificationArea::~NotificationArea() {
+    Shutdown();
+    if (tooltip_) {
+        DestroyWindow(tooltip_);
+    }
+}
+
+bool NotificationArea::Create(HINSTANCE instance, Host host) {
+    instance_ = instance;
+    host_ = std::move(host);
+    const INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_WIN95_CLASSES};
+    InitCommonControlsEx(&controls);
+    tooltip_ = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr,
+                               WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, 0, 0, 0, 0,
+                               host_.window, nullptr, instance, nullptr);
+    overflow_.Create(instance, [this](std::uint64_t key, UINT message, POINT anchor) {
+        if (tray_) {
+            tray_->SendMouse(key, message, anchor);
+        }
+        if (message == WM_LBUTTONUP || message == WM_RBUTTONUP) {
+            overflow_.Hide();
+        }
+    });
+    peek_.Create(instance);
+    clock_ = ReadClock();
+    status_ = reader_.Read();
+    return true;
+}
+
+void NotificationArea::Shutdown() noexcept {
+    PointPeek(false);
+    peekIntent_.Dismiss();
+    UpdatePeek();
+    EndReveal();
+    overflow_.Hide();
+    wantHost_ = false;
+    StopHost();
+}
+
+void NotificationArea::ApplyConfig(const Config& config,
+                                   std::uint32_t colorization) noexcept {
+    colorization_ = colorization;
+    showSystemIcons_ = config.systemIcons;
+    visibleTrayIcons_ = config.trayVisibleIcons;
+    aeroPeek_ = config.aeroPeek;
+    wantHost_ = config.experimentalTrayHost;
+    if (wantHost_ && !tray_) {
+        StartHost();
+    } else if (!wantHost_ && tray_) {
+        StopHost();
+    }
+}
+
+void NotificationArea::StartHost() noexcept {
+    try {
+        auto host = std::make_unique<TrayHost>();
+        if (!host->Start(instance_, BarRect(), [this] {
+                RefreshHostIcons();
+                if (host_.redraw) {
+                    host_.redraw();
+                }
+            })) {
+            return;
+        }
+        tray_ = std::move(host);
+        TrayHost::AskForIcons();
+    } catch (...) {
+    }
+}
+
+void NotificationArea::StopHost() noexcept {
+    overflow_.Hide();
+    tray_.reset();
+    trayIcons_.clear();
+}
+
+void NotificationArea::RefreshHostIcons() noexcept {
+    try {
+        trayIcons_ = tray_ ? tray_->VisibleIcons() : std::vector<TrayHost::Icon>{};
+    } catch (...) {
+    }
+}
+
+void NotificationArea::EnforceHost() noexcept {
+    if (tray_) {
+        tray_->Place(BarRect());
+    }
+}
+
+void NotificationArea::OnBarMoved() noexcept {
+    overflow_.Hide();
+    EnforceHost();
+}
+
+Rect NotificationArea::BarRect() const noexcept {
+    RECT r{};
+    GetWindowRect(host_.window, &r);
+    return {r.left, r.top, r.right, r.bottom};
+}
+
+bool NotificationArea::Update() noexcept {
+    bool changed = false;
+    try {
+        ClockText clock = ReadClock();
+        if (clock.time != clock_.time || clock.date != clock_.date) {
+            clock_ = std::move(clock);
+            changed = true;
+        }
+    } catch (...) {
+    }
+    const SystemStatus status = reader_.Read();
+    if (status != status_) {
+        status_ = status;
+        changed = true;
+    }
+    if (tray_ && tray_->Prune()) {
+        RefreshHostIcons();
+        changed = true;
+    }
+    return changed;
+}
+
+std::vector<SystemIconKind> NotificationArea::SystemIcons() const {
+    std::vector<SystemIconKind> icons;
+    if (showSystemIcons_) {
+        if (status_.hasBattery) {
+            icons.push_back(SystemIconKind::Battery);
+        }
+        icons.push_back(SystemIconKind::Network);
+        icons.push_back(SystemIconKind::Volume);
+    }
+    return icons;
+}
+
+int NotificationArea::Layout(int width, int height, int dpi) noexcept {
+    try {
+        const RightZoneMetrics dip;
+        const RightZoneMetrics metrics{ScaleDip(dip.arrow, dpi), ScaleDip(dip.icon, dpi),
+                                       ScaleDip(dip.gap, dpi),
+                                       ScaleDip(dip.showDesktop, dpi)};
+        RightZoneContent content;
+        content.systemIcons = static_cast<int>(SystemIcons().size());
+        content.trayIcons =
+            std::min(visibleTrayIcons_, static_cast<int>(trayIcons_.size()));
+        content.clockWidth =
+            static_cast<int>(std::ceil(
+                MeasureClock(text_, clock_.time, clock_.date, dpi))) +
+            ScaleDip(kClockPaddingDip, dpi);
+        RightZoneLayout next = LayoutRightZone(width, height, metrics, content);
+        if (next.items.size() != layout_.items.size()) {
+            hover_ = pressed_ = -1;
+        }
+        layout_ = std::move(next);
+        UpdateTooltips();
+    } catch (...) {
+        layout_.left = width;
+        layout_.items.clear();
+    }
+    return layout_.left;
+}
+
+NotificationVisual NotificationArea::Visual() const {
+    NotificationVisual visual;
+    visual.time = clock_.time;
+    visual.date = clock_.date;
+    visual.status = status_;
+    const std::vector<SystemIconKind> system = SystemIcons();
+    for (std::size_t i = 0; i < layout_.items.size(); ++i) {
+        ZoneItemVisual item;
+        item.item = layout_.items[i];
+        item.hover = static_cast<int>(i) == hover_;
+        item.pressed = item.hover && static_cast<int>(i) == pressed_;
+        const auto index = static_cast<std::size_t>(item.item.index);
+        if (item.item.kind == ZoneKind::SystemIcon && index < system.size()) {
+            item.system = system[index];
+        }
+        if (item.item.kind == ZoneKind::TrayIcon && index < trayIcons_.size()) {
+            item.icon = trayIcons_[index].image;
+        }
+        visual.items.push_back(std::move(item));
+    }
+    return visual;
+}
+
+const ZoneItem* NotificationArea::ItemAt(int x, int y) const noexcept {
+    for (const ZoneItem& item : layout_.items) {
+        const Rect& r = item.bounds;
+        if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) {
+            return &item;
+        }
+    }
+    return nullptr;
+}
+
+POINT NotificationArea::ScreenAnchor(const ZoneItem& item) const noexcept {
+    POINT point{(item.bounds.left + item.bounds.right) / 2, 0};
+    ClientToScreen(host_.window, &point);
+    return point;
+}
+
+void NotificationArea::OnMouseMove(int x, int y) noexcept {
+    const ZoneItem* item = ItemAt(x, y);
+    const int index = item ? static_cast<int>(item - layout_.items.data()) : -1;
+    PointPeek(item && item->kind == ZoneKind::ShowDesktop);
+    if (item && item->kind == ZoneKind::TrayIcon && tray_ &&
+        static_cast<std::size_t>(item->index) < trayIcons_.size()) {
+        POINT cursor{x, y};
+        ClientToScreen(host_.window, &cursor);
+        tray_->SendMouse(trayIcons_[static_cast<std::size_t>(item->index)].key,
+                         WM_MOUSEMOVE, cursor);
+    }
+    if (index != hover_) {
+        hover_ = index;
+        if (host_.redraw) {
+            host_.redraw();
+        }
+    }
+}
+
+void NotificationArea::OnMouseLeave() noexcept {
+    PointPeek(false);
+    if (hover_ != -1) {
+        hover_ = -1;
+        if (host_.redraw) {
+            host_.redraw();
+        }
+    }
+}
+
+void NotificationArea::OnMouseButton(UINT button, int x, int y) noexcept {
+    const ZoneItem* found = ItemAt(x, y);
+    const int index = found ? static_cast<int>(found - layout_.items.data()) : -1;
+    if (found && found->kind == ZoneKind::TrayIcon) {
+        // Les icônes d'applications reçoivent chaque évènement.
+        if (tray_ && static_cast<std::size_t>(found->index) < trayIcons_.size()) {
+            POINT cursor{x, y};
+            ClientToScreen(host_.window, &cursor);
+            tray_->SendMouse(trayIcons_[static_cast<std::size_t>(found->index)].key, button,
+                             cursor);
+        }
+    }
+    if (button == WM_LBUTTONDOWN || button == WM_RBUTTONDOWN) {
+        pressed_ = index;
+    } else if (button == WM_LBUTTONUP || button == WM_RBUTTONUP) {
+        const bool clicked = index >= 0 && index == pressed_;
+        pressed_ = -1;
+        if (clicked) {
+            const ZoneItem item = *found;
+            Click(item, button);
+        }
+    }
+    if (host_.redraw) {
+        host_.redraw();
+    }
+}
+
+void NotificationArea::Click(const ZoneItem& item, UINT button) noexcept {
+    const bool left = button == WM_LBUTTONUP;
+    switch (item.kind) {
+        case ZoneKind::Clock:
+            if (left) {
+                SendWindowsShortcut('N');
+            }
+            break;
+        case ZoneKind::SystemIcon:
+            if (left) {
+                SendWindowsShortcut('A');
+            }
+            break;
+        case ZoneKind::ShowDesktop:
+            if (left) {
+                peekIntent_.Dismiss(1);
+                UpdatePeek();
+                ToggleDesktop();
+            }
+            break;
+        case ZoneKind::Arrow:
+            // Avec l'hébergement, la flèche ouvre les icônes en trop ; sinon, ou
+            // par un clic droit, elle fait remonter la barre native.
+            if (left && static_cast<int>(trayIcons_.size()) > visibleTrayIcons_) {
+                ToggleOverflow();
+            } else {
+                RevealNative();
+            }
+            break;
+        case ZoneKind::TrayIcon:
+            break;
+    }
+}
+
+void NotificationArea::ToggleOverflow() noexcept {
+    if (overflow_.visible()) {
+        overflow_.Hide();
+        return;
+    }
+    try {
+        const std::vector<TrayHost::Icon> rest(
+            trayIcons_.begin() + std::min<std::ptrdiff_t>(
+                                     visibleTrayIcons_,
+                                     static_cast<std::ptrdiff_t>(trayIcons_.size())),
+            trayIcons_.end());
+        for (const ZoneItem& item : layout_.items) {
+            if (item.kind == ZoneKind::Arrow) {
+                overflow_.Show(rest, ScreenAnchor(item), colorization_);
+            }
+        }
+    } catch (...) {
+    }
+}
+
+// La barre native, laissée en masquage automatique, remonte avec Win+B. Elle est
+// remasquée dès que le focus la quitte.
+void NotificationArea::RevealNative() noexcept {
+    if (revealing_ || !host_.holdNative) {
+        return;
+    }
+    revealing_ = true;
+    revealTookFocus_ = false;
+    revealedAt_ = GetTickCount64();
+    host_.holdNative(true);
+    SendWindowsShortcut('B');
+    SetTimer(host_.window, kRevealTimerId, kRevealPollMs, nullptr);
+}
+
+void NotificationArea::EndReveal() noexcept {
+    if (!revealing_) {
+        return;
+    }
+    revealing_ = false;
+    KillTimer(host_.window, kRevealTimerId);
+    if (host_.holdNative) {
+        host_.holdNative(false);
+    }
+}
+
+void NotificationArea::PointPeek(bool overShowDesktop) noexcept {
+    const auto now = static_cast<std::int64_t>(GetTickCount64());
+    peekIntent_.Point(overShowDesktop && aeroPeek_ ? 1 : 0, false, now);
+    if (const auto deadline = peekIntent_.deadline()) {
+        SetTimer(host_.window, kPeekTimerId,
+                 static_cast<UINT>(std::max<std::int64_t>(USER_TIMER_MINIMUM,
+                                                          *deadline - now)),
+                 nullptr);
+    }
+}
+
+void NotificationArea::UpdatePeek() noexcept {
+    const bool wanted = peekIntent_.shown() != 0 && aeroPeek_;
+    if (wanted == peeking_) {
+        return;
+    }
+    peeking_ = wanted;
+    if (!wanted) {
+        peek_.Hide();
+        return;
+    }
+    try {
+        peek_.Show(nullptr, host_.windows ? host_.windows() : std::vector<HWND>{},
+                   host_.window);
+    } catch (...) {
+        peeking_ = false;
+    }
+}
+
+bool NotificationArea::OnTimer(UINT_PTR id) noexcept {
+    if (id == kPeekTimerId) {
+        const auto now = static_cast<std::int64_t>(GetTickCount64());
+        if (peekIntent_.Tick(now)) {
+            UpdatePeek();
+        }
+        if (!peekIntent_.deadline()) {
+            KillTimer(host_.window, kPeekTimerId);
+        }
+        return true;
+    }
+    if (id == kRevealTimerId) {
+        const ULONGLONG elapsed = GetTickCount64() - revealedAt_;
+        const bool onTray = IsExplorerTray(GetForegroundWindow());
+        revealTookFocus_ = revealTookFocus_ || onTray;
+        const bool left = revealTookFocus_ && !onTray;
+        const bool never = !revealTookFocus_ && elapsed > kRevealGraceMs;
+        if (left || never || elapsed > kRevealMaxMs) {
+            EndReveal();
+        }
+        return true;
+    }
+    return false;
+}
+
+void NotificationArea::OnForegroundChanged(HWND foreground) noexcept {
+    if (foreground && foreground != host_.window) {
+        overflow_.Hide();
+    }
+}
+
+// --- Infobulles ---
+
+std::wstring NotificationArea::TooltipText(std::size_t index) const {
+    if (index >= layout_.items.size()) {
+        return {};
+    }
+    const ZoneItem& item = layout_.items[index];
+    const auto position = static_cast<std::size_t>(item.index);
+    switch (item.kind) {
+        case ZoneKind::Clock:
+            return clock_.tooltip;
+        case ZoneKind::ShowDesktop:
+            return L"Afficher le bureau";
+        case ZoneKind::Arrow:
+            return tray_ ? L"Icônes masquées (clic droit : barre de Windows)"
+                         : L"Afficher la zone de notification de Windows";
+        case ZoneKind::TrayIcon:
+            return position < trayIcons_.size() ? trayIcons_[position].tip : L"";
+        case ZoneKind::SystemIcon: {
+            const std::vector<SystemIconKind> system = SystemIcons();
+            if (position >= system.size()) {
+                return {};
+            }
+            if (system[position] == SystemIconKind::Volume) {
+                if (!status_.hasAudio) {
+                    return L"Aucun périphérique audio";
+                }
+                return status_.muted
+                           ? L"Son coupé"
+                           : L"Volume : " + std::to_wstring(status_.volume) + L" %";
+            }
+            if (system[position] == SystemIconKind::Battery) {
+                return L"Batterie : " + std::to_wstring(status_.battery) + L" %" +
+                       (status_.charging ? L" (sur secteur)" : L"");
+            }
+            return status_.network == NetworkKind::Wired      ? L"Réseau filaire"
+                   : status_.network == NetworkKind::Wireless ? L"Réseau sans fil"
+                                                              : L"Aucun réseau";
+        }
+    }
+    return {};
+}
+
+void NotificationArea::UpdateTooltips() noexcept {
+    if (!tooltip_) {
+        return;
+    }
+    try {
+        std::vector<Rect> rects;
+        for (const ZoneItem& item : layout_.items) {
+            rects.push_back(item.bounds);
+        }
+        if (rects == tooltipRects_) {
+            return;
+        }
+        TOOLINFOW tool{};
+        tool.cbSize = TTTOOLINFOW_V2_SIZE;
+        tool.hwnd = host_.window;
+        for (std::size_t i = 0; i < tooltipRects_.size(); ++i) {
+            tool.uId = i + 1;
+            SendMessageW(tooltip_, TTM_DELTOOLW, 0, reinterpret_cast<LPARAM>(&tool));
+        }
+        for (std::size_t i = 0; i < rects.size(); ++i) {
+            tool.uFlags = TTF_SUBCLASS;
+            tool.uId = i + 1;
+            tool.rect = {rects[i].left, rects[i].top, rects[i].right, rects[i].bottom};
+            tool.lpszText = LPSTR_TEXTCALLBACKW;
+            SendMessageW(tooltip_, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&tool));
+        }
+        tooltipRects_ = std::move(rects);
+    } catch (...) {
+    }
+}
+
+bool NotificationArea::OnNotify(NMHDR* header) noexcept {
+    if (!header || header->hwndFrom != tooltip_ || header->code != TTN_GETDISPINFOW ||
+        header->idFrom == 0) {
+        return false;
+    }
+    try {
+        tooltipText_ = TooltipText(header->idFrom - 1);
+        reinterpret_cast<NMTTDISPINFOW*>(header)->lpszText = tooltipText_.data();
+    } catch (...) {
+    }
+    return true;
+}
+
+// Nombre d'éléments, puis pour l'indice donné : son type (mot haut) et son
+// centre en abscisse (mot bas) ; enfin le nombre d'icônes hébergées.
+LRESULT NotificationArea::Query(UINT message, std::size_t index) const noexcept {
+    if (message == kQueryZoneCountMessage) {
+        return static_cast<LRESULT>(layout_.items.size());
+    }
+    if (message == kQueryHostedCountMessage) {
+        return tray_ ? static_cast<LRESULT>(trayIcons_.size()) : -1;
+    }
+    if (index >= layout_.items.size()) {
+        return -1;
+    }
+    const ZoneItem& item = layout_.items[index];
+    return MAKELRESULT((item.bounds.left + item.bounds.right) / 2,
+                       static_cast<int>(item.kind));
+}
+
+}  // namespace seventaskbar

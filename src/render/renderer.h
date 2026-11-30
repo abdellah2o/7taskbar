@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "render/buttons.h"
+#include "render/notification_paint.h"
 #include "render/orb.h"
 #include "render/surface.h"
 #include "shell/icons.h"
@@ -24,12 +25,13 @@ struct BarVisual {
     OrbState orb = OrbState::Normal;
     int iconSize = 0;  // pixels
     std::vector<ButtonVisual> buttons;
+    NotificationVisual notification;
 };
 
 // Dessin de la barre.
 class Renderer {
 public:
-    bool Draw(HWND window, int width, int height, const BarVisual& visual);
+    bool Draw(HWND window, int width, int height, const BarVisual& visual, GlowText& text);
     void Discard() noexcept;
 
 private:

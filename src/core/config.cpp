@@ -93,6 +93,9 @@ Json DefaultObject() {
     root["color"] = "auto";
     root["thumbnails"] = defaults.thumbnails;
     root["aeroPeek"] = defaults.aeroPeek;
+    root["systemIcons"] = defaults.systemIcons;
+    root["experimentalTrayHost"] = defaults.experimentalTrayHost;
+    root["trayVisibleIcons"] = defaults.trayVisibleIcons;
     root["pins"] = Json::array();
     return root;
 }
@@ -111,6 +114,9 @@ std::optional<Config> ParseConfig(std::string_view utf8) noexcept {
         ReadInt(root, "startZoneWidth", 0, 200, config.startZoneWidth);
         ReadBool(root, "thumbnails", config.thumbnails);
         ReadBool(root, "aeroPeek", config.aeroPeek);
+        ReadBool(root, "systemIcons", config.systemIcons);
+        ReadBool(root, "experimentalTrayHost", config.experimentalTrayHost);
+        ReadInt(root, "trayVisibleIcons", 0, 20, config.trayVisibleIcons);
         const auto color = root.find("color");
         if (color != root.end() && color->is_string()) {
             config.color = ParseColor(color->get<std::string>());

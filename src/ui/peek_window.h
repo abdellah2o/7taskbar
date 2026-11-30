@@ -25,7 +25,8 @@ public:
 
     bool Create(HINSTANCE instance) noexcept;
     // `others` : fenêtres à représenter par un contour. L'aperçu est placé juste
-    // sous `below` pour ne pas le recouvrir.
+    // sous `below` pour ne pas le recouvrir. Sans cible (nullptr), il montre le
+    // bureau.
     void Show(HWND target, const std::vector<HWND>& others, HWND below) noexcept;
     void Hide() noexcept;
 

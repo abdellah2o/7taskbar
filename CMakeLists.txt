@@ -35,6 +35,7 @@ add_library(taskbar_render STATIC
     src/render/bar_background.cpp
     src/render/buttons.cpp
     src/render/flyout_paint.cpp
+    src/render/notification_paint.cpp
     src/render/orb.cpp
     src/render/surface.cpp
     src/shell/accent.cpp
@@ -52,15 +53,19 @@ add_executable(7taskbar WIN32
     src/render/renderer.cpp
     src/shell/apps.cpp
     src/shell/config_store.cpp
+    src/shell/system_info.cpp
     src/shell/window_actions.cpp
     src/shell/window_query.cpp
     src/ui/bar_window.cpp
+    src/tray/tray_host.cpp
     src/ui/button_list.cpp
+    src/ui/notification_area.cpp
+    src/ui/overflow_window.cpp
     src/ui/peek_window.cpp
     src/ui/thumbnail_flyout.cpp
     src/ui/popup_menu.cpp
     src/7taskbar.manifest)
-target_link_libraries(7taskbar PRIVATE taskbar_render)
+target_link_libraries(7taskbar PRIVATE taskbar_render comctl32 iphlpapi)
 
 if(SEVENTASKBAR_BUILD_TOOLS)
     add_executable(render_preview tools/preview/main.cpp)
