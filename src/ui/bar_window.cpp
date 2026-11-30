@@ -288,17 +288,52 @@ bool BarWindow::IsFullscreen(HWND window) const noexcept {
                    info.rcMonitor.bottom});
 }
 
+bool BarWindow::IsStartMenu(HWND window) noexcept {
+    if (!window) {
+        return false;
+    }
+    wchar_t name[64] = {};
+    GetClassNameW(window, name, static_cast<int>(std::size(name)));
+    if (lstrcmpW(name, L"OpenShell.CMenuContainer") == 0) {
+        return true;
+    }
+    // Menu Démarrer et recherche de Windows : processus dédiés.
+    DWORD process = 0;
+    GetWindowThreadProcessId(window, &process);
+    const HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process);
+    if (!handle) {
+        return false;
+    }
+    wchar_t path[MAX_PATH] = {};
+    DWORD length = static_cast<DWORD>(std::size(path));
+    const bool read = QueryFullProcessImageNameW(handle, 0, path, &length) != FALSE;
+    CloseHandle(handle);
+    if (!read) {
+        return false;
+    }
+    const wchar_t* file = wcsrchr(path, L'\\');
+    file = file ? file + 1 : path;
+    return lstrcmpiW(file, L"StartMenuExperienceHost.exe") == 0 ||
+           lstrcmpiW(file, L"SearchHost.exe") == 0 || lstrcmpiW(file, L"SearchApp.exe") == 0;
+}
+
 void BarWindow::UpdateFullscreenLayer() noexcept {
     if (!active_) {
         return;
     }
     const HWND foreground = GetForegroundWindow();
-    const bool below = IsFullscreen(foreground);
-    if (below) {
+    const bool foregroundFullscreen = IsFullscreen(foreground);
+    if (foregroundFullscreen) {
         fullscreenWindow_ = foreground;
-    } else if (fullscreenWindow_ && !IsFullscreen(fullscreenWindow_)) {
-        fullscreenWindow_ = nullptr;  // fermée, réduite ou sortie du plein écran
+    } else if (fullscreenWindow_ &&
+               (!IsWindow(fullscreenWindow_) || !IsWindowVisible(fullscreenWindow_) ||
+                IsIconic(fullscreenWindow_) ||
+                (!IsFullscreen(fullscreenWindow_) && foreground != fullscreenWindow_))) {
+        // Fermée, réduite, ou sortie du plein écran pendant qu'on est ailleurs.
+        fullscreenWindow_ = nullptr;
     }
+    const bool below = StayBelowFullscreen(foregroundFullscreen, fullscreenWindow_ != nullptr,
+                                           IsStartMenu(foreground));
     if (below != belowFullscreen_) {
         belowFullscreen_ = below;
         if (below && flyout_) {

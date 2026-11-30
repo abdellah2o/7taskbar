@@ -68,6 +68,8 @@ private:
     void UpdateFullscreenLayer() noexcept;
     // La fenêtre, visible et non réduite, recouvre tout l'écran de la barre.
     bool IsFullscreen(HWND window) const noexcept;
+    // Menu Démarrer (Open-Shell ou Windows) ou recherche de Windows.
+    static bool IsStartMenu(HWND window) noexcept;
 
     int Dpi() const noexcept;
     int IconSize() const noexcept;
