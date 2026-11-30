@@ -129,7 +129,8 @@ private:
     std::unique_ptr<ButtonList> list_;
     std::unique_ptr<ThumbnailFlyout> flyout_;
     std::unique_ptr<NotificationArea> notification_;
-    std::optional<WallpaperStrip> wallpaper_;
+    // Fond d'écran de tout l'écran, partagé avec le panneau des miniatures.
+    std::shared_ptr<const WallpaperStrip> wallpaper_;
     std::wstring wallpaperKey_;  // ce qui a servi à la dernière lecture
     IconPtr startImage_;
     // Couleur du menu d'Open-Shell, relue chaque seconde si "color": "openshell".

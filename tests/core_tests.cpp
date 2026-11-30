@@ -681,11 +681,6 @@ void WallpaperTests() {
     Check(PlaceWallpaper(Span, 3840, 1080, screen, both) == both, "etendre sur deux ecrans");
     Check(PlaceWallpaper(Fill, 0, 0, screen, screen) == screen, "image vide");
 
-    const Rect bar{0, 1030, 1920, 1080};
-    Check(BlurSourceArea(bar, screen, 15) == Rect{0, 985, 1920, 1080},
-          "marge du flou au-dessus");
-    Check(BlurSourceArea(bar, screen, 0) == bar, "sans flou, la barre seule");
-    Check(BlurSourceArea(bar, screen, 1000) == screen, "marge limitee a l'ecran");
 }
 
 void ExampleConfigTests() {

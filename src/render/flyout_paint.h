@@ -5,6 +5,7 @@
 #include <wrl/client.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,11 @@ struct FlyoutItemVisual {
 struct FlyoutVisual {
     int dpi = 96;
     std::uint32_t colorization = 0xFF3A6EA5u;
+    // Même verre que la barre : dosage (barOpacity, 0 à 1), fond d'écran flouté
+    // déjà calculé (ou nullptr), verre opaque façon menu d'Open-Shell.
+    float strength = 1.0f;
+    ID2D1Bitmap* backdrop = nullptr;
+    std::optional<std::uint32_t> menuGlass;
     float opacity = 1.0f;  // ouverture
     std::vector<FlyoutItemVisual> items;
 };

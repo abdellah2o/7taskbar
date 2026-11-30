@@ -50,6 +50,7 @@ add_executable(7taskbar WIN32
     src/appbar/appbar.cpp
     src/appbar/native_taskbar.cpp
     src/appbar/watchdog.cpp
+    src/render/backdrop.cpp
     src/render/glass.cpp
     src/render/renderer.cpp
     src/shell/apps.cpp

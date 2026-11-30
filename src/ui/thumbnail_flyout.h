@@ -5,16 +5,19 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "core/hover_intent.h"
 #include "core/thumbnail_layout.h"
+#include "render/backdrop.h"
 #include "render/flyout_paint.h"
 #include "render/surface.h"
 #include "ui/dwm_thumbnail.h"
 #include "ui/peek_window.h"
+#include "shell/wallpaper.h"
 
 namespace seventaskbar {
 
@@ -31,6 +34,12 @@ struct FlyoutStyle {
     std::uint32_t colorization = 0xFF3A6EA5u;
     bool enabled = true;  // miniatures au survol
     bool peek = true;     // aperçu au survol d'une miniature
+    // Fond identique à celui de la barre.
+    float strength = 1.0f;  // barOpacity, 0 à 1
+    std::optional<std::uint32_t> menuGlass;  // mode "openshell"
+    std::shared_ptr<const WallpaperStrip> wallpaper;  // flou calculé
+    float blurSigma = 0.0f;  // pixels
+    bool systemBlur = false;  // flou de Windows, en secours
 };
 
 // La fenêtre de verre des miniatures et son aperçu. La barre lui indique le
@@ -89,7 +98,9 @@ private:
     HWND window_ = nullptr;
     SourceProvider provider_;
     FlyoutStyle style_;
+    bool styled_ = false;  // SetStyle déjà appelé (flou du système appliqué)
     CompositionSurface surface_;
+    BackdropCache backdrop_;
     GlowText text_;
     PeekWindow peek_;
     // Ouverture après 400 ms de survol ; la fermeture laisse le temps de

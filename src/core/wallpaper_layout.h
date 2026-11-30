@@ -62,11 +62,4 @@ constexpr Rect Intersect(const Rect& a, const Rect& b) noexcept {
     return r.left < r.right && r.top < r.bottom ? r : Rect{};
 }
 
-// Zone du fond d'écran à lire pour flouter la barre : la barre et, au-dessus,
-// de quoi alimenter le flou (trois écarts types), sans sortir de l'écran.
-constexpr Rect BlurSourceArea(const Rect& bar, const Rect& monitor, int sigma) noexcept {
-    const int margin = 3 * std::max(sigma, 0);
-    return Intersect({bar.left, bar.top - margin, bar.right, bar.bottom}, monitor);
-}
-
 }  // namespace seventaskbar
