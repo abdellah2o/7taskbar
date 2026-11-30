@@ -20,6 +20,7 @@ namespace {
 
 constexpr UINT kIconQueryTimeoutMs = 100;
 constexpr wchar_t kUwpFrameClass[] = L"ApplicationFrameWindow";
+constexpr wchar_t kExplorerFolderClass[] = L"CabinetWClass";
 
 struct BitmapDeleter {
     void operator()(HBITMAP bitmap) const noexcept { DeleteObject(bitmap); }
@@ -35,16 +36,11 @@ struct ScreenDc {
     }
 };
 
-std::wstring WindowAppUserModelId(HWND window) {
-    ComPtr<IPropertyStore> store;
-    if (FAILED(SHGetPropertyStoreForWindow(window, IID_PPV_ARGS(&store)))) {
-        return {};
-    }
+std::wstring WindowString(IPropertyStore* store, const PROPERTYKEY& key) {
     PROPVARIANT value;
     PropVariantInit(&value);
     std::wstring result;
-    if (SUCCEEDED(store->GetValue(PKEY_AppUserModel_ID, &value)) && value.vt == VT_LPWSTR &&
-        value.pwszVal) {
+    if (SUCCEEDED(store->GetValue(key, &value)) && value.vt == VT_LPWSTR && value.pwszVal) {
         result = value.pwszVal;
     }
     PropVariantClear(&value);
@@ -55,7 +51,12 @@ std::wstring WindowAppUserModelId(HWND window) {
 
 WindowIdentity IdentifyWindow(HWND window) {
     WindowIdentity identity;
-    identity.appUserModelId = WindowAppUserModelId(window);
+    ComPtr<IPropertyStore> store;
+    if (SUCCEEDED(SHGetPropertyStoreForWindow(window, IID_PPV_ARGS(&store)))) {
+        identity.appUserModelId = WindowString(store.Get(), PKEY_AppUserModel_ID);
+        identity.relaunchCommand =
+            WindowString(store.Get(), PKEY_AppUserModel_RelaunchCommand);
+    }
 
     DWORD processId = 0;
     GetWindowThreadProcessId(window, &processId);
@@ -81,6 +82,12 @@ WindowIdentity IdentifyWindow(HWND window) {
     // la propriété de la fenêtre désigne la vraie application.
     wchar_t className[64] = {};
     GetClassNameW(window, className, static_cast<int>(std::size(className)));
+    // Les fenêtres de dossiers ne déclarent pas leur identifiant, alors que le
+    // raccourci épinglé de l'Explorateur le porte.
+    if (identity.appUserModelId.empty() &&
+        std::wstring_view(className) == kExplorerFolderClass) {
+        identity.appUserModelId = L"Microsoft.Windows.Explorer";
+    }
     if (std::wstring_view(className) == kUwpFrameClass) {
         identity.packaged = true;
         identity.executablePath.clear();

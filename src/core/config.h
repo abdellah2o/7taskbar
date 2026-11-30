@@ -1,0 +1,38 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "core/pin.h"
+
+namespace seventaskbar {
+
+// Contenu de config.json. Les longueurs sont en unités indépendantes du DPI.
+struct Config {
+    int barHeight = 40;       // 30 à 80
+    int iconSize = 32;        // 16 à 48
+    int startZoneWidth = 56;  // 0 à 200 ; 0 masque le bouton Démarrer
+    std::optional<std::uint32_t> color;  // 0xRRGGBB ; absent : couleur de Windows
+    std::vector<Pin> pins;
+
+    friend bool operator==(const Config&, const Config&) = default;
+};
+
+// Renvoie nullopt si le texte n'est pas un objet JSON (les commentaires sont
+// admis). Une valeur d'un mauvais type est ignorée, un nombre hors bornes est
+// ramené dans les bornes, une épingle impossible à lancer est écartée.
+std::optional<Config> ParseConfig(std::string_view utf8) noexcept;
+
+// Remplace les épingles de `existing` en gardant les autres clés. Un texte vide
+// part de la configuration par défaut. Renvoie nullopt si `existing` n'est pas
+// un objet JSON, pour ne jamais écraser un fichier que l'on ne comprend pas.
+// Les commentaires ne sont pas conservés.
+std::optional<std::string> ReplacePins(std::string_view existing,
+                                       const std::vector<Pin>& pins) noexcept;
+
+std::string DefaultConfigText();
+
+}  // namespace seventaskbar

@@ -6,11 +6,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "appbar/appbar.h"
 #include "render/renderer.h"
-#include "ui/task_list.h"
+#include "shell/config_store.h"
+#include "ui/button_list.h"
 
 namespace seventaskbar {
 
@@ -29,48 +31,80 @@ public:
     void Deactivate() noexcept;
 
 private:
+    // Bouton enfoncé, puis éventuellement tiré.
+    struct Drag {
+        std::uint64_t id = 0;
+        int startX = 0;
+        int grab = 0;  // du bord gauche du bouton au curseur
+        int left = 0;  // position du bouton tiré
+        bool moving = false;
+        bool reordered = false;
+    };
+
     static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
                                        LPARAM lParam) noexcept;
     LRESULT HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noexcept;
+    LRESULT HandleQuery(UINT message, std::size_t index) noexcept;
     void Reposition() noexcept;
     void Redraw() noexcept;
     void RefreshColorization() noexcept;
-    void ShowContextMenu(POINT screenPoint) noexcept;
+    void ApplyConfig(const Config& previous) noexcept;
+    void ReloadConfig() noexcept;
+    void SavePins(const std::vector<Pin>& pins) noexcept;
     void OnExplorerRestarted() noexcept;
     void StartEnforcing() noexcept;
-    bool IsInStartZone(int x, int y) const noexcept;
-    void SetOrbState(bool hover, bool pressed) noexcept;
 
     int Dpi() const noexcept;
     int IconSize() const noexcept;
+    int StartZoneWidth() const noexcept;
+    // Un rectangle par bouton, y compris ceux qui disparaissent.
     std::vector<Rect> ButtonRects() const;
-    // Fenêtre du bouton sous le point, ou nullptr.
-    HWND TaskAt(int x, int y) const noexcept;
-    // Relit les fenêtres du système et redessine si quelque chose a changé.
-    void RefreshTasks() noexcept;
+    // Identifiant du bouton sous le point, ou 0.
+    std::uint64_t ButtonAt(int x, int y) const noexcept;
+    bool IsInStartZone(int x, int y) const noexcept;
+
+    void RefreshButtons() noexcept;
     void OnShellHook(WPARAM code, HWND target) noexcept;
-    void SetButtonState(HWND hover, HWND pressed) noexcept;
+    void SetOrbState(bool hover, bool pressed) noexcept;
+    void SetButtonState(std::uint64_t hover, std::uint64_t pressed) noexcept;
     // Boucle d'images : tourne seulement tant qu'une animation est en cours.
     void StartAnimating() noexcept;
     void OnFrame() noexcept;
 
+    void OnMouseMove(int x, int y) noexcept;
+    void OnLeftDown(int x, int y) noexcept;
+    void OnLeftUp(int x, int y) noexcept;
+    void UpdateDrag(int x) noexcept;
+    void EndDrag() noexcept;
+
+    void ClickButton(std::uint64_t id, bool newInstance) noexcept;
+    void LaunchNewInstance(std::uint64_t id) noexcept;
+    void ShowWindowList(std::uint64_t id) noexcept;
+    void ShowButtonMenu(std::uint64_t id) noexcept;
+    void ShowBarMenu(POINT screenPoint) noexcept;
+    // Point d'ancrage d'un menu : au-dessus du bouton.
+    POINT MenuAnchor(std::uint64_t id) const noexcept;
+    void ImportWindowsPins() noexcept;
+
     HWND window_ = nullptr;
     AppBar appBar_;
     Renderer renderer_;
+    std::unique_ptr<ConfigStore> config_;
+    std::unique_ptr<ButtonList> list_;
+    Drag drag_;
     UINT taskbarCreatedMessage_ = 0;
     UINT shellHookMessage_ = 0;
-    std::unique_ptr<TaskList> tasks_;
-    HWND hoverTask_ = nullptr;
-    HWND pressedTask_ = nullptr;
-    int cursorX_ = 0;
-    bool animating_ = false;
+    std::uint32_t systemColor_ = 0xFF3A6EA5u;
+    std::uint64_t hoverButton_ = 0;
+    std::uint64_t pressedButton_ = 0;
     std::chrono::steady_clock::time_point lastFrame_{};
-    std::uint32_t colorization_ = 0xFF3A6EA5u;
+    int cursorX_ = 0;
+    int startupTicksLeft_ = 0;
     bool active_ = false;
     bool positioning_ = false;
-    bool refreshing_ = false;
+    bool listBusy_ = false;  // une opération sur la liste est en cours
+    bool animating_ = false;
     bool fullScreenAppOpen_ = false;
-    int startupTicksLeft_ = 0;
     bool orbHover_ = false;
     bool orbPressed_ = false;
 };
