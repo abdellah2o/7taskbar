@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "core/animation.h"
+#include "core/geometry.h"
 
 #include "appbar/appbar.h"
 #include "render/renderer.h"
@@ -62,9 +63,7 @@ private:
     // tout, y compris des fenêtres « toujours au premier plan » : la barre est
     // remise au-dessus si une fenêtre ordinaire la recouvre.
     void KeepOnTop() noexcept;
-    // Plein écran : la barre passe sous une application en plein écran tant que
-    // celle-ci est au premier plan, et revient au-dessus dès qu'autre chose prend
-    // la main (menu Démarrer, Alt+Tab...), comme sur Windows 7.
+    // Plein écran : voir FullscreenLayer (core/geometry.h).
     void UpdateFullscreenLayer() noexcept;
     // La fenêtre, visible et non réduite, recouvre tout l'écran de la barre.
     bool IsFullscreen(HWND window) const noexcept;
@@ -155,6 +154,7 @@ private:
     bool slowFrames_ = false;
     bool fullScreenAppOpen_ = false;  // signalé par Windows (ABN_FULLSCREENAPP)
     bool belowFullscreen_ = false;    // la barre est sous l'application plein écran
+    FullscreenLayer fullscreenLayer_;
     HWND fullscreenWindow_ = nullptr;  // dernière fenêtre vue en plein écran
     bool orbHover_ = false;
     bool orbPressed_ = false;

@@ -623,12 +623,23 @@ void FullscreenTests() {
     Check(!Covers({1920, 0, 3840, 1080}, screen), "plein ecran sur un autre ecran");
     Check(!Covers(screen, Rect{}), "ecran vide");
 
-    // Jeu au premier plan : dessous ; une fenêtre passe devant (chargement d'une
-    // partie) : toujours dessous ; menu Démarrer : au-dessus ; jeu fermé : au-dessus.
-    Check(StayBelowFullscreen(true, true, false), "jeu au premier plan");
-    Check(StayBelowFullscreen(false, true, false), "fenetre transitoire devant le jeu");
-    Check(!StayBelowFullscreen(false, true, true), "menu Demarrer ouvert");
-    Check(!StayBelowFullscreen(false, false, false), "jeu ferme ou reduit");
+    // Arguments : jeu au premier plan, jeu encore ouvert, menu Démarrer ouvert,
+    // instant en millisecondes.
+    FullscreenLayer layer;
+    Check(layer.Update(true, true, false, 0), "jeu au premier plan : dessous");
+    Check(layer.Update(true, true, false, 1000), "jeu toujours au premier plan");
+    Check(layer.Update(false, true, false, 1100), "fenetre transitoire devant le jeu : dessous");
+    Check(!layer.Update(false, true, true, 1200), "menu Demarrer : au-dessus");
+    // Fermeture du menu : le jeu reprend la main 100 ms, puis l'application choisie.
+    Check(layer.Update(true, true, false, 1300), "bref retour au jeu : dessous");
+    Check(!layer.Update(false, true, false, 1400), "application lancee depuis le menu : au-dessus");
+    Check(!layer.Update(false, true, false, 5000), "et le reste");
+    // Vrai retour au jeu : une demi-seconde au premier plan.
+    Check(layer.Update(true, true, false, 6000), "retour au jeu : dessous");
+    Check(layer.Update(true, true, false, 6600), "toujours dans le jeu");
+    Check(layer.Update(false, true, false, 6700), "nouvelle fenetre transitoire : dessous");
+    Check(!layer.Update(false, false, false, 7000), "jeu ferme ou reduit : au-dessus");
+    Check(!layer.Update(false, false, false, 8000), "sans jeu : au-dessus");
 }
 
 void WallpaperTests() {

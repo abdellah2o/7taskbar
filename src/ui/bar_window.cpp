@@ -332,8 +332,9 @@ void BarWindow::UpdateFullscreenLayer() noexcept {
         // Fermée, réduite, ou sortie du plein écran pendant qu'on est ailleurs.
         fullscreenWindow_ = nullptr;
     }
-    const bool below = StayBelowFullscreen(foregroundFullscreen, fullscreenWindow_ != nullptr,
-                                           IsStartMenu(foreground));
+    const bool below = fullscreenLayer_.Update(
+        foregroundFullscreen, fullscreenWindow_ != nullptr, IsStartMenu(foreground),
+        static_cast<long long>(GetTickCount64()));
     if (below != belowFullscreen_) {
         belowFullscreen_ = below;
         if (below && flyout_) {
