@@ -6,6 +6,7 @@
 #include <string>
 
 #include "core/geometry.h"
+#include "render/app_icon.h"
 
 namespace seventaskbar {
 namespace {
@@ -101,6 +102,16 @@ void SettingsWindow::Show(HINSTANCE instance, const Config& current, Apply apply
         return;
     }
     g_current = this;
+    // Icône dessinée par code (orbe « 7 » et engrenage), aux tailles du système.
+    const UINT dpi = GetDpiForWindow(window_);
+    bigIcon_ = CreateSettingsIcon(GetSystemMetricsForDpi(SM_CXICON, dpi));
+    smallIcon_ = CreateSettingsIcon(GetSystemMetricsForDpi(SM_CXSMICON, dpi));
+    if (bigIcon_) {
+        SendMessageW(window_, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(bigIcon_));
+    }
+    if (smallIcon_) {
+        SendMessageW(window_, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(smallIcon_));
+    }
     CreateControls();
     Load(current);
     ShowWindow(window_, SW_SHOWNORMAL);
@@ -422,6 +433,12 @@ LRESULT SettingsWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam
             if (swatch_) {
                 DeleteObject(swatch_);
                 swatch_ = nullptr;
+            }
+            for (HICON* icon : {&bigIcon_, &smallIcon_}) {
+                if (*icon) {
+                    DestroyIcon(*icon);
+                    *icon = nullptr;
+                }
             }
             window_ = nullptr;
             if (g_current == this) {

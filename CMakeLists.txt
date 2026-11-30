@@ -32,6 +32,7 @@ target_link_libraries(taskbar_core PUBLIC project_options)
 
 # Dessin et icônes : partagés avec l'outil d'aperçu.
 add_library(taskbar_render STATIC
+    src/render/app_icon.cpp
     src/render/bar_background.cpp
     src/render/buttons.cpp
     src/render/flyout_paint.cpp
