@@ -26,7 +26,7 @@ L'exécutable est produit dans `build/Release/7taskbar.exe`.
 
 | Jalon | Contenu | État |
 |---|---|---|
-| M0 | Socle : CMake, CI, licence | en cours de validation |
+| M0 | Socle : CMake, CI, licence | fait ([note](docs/m0.md)) |
 | M1 | AppBar en verre, zone de travail, barre native masquée et restaurée | à faire |
 | M2 | Boutons de tâches | à faire |
 | M3 | Apparence Windows 7 | à faire |
