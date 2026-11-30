@@ -43,7 +43,7 @@ add_library(taskbar_render STATIC
     src/shell/icons.cpp)
 target_link_libraries(taskbar_render PUBLIC taskbar_core
     user32 gdi32 shell32 ole32 propsys windowscodecs d3d11 dxgi d2d1
-    dwmapi runtimeobject dcomp dwrite)
+    dwmapi runtimeobject dcomp dwrite dxguid)
 
 add_executable(7taskbar WIN32
     src/main.cpp
@@ -68,7 +68,7 @@ add_executable(7taskbar WIN32
     src/ui/thumbnail_flyout.cpp
     src/ui/popup_menu.cpp
     src/7taskbar.manifest)
-target_link_libraries(7taskbar PRIVATE taskbar_render comctl32 iphlpapi dxguid)
+target_link_libraries(7taskbar PRIVATE taskbar_render comctl32 iphlpapi)
 
 # Surveillance : programme séparé, à côté de 7taskbar.exe, qui restaure la barre
 # native si 7taskbar est arrêté de force.
