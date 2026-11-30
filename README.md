@@ -78,7 +78,7 @@ Le dépôt contient [config.example.json](config.example.json) : toutes les clé
 | `backdrop` | `"blur"` | `"blur"`, `"clear"` | `"blur"` : le fond d'écran est flouté derrière la barre. `"clear"` : le fond d'écran (ou la fenêtre derrière) se voit net. |
 | `blurRadius` | `4` | 0 à 64 | Intensité du flou de `"blur"` : 0 = net, 4 = léger, 12 = marqué, 32 et plus = très flou. Le flou est calculé sur l'image du fond d'écran ([détails et limites](docs/flou.md)). |
 | `barOpacity` | `60` | 0 à 100 | Dose du verre dessiné par-dessus : teinte de couleur, assombrissement et reflet. 0 = aucun (seuls les liserés du haut restent), 100 = verre façon Aero. |
-| `color` | `"auto"` | `"auto"`, `"#RRGGBB"` | Teinte du verre. `"auto"` : couleur d'accentuation de Windows. Exemple : `"#2E6BC4"`. Visible seulement si `barOpacity` dépasse 0. |
+| `color` | `"auto"` | `"auto"`, `"openshell"`, `"#RRGGBB"` | Teinte du verre. `"auto"` : couleur d'accentuation de Windows. `"openshell"` : couleur du menu Démarrer choisie dans Open-Shell (« Menu glass color ») ; si Open-Shell n'en a pas, couleur de Windows, comme Open-Shell lui-même ; un changement dans Open-Shell est suivi en une seconde environ. `"#RRGGBB"` : couleur au choix, par exemple `"#2E6BC4"`. Visible seulement si `barOpacity` dépasse 0. |
 
 Exemples :
 - Barre totalement transparente : `"backdrop": "clear", "barOpacity": 0`.

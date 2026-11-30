@@ -112,6 +112,8 @@ private:
     // Relit l'image du bouton Démarrer d'Open-Shell si son réglage a changé.
     // Renvoie true si l'image affichée a pu changer.
     bool RefreshStartImage() noexcept;
+    // Relit la couleur du menu d'Open-Shell ; true si elle a changé.
+    bool RefreshOpenShellColor() noexcept;
 
     HWND window_ = nullptr;
     AppBar appBar_;
@@ -123,6 +125,8 @@ private:
     std::optional<WallpaperStrip> wallpaper_;
     std::wstring wallpaperKey_;  // ce qui a servi à la dernière lecture
     IconPtr startImage_;
+    // Couleur du menu d'Open-Shell, relue chaque seconde si "color": "openshell".
+    std::optional<std::uint32_t> openShellColor_;
     std::wstring startImageKey_;
     Drag drag_;
     UINT taskbarCreatedMessage_ = 0;

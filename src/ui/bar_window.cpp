@@ -228,6 +228,7 @@ bool BarWindow::Activate() noexcept {
     RegisterShellHookWindow(window_);
     SetTimer(window_, kSweepTimerId, kSweepIntervalMs, nullptr);
 
+    RefreshOpenShellColor();
     RefreshColorization();
     RefreshStartImage();
     ApplyBackdrop();
@@ -723,8 +724,21 @@ bool BarWindow::RefreshWallpaper() noexcept {
 }
 
 std::uint32_t BarWindow::GlassColor() const noexcept {
-    const std::optional<std::uint32_t>& chosen = config_->config().color;
-    return chosen ? 0xFF000000u | *chosen : systemColor_;
+    const Config& config = config_->config();
+    if (config.openShellColor) {
+        return openShellColor_.value_or(systemColor_);
+    }
+    return config.color ? 0xFF000000u | *config.color : systemColor_;
+}
+
+bool BarWindow::RefreshOpenShellColor() noexcept {
+    const std::optional<std::uint32_t> color =
+        config_ && config_->config().openShellColor ? ReadOpenShellMenuColor() : std::nullopt;
+    if (color == openShellColor_) {
+        return false;
+    }
+    openShellColor_ = color;
+    return true;
 }
 
 void BarWindow::UpdateFlyoutStyle() noexcept {
@@ -786,6 +800,7 @@ void BarWindow::ApplyConfig(const Config& previous) noexcept {
     if (config.openShellButton != previous.openShellButton) {
         RefreshStartImage();
     }
+    RefreshOpenShellColor();
     if (config.blur != previous.blur || config.blurRadius != previous.blurRadius) {
         RefreshWallpaper();
         ApplyBackdrop();
@@ -1365,6 +1380,11 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
                 ReloadConfig();
                 // Diaporama, image d'Open-Shell : changements sans notification.
                 const bool wallpaper = RefreshWallpaper();
+                if (RefreshOpenShellColor()) {
+                    RefreshColorization();  // panneau des miniatures
+                    ApplyNotificationConfig();
+                    Redraw();
+                }
                 if (RefreshStartImage() || wallpaper) {
                     Redraw();
                 }

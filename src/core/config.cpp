@@ -141,7 +141,9 @@ std::optional<Config> ParseConfig(std::string_view utf8) noexcept {
         ReadInt(root, "trayVisibleIcons", 0, 20, config.trayVisibleIcons);
         const auto color = root.find("color");
         if (color != root.end() && color->is_string()) {
-            config.color = ParseColor(color->get<std::string>());
+            const std::string text = color->get<std::string>();
+            config.openShellColor = text == "openshell";
+            config.color = ParseColor(text);
         }
         const auto pins = root.find("pins");
         if (pins != root.end() && pins->is_array()) {
