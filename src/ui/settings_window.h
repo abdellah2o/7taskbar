@@ -46,6 +46,8 @@ private:
     HWND window_ = nullptr;
     HFONT font_ = nullptr;
     HBRUSH swatch_ = nullptr;
+    HICON bigIcon_ = nullptr;
+    HICON smallIcon_ = nullptr;
     Config base_;  // épingles et autres valeurs non éditées
     Apply apply_;
     std::uint32_t customColor_ = 0x2E6BC4u;  // 0xRRGGBB
