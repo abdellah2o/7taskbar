@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <utility>
 
 #include "app_ids.h"
@@ -20,7 +21,6 @@
 #include "shell/accent.h"
 #include "shell/apps.h"
 #include "shell/openshell_button.h"
-#include "shell/screen_capture.h"
 #include "shell/startup.h"
 #include "shell/window_actions.h"
 #include "ui/popup_menu.h"
@@ -43,9 +43,13 @@ constexpr UINT kSweepIntervalMs = 1000;
 constexpr UINT_PTR kFrameTimerId = 3;
 // Tant qu'une fenêtre plein écran existe : suivi du premier plan.
 constexpr UINT_PTR kFullscreenTimerId = 4;
-// Fenêtre sous la barre : vérification et capture, une dizaine de fois par seconde.
+// Fenêtre sous la barre : vérifiée toutes les 100 ms ; tant qu'il y en a une, ses
+// images sont reprises 30 fois par seconde au plus. Les minuteurs ne tombent que tous les
+// 15,6 ms environ : on se réveille souvent et on capture à chaque échéance.
 constexpr UINT_PTR kBehindTimerId = 5;
-constexpr UINT kBehindIntervalMs = 100;
+constexpr UINT kBehindIdleMs = 100;
+constexpr UINT kBehindFastMs = 15;
+constexpr double kBehindPeriodMs = 1000.0 / 30.0;
 constexpr UINT kFullscreenIntervalMs = 100;
 constexpr UINT kFrameIntervalMs = 15;
 // Une pulsation d'une seconde reste fluide à 30 images par seconde.
@@ -235,7 +239,7 @@ bool BarWindow::Activate() noexcept {
     shellHookMessage_ = RegisterWindowMessageW(L"SHELLHOOK");
     RegisterShellHookWindow(window_);
     SetTimer(window_, kSweepTimerId, kSweepIntervalMs, nullptr);
-    SetTimer(window_, kBehindTimerId, kBehindIntervalMs, nullptr);
+    SetTimer(window_, kBehindTimerId, kBehindIdleMs, nullptr);
 
     RefreshOpenShellColor();
     RefreshColorization();
@@ -393,6 +397,8 @@ void BarWindow::Deactivate() noexcept {
     KillTimer(window_, kFrameTimerId);
     KillTimer(window_, kFullscreenTimerId);
     KillTimer(window_, kBehindTimerId);
+    capturer_.Stop();
+    behind_.reset();
     animating_ = false;
     DeregisterShellHookWindow(window_);
     UnregisterHotKey(window_, kQuitHotKeyId);
@@ -785,12 +791,12 @@ bool BarWindow::RefreshStartImage() noexcept {
     return true;
 }
 
-bool BarWindow::WindowBehindBar(const Rect& bar) const noexcept {
+std::vector<HWND> BarWindow::WindowsBehindBar(const Rect& bar) const {
     struct Search {
         Rect bar;
         DWORD self;
-        bool found;
-    } search{bar, GetCurrentProcessId(), false};
+        std::vector<HWND> found;
+    } search{bar, GetCurrentProcessId(), {}};
     EnumWindows(
         [](HWND window, LPARAM parameter) -> BOOL {
             auto& s = *reinterpret_cast<Search*>(parameter);
@@ -818,10 +824,13 @@ bool BarWindow::WindowBehindBar(const Rect& bar) const noexcept {
                 !GetWindowRect(window, &rect)) {
                 return TRUE;
             }
-            const Rect visible{rect.left, rect.top, rect.right, rect.bottom};
-            if (Intersect(visible, s.bar).right > Intersect(visible, s.bar).left) {
-                s.found = true;
-                return FALSE;
+            const Rect overlap = Intersect({rect.left, rect.top, rect.right, rect.bottom}, s.bar);
+            if (overlap.right > overlap.left) {
+                try {
+                    s.found.push_back(window);  // EnumWindows va du haut vers le bas
+                } catch (...) {
+                    return FALSE;
+                }
             }
             return TRUE;
         },
@@ -830,47 +839,95 @@ bool BarWindow::WindowBehindBar(const Rect& bar) const noexcept {
 }
 
 bool BarWindow::RefreshBehind() noexcept {
+    static std::uint64_t nextId = 0x2000000000000000ull;  // à part des autres images
     const Config* config = config_ ? &config_->config() : nullptr;
     RECT window{};
     const bool wanted = active_ && config && config->blur && !config->openShellColor &&
                         !belowFullscreen_ && wallpaper_ && GetWindowRect(window_, &window);
     const Rect bar{window.left, window.top, window.right, window.bottom};
-    if (!wanted || !WindowBehindBar(bar)) {
-        const bool had = behind_ != nullptr;
-        behind_.reset();
-        return had;
+    std::vector<HWND> windows;
+    if (wanted) {
+        try {
+            windows = WindowsBehindBar(bar);
+        } catch (...) {
+        }
     }
     MONITORINFO info{};
     info.cbSize = sizeof(info);
-    if (!GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTOPRIMARY), &info)) {
-        return false;
+    if (windows.empty() ||
+        !GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTOPRIMARY), &info)) {
+        capturer_.Stop();
+        const bool had = behind_ != nullptr;
+        behind_.reset();
+        return had;
     }
     // La barre et, au-dessus, de quoi nourrir le flou.
     const int margin = 3 * BlurSigma();
     const Rect area = Intersect({bar.left, bar.top - margin, bar.right, bar.bottom},
                                 {info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right,
                                  info.rcMonitor.bottom});
-    // Retirée des captures le temps que le compositeur ait redessiné l'écran sans
-    // elle, puis remise : elle reste dans les captures de l'utilisateur.
-    if (!SetWindowDisplayAffinity(window_, WDA_EXCLUDEFROMCAPTURE)) {
+    const bool changed = capturer_.Update(windows, area);
+    if (!capturer_.available()) {
+        const bool had = behind_ != nullptr;
+        behind_.reset();  // API absente : le fond d'écran seul
+        return had;
+    }
+    if (!changed && behind_ && behind_->area == area) {
         return false;
     }
-    DwmFlush();
-    std::optional<WallpaperStrip> strip = CaptureScreen(area);
-    SetWindowDisplayAffinity(window_, WDA_NONE);
-    if (!strip) {
-        return false;
-    }
-    // Rien n'a bougé derrière : on garde l'image (et son flou déjà calculé).
-    if (behind_ && behind_->area == strip->area && behind_->pixels == strip->pixels) {
+    // Le fond d'écran de la zone, puis les fenêtres par-dessus.
+    const WallpaperStrip& screen = *wallpaper_;
+    const Rect part = Intersect(area, screen.area);
+    if (part != area) {
         return false;
     }
     try {
-        behind_ = std::make_shared<const WallpaperStrip>(std::move(*strip));
+        WallpaperStrip strip;
+        strip.area = area;
+        const std::size_t row = static_cast<std::size_t>(strip.width()) * 4;
+        strip.pixels.resize(row * static_cast<std::size_t>(strip.height()));
+        for (int y = 0; y < strip.height(); ++y) {
+            std::memcpy(strip.pixels.data() + row * static_cast<std::size_t>(y),
+                        screen.pixels.data() +
+                            (static_cast<std::size_t>(area.top - screen.area.top + y) *
+                                 static_cast<std::size_t>(screen.width()) +
+                             static_cast<std::size_t>(area.left - screen.area.left)) *
+                                4,
+                        row);
+        }
+        capturer_.Compose(strip);
+        strip.id = nextId++;
+        behind_ = std::make_shared<const WallpaperStrip>(std::move(strip));
     } catch (...) {
         return false;
     }
     return true;
+}
+
+void BarWindow::OnBehindTimer() noexcept {
+    const double now = std::chrono::duration<double, std::milli>(
+                           std::chrono::steady_clock::now().time_since_epoch())
+                           .count();
+    if (behindFast_) {
+        if (now < nextBehindCapture_) {
+            return;
+        }
+        // Échéance suivante ; après un retard (barre occupée), on repart d'ici.
+        nextBehindCapture_ += kBehindPeriodMs;
+        if (nextBehindCapture_ < now) {
+            nextBehindCapture_ = now + kBehindPeriodMs;
+        }
+    }
+    const bool changed = RefreshBehind();
+    const bool fast = behind_ != nullptr;
+    if (fast != behindFast_) {
+        behindFast_ = fast;
+        nextBehindCapture_ = now + kBehindPeriodMs;
+        SetTimer(window_, kBehindTimerId, fast ? kBehindFastMs : kBehindIdleMs, nullptr);
+    }
+    if (changed) {
+        Redraw();
+    }
 }
 
 int BarWindow::BlurSigma() const noexcept {
@@ -1597,8 +1654,8 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             if (wParam == kFullscreenTimerId) {
                 UpdateFullscreenLayer();
             }
-            if (wParam == kBehindTimerId && RefreshBehind()) {
-                Redraw();
+            if (wParam == kBehindTimerId) {
+                OnBehindTimer();
             }
             if (wParam == kSweepTimerId) {
                 UpdateFullscreenLayer();  // plein écran que Windows n'a pas signalé

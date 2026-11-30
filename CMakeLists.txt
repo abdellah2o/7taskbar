@@ -60,6 +60,7 @@ add_executable(7taskbar WIN32
     src/shell/startup.cpp
     src/shell/system_info.cpp
     src/shell/wallpaper.cpp
+    src/shell/window_capture.cpp
     src/shell/window_actions.cpp
     src/shell/window_query.cpp
     src/ui/bar_window.cpp
