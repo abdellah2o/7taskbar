@@ -23,7 +23,11 @@ En cas de problème : `Ctrl+Alt+Maj+Q` pour quitter, puis au besoin, depuis le d
 - [ ] Une application qui clignote (message reçu).
 - [ ] Un second bureau virtuel : seules ses fenêtres ont un bouton.
 - [ ] Une application web installée (Chrome ou Edge) : bouton distinct, épinglage.
-- [ ] Vidéo et jeu en plein écran : la barre passe derrière.
+- [ ] Vidéo et jeu en plein écran : la barre passe derrière, revient avec la touche Windows et reste visible pour l'application ouverte depuis le menu, puis redescend au retour au jeu ; elle reste cachée entre deux parties et avec Alt+Tab ; elle revient à la fermeture du jeu (fermeture non essayée).
+- [ ] Fond `"blur"` : une vidéo ou une application protégée (lecteur avec protection) glissée sous la barre ; aspect et fluidité, coût sur la durée.
+- [ ] Panneau des miniatures en `"clear"` et en `"openshell"`, et passage d'un bouton à l'autre panneau ouvert.
+- [ ] Couleur `"openshell"` : changer la couleur du menu dans Open-Shell pendant que la barre tourne.
+- [ ] Bouton Démarrer d'Open-Shell : état « appui ».
 
 ## 3. Affichage
 - [ ] Changer l'échelle (125 % → 150 % → 125 %) : taille de la barre, netteté des icônes et du texte, miniatures.
@@ -50,5 +54,6 @@ En cas de problème : `Ctrl+Alt+Maj+Q` pour quitter, puis au besoin, depuis le d
 - [ ] Après désactivation, la zone de notification de Windows est complète.
 
 ## 7. À surveiller (anomalies non expliquées)
+- [ ] Mémoire après une longue journée (environ 45 Mo au démarrage mesurés le 30/11/2026).
 - [ ] Infobulles de la zone de droite (réseau, horloge...) : aucune ne s'est affichée lors de 5 essais de suite, puis toutes les suivantes, sans changement (voir `docs/m6.md`). Noter quand cela se produit.
 - [ ] Fenêtre des icônes masquées : ne s'est pas ouverte une fois (puis 5 réussites).
