@@ -2,6 +2,7 @@
 
 #include <d2d1effects.h>
 
+#include <algorithm>
 #include <cmath>
 
 #include <unordered_set>
@@ -144,23 +145,33 @@ void Renderer::PaintStartImage(ID2D1DeviceContext* context, const BarVisual& vis
     if (!bitmap) {
         return;
     }
-    const int state = visual.orb == OrbState::Pressed ? 2
-                      : visual.orb == OrbState::Hover ? 1
-                                                      : 0;
-    const Rect source = StartButtonFrame(static_cast<int>(image.width),
-                                         static_cast<int>(image.height), state);
-    const Size size = FitStartButton(source.right - source.left, source.bottom - source.top,
+    const int width = static_cast<int>(image.width);
+    const int height = static_cast<int>(image.height);
+    const Rect normal = StartButtonFrame(width, height, 0);
+    const Size size = FitStartButton(normal.right - normal.left, normal.bottom - normal.top,
                                      visual.startZoneWidth, barHeight);
     // Centrée dans la zone, calée sur des pixels entiers pour rester nette.
     const float left = std::floor(static_cast<float>(visual.startZoneWidth - size.width) * 0.5f);
     const float top = std::floor(static_cast<float>(barHeight - size.height) * 0.5f);
     const D2D1_RECT_F target = D2D1::RectF(left, top, left + static_cast<float>(size.width),
                                            top + static_cast<float>(size.height));
-    const D2D1_RECT_F from = D2D1::RectF(
-        static_cast<float>(source.left), static_cast<float>(source.top),
-        static_cast<float>(source.right), static_cast<float>(source.bottom));
-    context->DrawBitmap(bitmap, target, 1.0f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
-                        &from);
+    // À taille d'origine, pas de rééchantillonnage : l'image reste nette.
+    const D2D1_INTERPOLATION_MODE mode =
+        size.width == normal.right - normal.left ? D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR
+                                                 : D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC;
+    // L'état normal, puis le survol et l'appui en fondu par-dessus.
+    const std::pair<int, float> layers[] = {
+        {0, 1.0f}, {1, visual.orbHover}, {2, visual.orbPress}};
+    for (const auto& [state, opacity] : layers) {
+        if (opacity <= 0.0f) {
+            continue;
+        }
+        const Rect source = StartButtonFrame(width, height, state);
+        const D2D1_RECT_F from = D2D1::RectF(
+            static_cast<float>(source.left), static_cast<float>(source.top),
+            static_cast<float>(source.right), static_cast<float>(source.bottom));
+        context->DrawBitmap(bitmap, target, std::min(opacity, 1.0f), mode, &from);
+    }
 }
 
 void Renderer::PaintButtons(ID2D1DeviceContext* context, const BarVisual& visual,

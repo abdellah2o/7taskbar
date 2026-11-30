@@ -32,6 +32,9 @@ struct BarVisual {
     float blurSigma = 0.0f;
     int startZoneWidth = 0;  // pixels, zone du bouton Démarrer à gauche
     OrbState orb = OrbState::Normal;
+    // Fondus du bouton Démarrer, de 0 à 1 : survol et appui.
+    float orbHover = 0.0f;
+    float orbPress = 0.0f;
     // Image du bouton Démarrer d'Open-Shell (trois états empilés), sinon l'orbe.
     IconPtr startImage;
     int iconSize = 0;  // pixels

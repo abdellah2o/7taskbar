@@ -22,26 +22,31 @@ constexpr Rect StartButtonFrame(int width, int height, int state) noexcept {
     return {0, index * frame, width, (index + 1) * frame};
 }
 
-// Taille affichée d'un état : taille d'origine, réduite (proportions gardées)
-// pour tenir dans la zone du bouton et dans la hauteur de la barre.
+// Taille affichée d'un état. Les images d'Open-Shell ont une large marge
+// transparente (où se dessine la lueur du survol) : l'orbe de 66 px n'en occupe
+// que 42. L'image garde donc sa taille d'origine tant qu'elle tient dans la
+// largeur de la zone et ne dépasse pas d'un tiers la hauteur de la barre ;
+// centrée, seule sa marge est coupée. Au-delà, elle est réduite (proportions
+// gardées).
 constexpr Size FitStartButton(int frameWidth, int frameHeight, int zoneWidth,
                               int barHeight) noexcept {
     if (frameWidth <= 0 || frameHeight <= 0 || zoneWidth <= 0 || barHeight <= 0) {
         return {};
     }
-    // Comparaison des rapports sans virgule flottante.
-    const bool byHeight = static_cast<long long>(barHeight) * frameWidth <=
-                          static_cast<long long>(zoneWidth) * frameHeight;
-    if (frameWidth <= zoneWidth && frameHeight <= barHeight) {
+    const long long maxHeight = barHeight + barHeight / 3;
+    // Le plus contraignant des deux rapports, comparé sans virgule flottante.
+    const bool byWidth = static_cast<long long>(zoneWidth) * frameHeight <=
+                         maxHeight * frameWidth;
+    if (frameWidth <= zoneWidth && frameHeight <= maxHeight) {
         return {frameWidth, frameHeight};
     }
-    if (byHeight) {
-        return {std::max(1, static_cast<int>(static_cast<long long>(frameWidth) * barHeight /
-                                             frameHeight)),
-                barHeight};
+    if (byWidth) {
+        return {zoneWidth, std::max(1, static_cast<int>(static_cast<long long>(frameHeight) *
+                                                        zoneWidth / frameWidth))};
     }
-    return {zoneWidth, std::max(1, static_cast<int>(static_cast<long long>(frameHeight) *
-                                                    zoneWidth / frameWidth))};
+    return {std::max(1, static_cast<int>(static_cast<long long>(frameWidth) * maxHeight /
+                                         frameHeight)),
+            static_cast<int>(maxHeight)};
 }
 
 }  // namespace seventaskbar

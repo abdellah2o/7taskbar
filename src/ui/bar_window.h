@@ -9,6 +9,8 @@
 #include <optional>
 #include <vector>
 
+#include "core/animation.h"
+
 #include "appbar/appbar.h"
 #include "render/renderer.h"
 #include "shell/config_store.h"
@@ -142,6 +144,8 @@ private:
     bool fullScreenAppOpen_ = false;
     bool orbHover_ = false;
     bool orbPressed_ = false;
+    Fade orbHoverFade_;
+    Fade orbPressFade_;
 };
 
 }  // namespace seventaskbar

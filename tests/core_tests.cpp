@@ -659,7 +659,9 @@ void StartButtonTests() {
     Check(StartButtonFrame(0, 0, 0) == Rect{}, "image vide");
 
     Check(FitStartButton(40, 40, 70, 50) == Size{40, 40}, "taille d'origine");
-    Check(FitStartButton(66, 66, 70, 50) == Size{50, 50}, "reduite a la hauteur");
+    // L'orbe d'Open-Shell à 125 % : 66 px sur une barre de 50, gardé tel quel.
+    Check(FitStartButton(66, 66, 70, 50) == Size{66, 66}, "marge transparente admise");
+    Check(FitStartButton(90, 90, 100, 50) == Size{66, 66}, "reduite a la hauteur");
     Check(FitStartButton(120, 40, 60, 50) == Size{60, 20}, "reduite a la largeur");
     Check(FitStartButton(66, 66, 0, 50) == Size{}, "zone vide");
 }
