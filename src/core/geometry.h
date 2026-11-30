@@ -33,6 +33,15 @@ constexpr bool Covers(const Rect& window, const Rect& area) noexcept {
            window.bottom >= area.bottom;
 }
 
+// Barre face à une application plein écran : elle reste dessous tant que
+// l'application est là (au premier plan, ou ouverte et non réduite même si une
+// autre fenêtre passe un instant devant), sauf quand le menu Démarrer est
+// ouvert. Elle revient au-dessus quand l'application est fermée ou réduite.
+constexpr bool StayBelowFullscreen(bool foregroundFullscreen, bool fullscreenStillOpen,
+                                   bool startMenuOpen) noexcept {
+    return !startMenuOpen && (foregroundFullscreen || fullscreenStillOpen);
+}
+
 // Bande de `height` pixels collée au bord bas de `area`. Sert à la proposition
 // envoyée avec ABM_QUERYPOS, puis à recadrer le rectangle que le système a
 // ajusté (son bord bas peut remonter, la hauteur doit être rétablie).

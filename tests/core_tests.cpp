@@ -622,6 +622,13 @@ void FullscreenTests() {
     Check(!Covers({0, 0, 1920, 1030}, screen), "fenetre agrandie : zone de travail seule");
     Check(!Covers({1920, 0, 3840, 1080}, screen), "plein ecran sur un autre ecran");
     Check(!Covers(screen, Rect{}), "ecran vide");
+
+    // Jeu au premier plan : dessous ; une fenêtre passe devant (chargement d'une
+    // partie) : toujours dessous ; menu Démarrer : au-dessus ; jeu fermé : au-dessus.
+    Check(StayBelowFullscreen(true, true, false), "jeu au premier plan");
+    Check(StayBelowFullscreen(false, true, false), "fenetre transitoire devant le jeu");
+    Check(!StayBelowFullscreen(false, true, true), "menu Demarrer ouvert");
+    Check(!StayBelowFullscreen(false, false, false), "jeu ferme ou reduit");
 }
 
 void WallpaperTests() {
