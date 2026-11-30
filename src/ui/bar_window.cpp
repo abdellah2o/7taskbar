@@ -24,6 +24,7 @@
 #include "shell/startup.h"
 #include "shell/window_actions.h"
 #include "ui/popup_menu.h"
+#include "ui/settings_window.h"
 
 namespace seventaskbar {
 namespace {
@@ -66,6 +67,7 @@ enum MenuCommand : UINT {
     kMenuQuit,
     kMenuImportPins,
     kMenuOpenConfig,
+    kMenuSettings,
     kMenuStartup,
     kMenuNewInstance,
     kMenuTogglePin,
@@ -1493,9 +1495,26 @@ void BarWindow::ImportWindowsPins() noexcept {
     }
 }
 
+void BarWindow::OpenSettings() noexcept {
+    if (!active_ || !config_) {
+        return;
+    }
+    settings_.Show(reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(window_, GWLP_HINSTANCE)),
+                   config_->config(), [this](const Config& settings) {
+                       // Enregistré, puis appliqué tout de suite (sans attendre la
+                       // relecture du fichier).
+                       if (!config_->SaveSettings(settings)) {
+                           return false;
+                       }
+                       ReloadConfig();
+                       return true;
+                   });
+}
+
 void BarWindow::ShowBarMenu(POINT screenPoint) noexcept {
     try {
         const std::vector<MenuItem> items{
+            {kMenuSettings, L"Paramètres…"},
             {kMenuImportPins, L"Importer les épingles de Windows"},
             {kMenuOpenConfig, L"Ouvrir config.json"},
             {kMenuStartup, L"Démarrer avec Windows", startup::IsEnabled()},
@@ -1503,6 +1522,9 @@ void BarWindow::ShowBarMenu(POINT screenPoint) noexcept {
             {kMenuQuit, L"Quitter 7taskbar\tCtrl+Alt+Maj+Q"},
         };
         switch (ShowPopupMenu(window_, screenPoint, items)) {
+            case kMenuSettings:
+                OpenSettings();
+                break;
             case kMenuImportPins:
                 ImportWindowsPins();
                 break;
@@ -1625,6 +1647,9 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
         case kQueryButtonWindowCountMessage:
         case kQueryButtonSpanMessage:
             return HandleQuery(message, static_cast<std::size_t>(wParam));
+        case kShowSettingsMessage:
+            OpenSettings();
+            return 0;
         case kQueryBehindFramesMessage:
             return static_cast<LRESULT>(behindFrames_);
         case kQueryZoneCountMessage:

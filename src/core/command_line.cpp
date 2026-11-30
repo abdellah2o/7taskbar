@@ -34,6 +34,9 @@ CommandLine ParseCommandLine(std::span<const std::wstring_view> args) noexcept {
     if (args.size() == 1 && args[0] == L"--disable-startup") {
         return {Command::DisableStartup};
     }
+    if (args.size() == 1 && args[0] == L"--settings") {
+        return {Command::Settings};
+    }
     return {Command::Invalid};
 }
 

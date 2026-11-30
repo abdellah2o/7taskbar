@@ -19,6 +19,7 @@
 #include "shell/window_capture.h"
 #include "ui/button_list.h"
 #include "ui/frame_pacer.h"
+#include "ui/settings_window.h"
 #include "ui/notification_area.h"
 #include "ui/thumbnail_flyout.h"
 
@@ -100,6 +101,7 @@ private:
     void ShowWindowList(std::uint64_t id) noexcept;
     void ShowButtonMenu(std::uint64_t id) noexcept;
     void ShowBarMenu(POINT screenPoint) noexcept;
+    void OpenSettings() noexcept;
     // Point d'ancrage d'un menu : au-dessus du bouton.
     POINT MenuAnchor(std::uint64_t id) const noexcept;
     void ImportWindowsPins() noexcept;
@@ -154,6 +156,7 @@ private:
     std::shared_ptr<const WallpaperStrip> behind_;
     WindowCapturer capturer_;
     FramePacer behindPacer_;
+    SettingsWindow settings_;
     std::vector<HWND> behindWindows_;  // repérées à la dernière recherche
     std::uint64_t behindFrames_ = 0;  // images composées, pour les essais
     std::wstring wallpaperKey_;  // ce qui a servi à la dernière lecture

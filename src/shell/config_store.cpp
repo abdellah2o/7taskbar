@@ -158,6 +158,22 @@ bool ConfigStore::SavePins(const std::vector<Pin>& pins) {
     return true;
 }
 
+bool ConfigStore::SaveSettings(const Config& settings) {
+    if (path_.empty()) {
+        return false;
+    }
+    std::string existing;
+    if (ReadStamp() != Stamp{}) {
+        std::optional<std::string> text = ReadText(path_);
+        if (!text) {
+            return false;
+        }
+        existing = std::move(*text);
+    }
+    const std::optional<std::string> updated = ReplaceSettings(existing, settings);
+    return updated && WriteText(path_, *updated);
+}
+
 bool ConfigStore::EnsureExists() {
     return !path_.empty() &&
            (ReadStamp() != Stamp{} || WriteText(path_, DefaultConfigText()));

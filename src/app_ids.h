@@ -42,4 +42,7 @@ inline constexpr unsigned kQueryHostedCountMessage = kQueryZoneCountMessage + 2;
 // (fenêtres floutées sous la barre) : sert à mesurer la cadence réelle.
 inline constexpr unsigned kQueryBehindFramesMessage = 0x8000 + 160;
 
+// Ouvre la fenêtre des paramètres (envoyé par « 7taskbar.exe --settings »).
+inline constexpr unsigned kShowSettingsMessage = 0x8000 + 161;
+
 }  // namespace seventaskbar

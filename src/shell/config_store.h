@@ -25,6 +25,9 @@ public:
     // Enregistre les épingles sans toucher aux autres clés. Échoue sans rien
     // écrire si le fichier existant est invalide.
     bool SavePins(const std::vector<Pin>& pins);
+    // Enregistre tous les réglages (hors épingles), sans toucher aux épingles
+    // ni aux clés inconnues. Échoue sans rien écrire si le fichier est invalide.
+    bool SaveSettings(const Config& settings);
 
     // Crée le fichier avec les valeurs par défaut s'il n'existe pas.
     bool EnsureExists();

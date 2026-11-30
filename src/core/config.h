@@ -51,6 +51,16 @@ std::optional<Config> ParseConfig(std::string_view utf8) noexcept;
 std::optional<std::string> ReplacePins(std::string_view existing,
                                        const std::vector<Pin>& pins) noexcept;
 
+// Remplace toutes les clés de réglage par celles de `settings`, en gardant les
+// épingles, les clés inconnues et l'ordre des clés existantes. Un texte vide
+// part de la configuration par défaut. Renvoie nullopt si `existing` n'est pas
+// un objet JSON. Les commentaires ne sont pas conservés.
+std::optional<std::string> ReplaceSettings(std::string_view existing,
+                                           const Config& settings) noexcept;
+
+// "auto", "openshell" ou "#RRGGBB".
+std::string ColorSetting(const Config& config);
+
 std::string DefaultConfigText();
 
 }  // namespace seventaskbar

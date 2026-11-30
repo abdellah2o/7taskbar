@@ -84,23 +84,28 @@ Json PinToJson(const Pin& pin) {
     return object;
 }
 
+// Toutes les clés de réglage, dans l'ordre du fichier par défaut. Une clé déjà
+// présente garde sa place.
+void WriteSettings(Json& root, const Config& c) {
+    root["barHeight"] = c.barHeight;
+    root["iconSize"] = c.iconSize;
+    root["startZoneWidth"] = c.startZoneWidth;
+    root["startButton"] = c.openShellButton ? "auto" : "orb";
+    root["color"] = ColorSetting(c);
+    root["backdrop"] = c.blur ? "blur" : "clear";
+    root["barOpacity"] = c.barOpacity;
+    root["blurRadius"] = c.blurRadius;
+    root["labels"] = c.labels;
+    root["thumbnails"] = c.thumbnails;
+    root["aeroPeek"] = c.aeroPeek;
+    root["systemIcons"] = c.systemIcons;
+    root["experimentalTrayHost"] = c.experimentalTrayHost;
+    root["trayVisibleIcons"] = c.trayVisibleIcons;
+}
+
 Json DefaultObject() {
-    const Config defaults;
     Json root = Json::object();
-    root["barHeight"] = defaults.barHeight;
-    root["iconSize"] = defaults.iconSize;
-    root["startZoneWidth"] = defaults.startZoneWidth;
-    root["startButton"] = defaults.openShellButton ? "auto" : "orb";
-    root["color"] = "auto";
-    root["backdrop"] = defaults.blur ? "blur" : "clear";
-    root["barOpacity"] = defaults.barOpacity;
-    root["blurRadius"] = defaults.blurRadius;
-    root["labels"] = defaults.labels;
-    root["thumbnails"] = defaults.thumbnails;
-    root["aeroPeek"] = defaults.aeroPeek;
-    root["systemIcons"] = defaults.systemIcons;
-    root["experimentalTrayHost"] = defaults.experimentalTrayHost;
-    root["trayVisibleIcons"] = defaults.trayVisibleIcons;
+    WriteSettings(root, Config{});
     root["pins"] = Json::array();
     return root;
 }
@@ -181,6 +186,35 @@ std::optional<std::string> ReplacePins(std::string_view existing,
     } catch (...) {
         return std::nullopt;
     }
+}
+
+std::optional<std::string> ReplaceSettings(std::string_view existing,
+                                           const Config& settings) noexcept {
+    try {
+        Json root = existing.empty() ? DefaultObject() : ParseObject(existing);
+        if (root.is_discarded()) {
+            return std::nullopt;
+        }
+        WriteSettings(root, settings);
+        return root.dump(2) + "\n";
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
+std::string ColorSetting(const Config& config) {
+    if (config.openShellColor) {
+        return "openshell";
+    }
+    if (!config.color) {
+        return "auto";
+    }
+    static constexpr char kDigits[] = "0123456789ABCDEF";
+    std::string text = "#";
+    for (int shift = 20; shift >= 0; shift -= 4) {
+        text += kDigits[(*config.color >> shift) & 0xFu];
+    }
+    return text;
 }
 
 std::string DefaultConfigText() { return DefaultObject().dump(2) + "\n"; }

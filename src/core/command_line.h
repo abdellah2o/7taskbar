@@ -12,6 +12,7 @@ enum class Command {
     Restore,   // --restore : rétablir la barre native puis quitter
     EnableStartup,   // --enable-startup : lancer avec Windows, puis quitter
     DisableStartup,  // --disable-startup
+    Settings,  // --settings : ouvrir les paramètres de la barre lancée
     Invalid,   // argument inconnu
 };
 
