@@ -10,6 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "render/backdrop.h"
 #include "render/buttons.h"
 #include "render/notification_paint.h"
 #include "render/orb.h"
@@ -59,25 +60,11 @@ private:
                          int barHeight);
     // Bitmap Direct2D d'une icône, créé au premier usage.
     ID2D1Bitmap1* IconBitmap(ID2D1DeviceContext* context, const IconImage& icon);
-    // Fond d'écran flouté à la taille de la barre, recalculé seulement quand
-    // l'image, le flou, la taille ou la position changent.
-    ID2D1Bitmap1* Backdrop(ID2D1DeviceContext* context, const BarVisual& visual, int width,
-                           int height);
 
     CompositionSurface surface_;
     std::unordered_map<std::uint64_t, Microsoft::WRL::ComPtr<ID2D1Bitmap1>> iconCache_;
     std::uint64_t cacheGeneration_ = 0;
-    struct BackdropKey {
-        std::uint64_t strip = 0;
-        float sigma = 0.0f;
-        int left = 0;
-        int top = 0;
-        int width = 0;
-        int height = 0;
-        friend bool operator==(const BackdropKey&, const BackdropKey&) = default;
-    };
-    BackdropKey backdropKey_;
-    Microsoft::WRL::ComPtr<ID2D1Bitmap1> backdrop_;
+    BackdropCache backdrop_;
 };
 
 }  // namespace seventaskbar

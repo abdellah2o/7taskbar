@@ -13,7 +13,6 @@
 #include "appbar/native_taskbar.h"
 #include "core/geometry.h"
 #include "core/layout.h"
-#include "core/wallpaper_layout.h"
 #include "render/glass.h"
 #include "render/metrics.h"
 #include "shell/accent.h"
@@ -470,7 +469,7 @@ void BarWindow::Redraw() noexcept {
             visual.menuGlass = GlassColor();
             visual.strength = 0.0f;
         } else if (config_->config().blur && wallpaper_ && GetWindowRect(window_, &window)) {
-            visual.wallpaper = &*wallpaper_;
+            visual.wallpaper = wallpaper_.get();
             visual.barLeft = window.left;
             visual.barTop = window.top;
             visual.blurSigma = static_cast<float>(BlurSigma());
@@ -786,11 +785,14 @@ bool BarWindow::RefreshWallpaper() noexcept {
     if (!window_ || !config_) {
         return false;
     }
-    const bool had = wallpaper_.has_value();
+    const bool had = wallpaper_ != nullptr;
     // Le verre façon Open-Shell est opaque : pas de fond d'écran à lire.
     if (!config_->config().blur || config_->config().openShellColor) {
         wallpaperKey_.clear();
         wallpaper_.reset();
+        if (had) {
+            UpdateFlyoutStyle();
+        }
         return had;
     }
     const HMONITOR monitor = MonitorFromWindow(window_, MONITOR_DEFAULTTOPRIMARY);
@@ -802,13 +804,10 @@ bool BarWindow::RefreshWallpaper() noexcept {
     }
     const Rect screen{info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right,
                       info.rcMonitor.bottom};
-    const Rect area = BlurSourceArea({window.left, window.top, window.right, window.bottom},
-                                     screen, BlurSigma());
     std::wstring key;
     try {
         key = WallpaperFingerprint();
-        for (const int value : {screen.left, screen.top, screen.right, screen.bottom,
-                                area.left, area.top, area.right, area.bottom}) {
+        for (const int value : {screen.left, screen.top, screen.right, screen.bottom}) {
             key += L"|" + std::to_wstring(value);
         }
     } catch (...) {
@@ -818,10 +817,18 @@ bool BarWindow::RefreshWallpaper() noexcept {
         return false;
     }
     wallpaperKey_ = std::move(key);
-    wallpaper_ = ReadWallpaper(screen, area);
-    if (had != wallpaper_.has_value()) {
+    // Tout l'écran : la barre et le panneau des miniatures y prennent leur zone.
+    wallpaper_.reset();
+    try {
+        if (std::optional<WallpaperStrip> strip = ReadWallpaper(screen, screen)) {
+            wallpaper_ = std::make_shared<const WallpaperStrip>(std::move(*strip));
+        }
+    } catch (...) {
+    }
+    if (had != (wallpaper_ != nullptr)) {
         ApplyBackdrop();
     }
+    UpdateFlyoutStyle();
     return true;
 }
 
@@ -844,10 +851,27 @@ bool BarWindow::RefreshOpenShellColor() noexcept {
 }
 
 void BarWindow::UpdateFlyoutStyle() noexcept {
-    if (flyout_ && config_) {
-        flyout_->SetStyle(
-            {GlassColor(), config_->config().thumbnails, config_->config().aeroPeek});
+    if (!flyout_ || !config_) {
+        return;
     }
+    // Même fond que la barre (voir Redraw et ApplyBackdrop).
+    const Config& config = config_->config();
+    FlyoutStyle style;
+    style.colorization = GlassColor();
+    style.enabled = config.thumbnails;
+    style.peek = config.aeroPeek;
+    if (config.openShellColor) {
+        style.menuGlass = GlassColor();
+        style.strength = 0.0f;
+    } else {
+        style.strength = static_cast<float>(config.barOpacity) / 100.0f;
+        if (config.blur) {
+            style.wallpaper = wallpaper_;
+            style.blurSigma = static_cast<float>(BlurSigma());
+            style.systemBlur = !wallpaper_;
+        }
+    }
+    flyout_->SetStyle(style);
 }
 
 std::optional<FlyoutSource> BarWindow::FlyoutSourceFor(std::uint64_t id) const {

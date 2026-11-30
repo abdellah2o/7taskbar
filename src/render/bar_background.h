@@ -13,6 +13,11 @@ namespace seventaskbar {
 void PaintBarBackground(ID2D1DeviceContext* context, float width, float height, float line,
                         std::uint32_t colorization, float strength) noexcept;
 
+// Teinte, assombrissement et reflet du verre de la barre, sur une zone : la
+// barre et le panneau des miniatures les partagent pour un rendu identique.
+void PaintGlassLayers(ID2D1DeviceContext* context, const D2D1_RECT_F& area,
+                      std::uint32_t colorization, float strength) noexcept;
+
 // Verre opaque façon menu d'Open-Shell (mode "color": "openshell") : la
 // couleur assombrie avec un dégradé vertical, plus clair en haut et en bas,
 // puis un reflet léger. Les liserés sont ajoutés par PaintBarBackground.

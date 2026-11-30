@@ -5,6 +5,7 @@
 #include <iterator>
 
 #include "core/geometry.h"
+#include "render/bar_background.h"
 #include "render/gradients.h"
 #include "render/metrics.h"
 
@@ -25,33 +26,24 @@ D2D1_RECT_F Inset(const D2D1_RECT_F& r, float by) noexcept {
     return D2D1::RectF(r.left + by, r.top + by, r.right - by, r.bottom - by);
 }
 
+// Même verre que la barre (fond d'écran flouté, teinte, ombre, reflet ; ou
+// verre opaque façon menu d'Open-Shell), puis les bords du panneau.
 void PaintBackground(ID2D1DeviceContext* context, const D2D1_RECT_F& panel, float line,
-                     std::uint32_t colorization) noexcept {
+                     const FlyoutVisual& visual) noexcept {
+    if (visual.menuGlass) {
+        PaintMenuGlass(context, panel.right - panel.left, panel.bottom - panel.top,
+                       *visual.menuGlass);
+    } else {
+        if (visual.backdrop) {
+            context->DrawBitmap(visual.backdrop, panel, 1.0f,
+                                D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+        }
+        PaintGlassLayers(context, panel, visual.colorization, visual.strength);
+    }
     ComPtr<ID2D1SolidColorBrush> brush;
-    const float r = static_cast<float>((colorization >> 16) & 0xFFu) / 255.0f;
-    const float g = static_cast<float>((colorization >> 8) & 0xFFu) / 255.0f;
-    const float b = static_cast<float>(colorization & 0xFFu) / 255.0f;
-    if (FAILED(context->CreateSolidColorBrush(D2D1::ColorF(r, g, b, 0.55f), &brush))) {
+    if (FAILED(context->CreateSolidColorBrush(Black(0.65f), &brush))) {
         return;
     }
-    context->FillRectangle(panel, brush.Get());
-    const D2D1_GRADIENT_STOP shade[] = {
-        {0.0f, Black(0.28f)},
-        {1.0f, Black(0.52f)},
-    };
-    if (const auto gradient = VerticalGradient(context, panel.top, panel.bottom, shade)) {
-        context->FillRectangle(panel, gradient.Get());
-    }
-    const D2D1_GRADIENT_STOP sheen[] = {
-        {0.0f, White(0.20f)},
-        {1.0f, White(0.02f)},
-    };
-    const float middle = panel.top + (panel.bottom - panel.top) * 0.3f;
-    if (const auto gradient = VerticalGradient(context, panel.top, middle, sheen)) {
-        context->FillRectangle(
-            D2D1::RectF(panel.left, panel.top, panel.right, middle), gradient.Get());
-    }
-    brush->SetColor(Black(0.65f));
     context->DrawRoundedRectangle(
         D2D1::RoundedRect(Inset(panel, line * 0.5f), line * 5.0f, line * 5.0f), brush.Get(),
         line);
@@ -239,8 +231,7 @@ void GlowText::Render(ID2D1RenderTarget* target, const std::wstring& text,
 void PaintFlyout(ID2D1DeviceContext* context, const FlyoutVisual& visual, float width,
                  float height, GlowText& text) noexcept {
     const float line = LineWidth(visual.dpi);
-    PaintBackground(context, D2D1::RectF(0.0f, 0.0f, width, height), line,
-                    visual.colorization);
+    PaintBackground(context, D2D1::RectF(0.0f, 0.0f, width, height), line, visual);
     for (const FlyoutItemVisual& item : visual.items) {
         if (item.hover || item.active) {
             PaintCellHighlight(context, ToF(item.cell.cell), line,

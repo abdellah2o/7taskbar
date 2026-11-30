@@ -80,13 +80,25 @@ bool ThumbnailFlyout::Create(HINSTANCE instance, SourceProvider provider) noexce
     const BOOL disabled = TRUE;
     DwmSetWindowAttribute(window_, DWMWA_TRANSITIONS_FORCEDISABLED, &disabled,
                           sizeof(disabled));
-    EnableBlurBehind(window_);
     peek_.Create(instance);  // sans lui, les miniatures restent utilisables
     return true;
 }
 
 void ThumbnailFlyout::SetStyle(const FlyoutStyle& style) noexcept {
-    style_ = style;
+    const bool blurChanged = style.systemBlur != style_.systemBlur || !styled_;
+    try {
+        style_ = style;
+    } catch (...) {
+        return;
+    }
+    if (window_ && blurChanged) {
+        styled_ = true;
+        if (style_.systemBlur) {
+            EnableBlurBehind(window_);
+        } else {
+            DisableBlurBehind(window_);
+        }
+    }
     if (!style_.peek) {
         peekIntent_.Dismiss();
         UpdatePeek();
@@ -300,6 +312,8 @@ void ThumbnailFlyout::Redraw() noexcept {
         FlyoutVisual visual;
         visual.dpi = static_cast<int>(GetDpiForWindow(window_));
         visual.colorization = style_.colorization;
+        visual.strength = style_.strength;
+        visual.menuGlass = style_.menuGlass;
         for (std::size_t i = 0; i < items_.size() && i < layout_.cells.size(); ++i) {
             const bool hover = static_cast<int>(i) == hoverItem_;
             visual.items.push_back({layout_.cells[i], items_[i].title,
@@ -308,7 +322,14 @@ void ThumbnailFlyout::Redraw() noexcept {
         }
         const int width = layout_.panel.right - layout_.panel.left;
         const int height = layout_.panel.bottom - layout_.panel.top;
+        RECT screen{};
+        GetWindowRect(window_, &screen);  // position réelle, glissement compris
         surface_.Draw(window_, width, height, [&](ID2D1DeviceContext* context) {
+            if (!style_.menuGlass && style_.wallpaper) {
+                visual.backdrop = backdrop_.Get(context, surface_.generation(),
+                                                style_.wallpaper.get(), style_.blurSigma,
+                                                screen.left, screen.top, width, height);
+            }
             PaintFlyout(context, visual, static_cast<float>(width),
                         static_cast<float>(height), text_);
         });
