@@ -3,6 +3,8 @@
 #include <span>
 #include <string>
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -645,6 +647,15 @@ void WallpaperTests() {
     Check(BlurSourceArea(bar, screen, 1000) == screen, "marge limitee a l'ecran");
 }
 
+void ExampleConfigTests() {
+    std::ifstream file(SEVENTASKBAR_EXAMPLE_CONFIG, std::ios::binary);
+    std::string text{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    std::erase(text, '');  // fins de ligne de Windows à l'extraction
+    Check(!text.empty(), "config.example.json lisible");
+    Check(text == DefaultConfigText(),
+          "config.example.json identique a la configuration par defaut");
+}
+
 void StartButtonTests() {
     Check(Config{}.openShellButton, "image d'Open-Shell par defaut");
     const auto orb = ParseConfig("{\"startButton\": \"orb\"}");
@@ -696,5 +707,6 @@ int main() {
     BackdropTests();
     WallpaperTests();
     StartButtonTests();
+    ExampleConfigTests();
     return failures == 0 ? 0 : 1;
 }

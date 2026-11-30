@@ -29,25 +29,93 @@ Clic droit sur la barre pour importer vos épingles de Windows ou ouvrir [`confi
 
 ## config.json
 
-`%APPDATA%\7taskbar\config.json`, relu à chaud.
+### Où il se trouve
+`%APPDATA%\7taskbar\config.json` (collez ce chemin dans l'Explorateur). Le fichier est créé au premier épinglage ou par le clic droit sur la barre → « Ouvrir config.json ». Il est relu automatiquement environ une seconde après chaque enregistrement : inutile de relancer 7taskbar.
 
-| Clé | Défaut | Effet |
-|---|---|---|
-| `barHeight` | 40 | hauteur de la barre (30 à 80) |
-| `iconSize` | 28 | taille des icônes (16 à 48) |
-| `labels` | `false` | petites icônes avec le titre des fenêtres |
-| `startZoneWidth` | 56 | zone du bouton Démarrer (0 le masque) |
-| `startButton` | `"auto"` | `"auto"` : image du bouton personnalisé d'Open-Shell s'il y en a une, sinon l'orbe ; `"orb"` : toujours l'orbe |
-| `backdrop` | `"blur"` | `"clear"` : fond d'écran net à travers la barre ; `"blur"` : fond d'écran flouté |
-| `blurRadius` | 4 | intensité du flou de `"blur"` (0 = net, jusqu'à 64) ; voir [docs/flou.md](docs/flou.md) |
-| `barOpacity` | 60 | teinte, ombre et reflet (0 à 100) ; `"blur"` et 100 donnent le verre façon Aero |
-| `color` | `"auto"` | couleur de Windows, ou `"#RRGGBB"` ; visible seulement si `barOpacity` dépasse 0 |
-| `thumbnails` | `true` | miniatures au survol |
-| `aeroPeek` | `true` | aperçu d'une fenêtre ou du bureau |
-| `systemIcons` | `true` | indicateurs son, réseau, batterie |
-| `experimentalTrayHost` | `false` | héberge les icônes des applications (**non documenté**) |
-| `trayVisibleIcons` | 4 | icônes hébergées dans la barre |
-| `pins` | `[]` | applications épinglées ([format](docs/m4.md#configjson)) |
+Le dépôt contient [config.example.json](config.example.json) : toutes les clés, avec leurs valeurs par défaut. Il suffit de le copier à cet emplacement sous le nom `config.json`, puis de modifier ce que l'on veut.
+
+```json
+{
+  "barHeight": 40,
+  "iconSize": 28,
+  "startZoneWidth": 56,
+  "startButton": "auto",
+  "color": "auto",
+  "backdrop": "blur",
+  "barOpacity": 60,
+  "blurRadius": 4,
+  "labels": false,
+  "thumbnails": true,
+  "aeroPeek": true,
+  "systemIcons": true,
+  "experimentalTrayHost": false,
+  "trayVisibleIcons": 4,
+  "pins": []
+}
+```
+
+### Règles générales
+- Une clé absente prend sa valeur par défaut : le fichier peut ne contenir que ce que l'on change.
+- Un nombre hors bornes est ramené dans les bornes ; une valeur d'un mauvais type ou inconnue est ignorée (valeur par défaut).
+- Un fichier invalide (JSON cassé) est ignoré : la dernière configuration valide reste en place, et le fichier n'est jamais écrasé.
+- Les tailles sont en unités indépendantes de l'échelle d'affichage : à 125 %, 40 donne 50 pixels.
+- Les clés inconnues sont conservées quand 7taskbar enregistre les épingles ; **les commentaires, eux, sont perdus**.
+
+### Taille et disposition
+
+| Clé | Défaut | Valeurs | Effet |
+|---|---|---|---|
+| `barHeight` | `40` | 30 à 80 | Hauteur de la barre. La zone de travail des fenêtres s'ajuste. |
+| `iconSize` | `28` | 16 à 48 | Taille des icônes d'applications. Limitée à 24 quand `labels` est activé. |
+| `labels` | `false` | `true`, `false` | `true` : petites icônes suivies du titre de la fenêtre. |
+| `startZoneWidth` | `56` | 0 à 200 | Largeur réservée au bouton Démarrer, à gauche. `0` retire le bouton. |
+| `startButton` | `"auto"` | `"auto"`, `"orb"` | `"auto"` : si Open-Shell utilise un bouton personnalisé (« Custom button »), 7taskbar affiche la même image, avec ses états survol et appui ; changer l'image dans Open-Shell la change sur la barre. Sinon, l'orbe « 7 » de 7taskbar. `"orb"` : toujours l'orbe « 7 ». 7taskbar ne fournit aucune image de Windows. |
+
+### Apparence du fond
+
+| Clé | Défaut | Valeurs | Effet |
+|---|---|---|---|
+| `backdrop` | `"blur"` | `"blur"`, `"clear"` | `"blur"` : le fond d'écran est flouté derrière la barre. `"clear"` : le fond d'écran (ou la fenêtre derrière) se voit net. |
+| `blurRadius` | `4` | 0 à 64 | Intensité du flou de `"blur"` : 0 = net, 4 = léger, 12 = marqué, 32 et plus = très flou. Le flou est calculé sur l'image du fond d'écran ([détails et limites](docs/flou.md)). |
+| `barOpacity` | `60` | 0 à 100 | Dose du verre dessiné par-dessus : teinte de couleur, assombrissement et reflet. 0 = aucun (seuls les liserés du haut restent), 100 = verre façon Aero. |
+| `color` | `"auto"` | `"auto"`, `"#RRGGBB"` | Teinte du verre. `"auto"` : couleur d'accentuation de Windows. Exemple : `"#2E6BC4"`. Visible seulement si `barOpacity` dépasse 0. |
+
+Exemples :
+- Barre totalement transparente : `"backdrop": "clear", "barOpacity": 0`.
+- Verre Aero de Windows 7 : `"backdrop": "blur", "blurRadius": 12, "barOpacity": 100`.
+
+### Fonctions
+
+| Clé | Défaut | Valeurs | Effet |
+|---|---|---|---|
+| `thumbnails` | `true` | `true`, `false` | Miniatures des fenêtres au survol d'un bouton d'application ouverte ; un clic sur une miniature active la fenêtre. |
+| `aeroPeek` | `true` | `true`, `false` | Au survol d'une miniature, seule sa fenêtre reste visible, les autres s'effacent. Au survol du bouton « Afficher le bureau » (tout à droite), toutes les fenêtres s'effacent. Ne joue sur les miniatures que si `thumbnails` est activé. |
+| `systemIcons` | `true` | `true`, `false` | Indicateurs son, réseau et batterie dans la zone de notification. L'horloge, la flèche et « Afficher le bureau » restent dans tous les cas. |
+| `experimentalTrayHost` | `false` | `true`, `false` | Expérimental : affiche les icônes de notification des applications dans la barre. Laisser à `false` ([recherche](docs/tray-research.md)). |
+| `trayVisibleIcons` | `4` | 0 à 20 | Avec `experimentalTrayHost` : nombre d'icônes d'applications visibles, les autres sont derrière la flèche. |
+
+### Épingles (`pins`)
+Liste des applications épinglées, dans l'ordre de la barre. Elle est remplie par la barre elle-même (clic droit sur un bouton → épingler, glisser-déposer, ou clic droit sur la barre → importer les épingles de Windows) ; on peut aussi l'écrire à la main. Chaque épingle a un nom et au moins une façon de lancer l'application :
+
+| Champ | Effet |
+|---|---|
+| `name` | Nom affiché dans les menus. |
+| `target` | Chemin de l'exécutable, par exemple `"C:\\Windows\\System32\\notepad.exe"` (barres obliques inverses doublées en JSON). |
+| `arguments` | Arguments passés à `target` (facultatif). |
+| `appUserModelId` | Identifiant d'une application du Store ou empaquetée, par exemple `"Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"`. La commande PowerShell `Get-StartApps` les liste. |
+| `shortcut` | Raccourci `.lnk` d'origine (rempli par l'import des épingles de Windows). |
+
+```json
+"pins": [
+  { "name": "Bloc-notes", "target": "C:\\Windows\\System32\\notepad.exe" },
+  { "name": "Calculatrice", "appUserModelId": "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App" }
+]
+```
+
+Une épingle sans `target`, `appUserModelId` ni `shortcut` est ignorée.
+
+### Pour les essais
+La variable d'environnement `SEVENTASKBAR_CONFIG_DIR` désigne un autre dossier que `%APPDATA%\7taskbar`.
 
 Détails : [masquage de la barre native](docs/native-taskbar.md).
 
