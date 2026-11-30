@@ -16,6 +16,11 @@ namespace seventaskbar {
 
 struct GraphicsDevice;
 
+// Le périphérique Direct3D de toutes les surfaces, pour d'autres usages (capture
+// des fenêtres) : un second périphérique coûterait des dizaines de mégaoctets.
+// nullptr s'il ne peut pas être créé.
+Microsoft::WRL::ComPtr<ID3D11Device> SharedD3D11Device() noexcept;
+
 // Surface Direct2D d'une fenêtre, sur une chaîne d'échange DirectComposition à
 // alpha prémultiplié (le flou du système reste visible à travers). La fenêtre
 // doit avoir WS_EX_NOREDIRECTIONBITMAP.

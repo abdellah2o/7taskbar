@@ -1,5 +1,7 @@
 #include "render/surface.h"
 
+#include <d3d11_4.h>
+
 #include "render/gradients.h"
 
 using Microsoft::WRL::ComPtr;
@@ -48,11 +50,21 @@ std::shared_ptr<GraphicsDevice> AcquireDevice() noexcept {
                                         IID_PPV_ARGS(&device->composition)))) {
         return nullptr;
     }
+    // La capture des fenêtres peut s'en servir depuis ses propres fils.
+    ComPtr<ID3D11Multithread> multithread;
+    if (SUCCEEDED(device->d3d.As(&multithread))) {
+        multithread->SetMultithreadProtected(TRUE);
+    }
     current = device;
     return device;
 }
 
 }  // namespace
+
+Microsoft::WRL::ComPtr<ID3D11Device> SharedD3D11Device() noexcept {
+    const std::shared_ptr<GraphicsDevice> device = AcquireDevice();
+    return device ? device->d3d : nullptr;
+}
 
 void CompositionSurface::Discard() noexcept {
     targetBitmap_.Reset();

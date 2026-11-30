@@ -12,6 +12,7 @@
 #include <cstring>
 
 #include "core/wallpaper_layout.h"
+#include "render/surface.h"
 
 using Microsoft::WRL::ComPtr;
 using Microsoft::WRL::Wrappers::HStringReference;
@@ -55,10 +56,12 @@ bool WindowCapturer::Initialize() noexcept {
     initialized_ = true;
     ComPtr<IDXGIDevice> dxgi;
     ComPtr<IInspectable> inspectable;
-    if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
-                                 D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
-                                 D3D11_SDK_VERSION, &d3d_, nullptr, &immediate_)) ||
-        FAILED(d3d_.As(&dxgi)) ||
+    // Le périphérique de la barre : un second coûterait plus de 40 Mo.
+    d3d_ = SharedD3D11Device();
+    if (d3d_) {
+        d3d_->GetImmediateContext(&immediate_);
+    }
+    if (!d3d_ || !immediate_ || FAILED(d3d_.As(&dxgi)) ||
         FAILED(CreateDirect3D11DeviceFromDXGIDevice(dxgi.Get(), &inspectable)) ||
         FAILED(inspectable.As(&device_))) {
         d3d_.Reset();
@@ -119,6 +122,11 @@ void WindowCapturer::Stop() noexcept {
     }
     captures_.clear();
     order_.clear();
+    // Relâché sans fenêtre sous la barre ; repris à la prochaine.
+    device_.Reset();
+    immediate_.Reset();
+    d3d_.Reset();
+    initialized_ = false;
 }
 
 bool WindowCapturer::Grab(HWND window, Capture& capture, const Rect& area) noexcept {
