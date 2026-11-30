@@ -41,12 +41,9 @@ private:
     bool CreateDevice(HWND window, int width, int height) noexcept;
     bool CreateTargetBitmap() noexcept;
     bool Resize(int width, int height) noexcept;
-    void PaintBar(float width, float height, float line, std::uint32_t colorization) noexcept;
     void PaintButtons(const BarVisual& visual, float line);
     // Bitmap Direct2D d'une icône, créé au premier usage.
     ID2D1Bitmap1* IconBitmap(const IconImage& icon);
-    void FillVerticalGradient(const D2D1_RECT_F& rect, const D2D1_GRADIENT_STOP* stops,
-                              UINT count) noexcept;
 
     Microsoft::WRL::ComPtr<ID3D11Device> d3d_;
     Microsoft::WRL::ComPtr<ID2D1Device> d2dDevice_;

@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -49,6 +50,9 @@ private:
     void RefreshTasks() noexcept;
     void OnShellHook(WPARAM code, HWND target) noexcept;
     void SetButtonState(HWND hover, HWND pressed) noexcept;
+    // Boucle d'images : tourne seulement tant qu'une animation est en cours.
+    void StartAnimating() noexcept;
+    void OnFrame() noexcept;
 
     HWND window_ = nullptr;
     AppBar appBar_;
@@ -58,6 +62,9 @@ private:
     std::unique_ptr<TaskList> tasks_;
     HWND hoverTask_ = nullptr;
     HWND pressedTask_ = nullptr;
+    int cursorX_ = 0;
+    bool animating_ = false;
+    std::chrono::steady_clock::time_point lastFrame_{};
     std::uint32_t colorization_ = 0xFF3A6EA5u;
     bool active_ = false;
     bool positioning_ = false;

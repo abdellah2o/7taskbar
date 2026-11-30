@@ -5,47 +5,220 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/icon_color.h"
+#include "render/gradients.h"
+
 using Microsoft::WRL::ComPtr;
 
 namespace seventaskbar {
+namespace {
 
-void DrawTaskButton(ID2D1DeviceContext* context, const ButtonVisual& button,
-                    ID2D1Bitmap1* icon, int iconSize, float line) noexcept {
-    const float left = static_cast<float>(button.bounds.left);
-    const float top = static_cast<float>(button.bounds.top) + line * 2.0f;
-    const float right = static_cast<float>(button.bounds.right);
-    const float bottom = static_cast<float>(button.bounds.bottom) - line;
+// Largeur d'un bord de pile, en filets, et nombre de bords au maximum.
+constexpr float kStackStep = 3.0f;
+constexpr int kMaxStackEdges = 2;
 
-    ComPtr<ID2D1SolidColorBrush> brush;
-    if (FAILED(context->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f), &brush))) {
-        return;
+D2D1_COLOR_F White(float alpha) noexcept { return D2D1::ColorF(1.0f, 1.0f, 1.0f, alpha); }
+D2D1_COLOR_F Black(float alpha) noexcept { return D2D1::ColorF(0.0f, 0.0f, 0.0f, alpha); }
+D2D1_COLOR_F Tinted(const Rgba& c, float alpha) noexcept {
+    return D2D1::ColorF(c.r, c.g, c.b, alpha);
+}
+
+D2D1_RECT_F Inset(const D2D1_RECT_F& r, float by) noexcept {
+    return D2D1::RectF(r.left + by, r.top + by, r.right - by, r.bottom - by);
+}
+
+D2D1_ROUNDED_RECT Rounded(const D2D1_RECT_F& r, float radius) noexcept {
+    return D2D1::RoundedRect(r, radius, radius);
+}
+
+// Contour sombre puis liseré clair, plus vif en haut.
+void DrawFrameEdges(ID2D1DeviceContext* context, const D2D1_RECT_F& frame, float line,
+                    float strength) noexcept {
+    ComPtr<ID2D1SolidColorBrush> dark;
+    if (SUCCEEDED(context->CreateSolidColorBrush(Black(0.55f), &dark))) {
+        context->DrawRoundedRectangle(Rounded(Inset(frame, line * 0.5f), line * 2.5f),
+                                      dark.Get(), line);
     }
-    const float fill = button.pressed  ? 0.05f
-                       : button.active ? (button.hover ? 0.40f : 0.32f)
-                       : button.hover  ? 0.22f
-                                       : 0.12f;
-    const D2D1_ROUNDED_RECT frame = D2D1::RoundedRect(
-        D2D1::RectF(left + line * 0.5f, top, right - line * 0.5f, bottom), line * 2.0f,
-        line * 2.0f);
-    brush->SetOpacity(fill);
-    context->FillRoundedRectangle(frame, brush.Get());
-    brush->SetOpacity(button.active ? 0.65f : 0.38f);
-    context->DrawRoundedRectangle(frame, brush.Get(), line);
-
-    if (!icon) {
-        return;
+    const D2D1_GRADIENT_STOP rim[] = {
+        {0.0f, White(0.85f * strength)},
+        {0.45f, White(0.40f * strength)},
+        {1.0f, White(0.30f * strength)},
+    };
+    if (const auto brush = VerticalGradient(context, frame.top, frame.bottom, rim)) {
+        context->DrawRoundedRectangle(Rounded(Inset(frame, line * 1.5f), line * 1.5f),
+                                      brush.Get(), line);
     }
+}
+
+// Remplissage vitreux d'un bouton ouvert.
+void DrawFrameGlass(ID2D1DeviceContext* context, const D2D1_RECT_F& frame, float line,
+                    bool active, bool pressed) noexcept {
+    const D2D1_ROUNDED_RECT shape = Rounded(Inset(frame, line), line * 2.0f);
+    const float level = pressed ? 0.30f : active ? 1.0f : 0.45f;
+
+    const D2D1_GRADIENT_STOP body[] = {
+        {0.0f, White(0.36f * level)},
+        {0.48f, White(0.17f * level)},
+        {0.52f, White(0.07f * level)},
+        {1.0f, White(0.15f * level)},
+    };
+    if (const auto brush = VerticalGradient(context, frame.top, frame.bottom, body)) {
+        context->FillRoundedRectangle(shape, brush.Get());
+    }
+    // Reflet venant du coin supérieur gauche.
+    const D2D1_GRADIENT_STOP glare[] = {
+        {0.0f, White(0.42f * level)},
+        {1.0f, White(0.0f)},
+    };
+    const float width = frame.right - frame.left;
+    const float height = frame.bottom - frame.top;
+    if (const auto brush = RadialGradient(context, D2D1::Point2F(frame.left, frame.top),
+                                          width * 0.95f, height * 0.75f, glare)) {
+        context->FillRoundedRectangle(shape, brush.Get());
+    }
+    if (pressed) {
+        // Ombre intérieure : le bouton s'enfonce.
+        const D2D1_GRADIENT_STOP shadow[] = {
+            {0.0f, Black(0.38f)},
+            {0.4f, Black(0.18f)},
+            {1.0f, Black(0.08f)},
+        };
+        if (const auto brush = VerticalGradient(context, frame.top, frame.bottom, shadow)) {
+            context->FillRoundedRectangle(shape, brush.Get());
+        }
+    }
+}
+
+// Orange de la demande d'attention.
+void DrawAttention(ID2D1DeviceContext* context, const D2D1_RECT_F& frame, float line,
+                   float level) noexcept {
+    const D2D1_ROUNDED_RECT shape = Rounded(Inset(frame, line), line * 2.0f);
+    const D2D1_GRADIENT_STOP orange[] = {
+        {0.0f, D2D1::ColorF(1.0f, 0.78f, 0.42f, 0.85f * level)},
+        {0.5f, D2D1::ColorF(0.93f, 0.47f, 0.07f, 0.80f * level)},
+        {1.0f, D2D1::ColorF(1.0f, 0.62f, 0.12f, 0.90f * level)},
+    };
+    if (const auto brush = VerticalGradient(context, frame.top, frame.bottom, orange)) {
+        context->FillRoundedRectangle(shape, brush.Get());
+    }
+    const D2D1_GRADIENT_STOP core[] = {
+        {0.0f, D2D1::ColorF(1.0f, 0.93f, 0.62f, 0.75f * level)},
+        {1.0f, D2D1::ColorF(1.0f, 0.75f, 0.25f, 0.0f)},
+    };
+    const float width = frame.right - frame.left;
+    const float height = frame.bottom - frame.top;
+    if (const auto brush = RadialGradient(
+            context, D2D1::Point2F(frame.left + width * 0.5f, frame.bottom), width * 0.6f,
+            height * 0.75f, core)) {
+        context->FillRoundedRectangle(shape, brush.Get());
+    }
+}
+
+// Halo teinté par l'icône, dont le foyer suit le curseur.
+void DrawHalo(ID2D1DeviceContext* context, const D2D1_RECT_F& frame, float line,
+              const Rgba& color, float cursorX, float strength) noexcept {
+    const D2D1_ROUNDED_RECT shape = Rounded(Inset(frame, line), line * 2.0f);
+    const float width = frame.right - frame.left;
+    const float height = frame.bottom - frame.top;
+    const float x = std::clamp(cursorX, frame.left, frame.right);
+
+    // Voile coloré sur tout le bouton.
+    const D2D1_GRADIENT_STOP wash[] = {
+        {0.0f, Tinted(color, 0.10f * strength)},
+        {1.0f, Tinted(color, 0.30f * strength)},
+    };
+    if (const auto brush = VerticalGradient(context, frame.top, frame.bottom, wash)) {
+        context->FillRoundedRectangle(shape, brush.Get());
+    }
+    // Lumière colorée, centrée près du bas.
+    const D2D1_GRADIENT_STOP glow[] = {
+        {0.0f, Tinted(color, 0.95f * strength)},
+        {0.45f, Tinted(color, 0.55f * strength)},
+        {1.0f, Tinted(color, 0.0f)},
+    };
+    const D2D1_POINT_2F focus = D2D1::Point2F(x, frame.bottom - height * 0.12f);
+    if (const auto brush =
+            RadialGradient(context, focus, width * 0.85f, height * 0.95f, glow)) {
+        context->FillRoundedRectangle(shape, brush.Get());
+    }
+    // Cœur presque blanc.
+    const D2D1_GRADIENT_STOP core[] = {
+        {0.0f, White(0.65f * strength)},
+        {1.0f, White(0.0f)},
+    };
+    if (const auto brush =
+            RadialGradient(context, focus, width * 0.38f, height * 0.40f, core)) {
+        context->FillRoundedRectangle(shape, brush.Get());
+    }
+}
+
+void DrawIcon(ID2D1DeviceContext* context, const ButtonVisual& button,
+              const D2D1_RECT_F& frame, ID2D1Bitmap1* icon, int iconSize,
+              float line) noexcept {
     // L'icône rétrécit avec le bouton ; enfoncée, elle descend d'un filet.
     const float size = std::min(static_cast<float>(iconSize),
-                                std::max(1.0f, right - left - line * 4.0f));
+                                std::max(1.0f, frame.right - frame.left - line * 4.0f));
     const float shift = button.pressed ? line : 0.0f;
-    const float x = std::floor((left + right - size) * 0.5f) + shift;
+    const float x = std::floor((frame.left + frame.right - size) * 0.5f) + shift;
     const float y = std::floor((static_cast<float>(button.bounds.top + button.bounds.bottom) -
                                 size) *
                                0.5f) +
                     shift;
     context->DrawBitmap(icon, D2D1::RectF(x, y, x + size, y + size), 1.0f,
                         D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+}
+
+}  // namespace
+
+void DrawTaskButton(ID2D1DeviceContext* context, const ButtonVisual& button,
+                    ID2D1Bitmap1* icon, int iconSize, float line) noexcept {
+    D2D1_RECT_F frame = D2D1::RectF(static_cast<float>(button.bounds.left),
+                                    static_cast<float>(button.bounds.top) + line,
+                                    static_cast<float>(button.bounds.right),
+                                    static_cast<float>(button.bounds.bottom));
+
+    const int edges =
+        button.running ? std::clamp(button.windows - 1, 0, kMaxStackEdges) : 0;
+    const float stack = static_cast<float>(edges) * kStackStep * line;
+    const float fullRight = frame.right;
+    frame.right = std::max(frame.left + line * 4.0f, frame.right - stack);
+
+    // Bords de la pile, du plus éloigné au plus proche : seule la tranche qui
+    // dépasse à droite reste visible.
+    for (int i = edges; i >= 1; --i) {
+        D2D1_RECT_F behind = frame;
+        behind.right = fullRight - static_cast<float>(edges - i) * kStackStep * line;
+        context->PushAxisAlignedClip(
+            D2D1::RectF(behind.right - kStackStep * line, behind.top, behind.right,
+                        behind.bottom),
+            D2D1_ANTIALIAS_MODE_ALIASED);
+        DrawFrameGlass(context, behind, line, false, button.pressed);
+        DrawFrameEdges(context, behind, line, button.active ? 0.85f : 0.65f);
+        context->PopAxisAlignedClip();
+    }
+
+    const bool framed = button.running || button.hover > 0.0f || button.pressed;
+    if (framed) {
+        // Une appli non lancée n'a un cadre que le temps du survol.
+        const float opacity = button.running || button.pressed ? 1.0f : button.hover;
+        if (button.running || button.pressed) {
+            DrawFrameGlass(context, frame, line, button.active, button.pressed);
+        }
+        if (button.attention > 0.0f) {
+            DrawAttention(context, frame, line, button.attention);
+        }
+        if (button.hover > 0.0f) {
+            const Rgba glow = button.icon ? button.icon->glow : kNeutralGlow;
+            DrawHalo(context, frame, line, glow, button.cursorX,
+                     button.hover * (button.pressed ? 0.45f : 1.0f));
+        }
+        DrawFrameEdges(context, frame, line,
+                       opacity * (button.active || button.hover > 0.5f ? 1.0f : 0.75f));
+    }
+
+    if (icon) {
+        DrawIcon(context, button, frame, icon, iconSize, line);
+    }
 }
 
 }  // namespace seventaskbar

@@ -14,16 +14,16 @@
 #include "core/geometry.h"
 #include "core/layout.h"
 #include "render/glass.h"
+#include "render/metrics.h"
+#include "shell/accent.h"
 #include "shell/window_actions.h"
 
 namespace seventaskbar {
 namespace {
 
-constexpr int kBarHeightDip = 40;
-constexpr int kStartZoneWidthDip = 56;
-constexpr int kButtonWidthDip = 50;
-constexpr int kButtonGapDip = 2;
-constexpr int kIconSizeDip = 32;
+// Environ 60 images par seconde ; la présentation est calée sur l'écran.
+constexpr UINT_PTR kFrameTimerId = 3;
+constexpr UINT kFrameIntervalMs = 15;
 // Balayage de secours : changements sans notification (bureaux virtuels, etc.).
 constexpr UINT_PTR kSweepTimerId = 2;
 constexpr UINT kSweepIntervalMs = 1000;
@@ -122,6 +122,8 @@ void BarWindow::Deactivate() noexcept {
     active_ = false;
     KillTimer(window_, kEnforceTimerId);
     KillTimer(window_, kSweepTimerId);
+    KillTimer(window_, kFrameTimerId);
+    animating_ = false;
     DeregisterShellHookWindow(window_);
     UnregisterHotKey(window_, kQuitHotKeyId);
     appBar_.Unregister();
@@ -178,8 +180,15 @@ void BarWindow::Redraw() noexcept {
                 button.bounds = rects[i];
                 button.icon = task.icon;
                 button.active = task.window == tasks_->active();
-                button.hover = task.window == hoverTask_;
-                button.pressed = button.hover && task.window == pressedTask_;
+                button.hover = task.hover.value;
+                button.cursorX = static_cast<float>(cursorX_);
+                button.pressed =
+                    task.window == hoverTask_ && task.window == pressedTask_;
+                if (task.attentionSince) {
+                    const std::chrono::duration<float, std::milli> since =
+                        std::chrono::steady_clock::now() - *task.attentionSince;
+                    button.attention = AttentionLevel(since.count());
+                }
                 visual.buttons.push_back(std::move(button));
             }
         }
@@ -223,6 +232,11 @@ void BarWindow::RefreshTasks() noexcept {
         bool changed = tasks_->Refresh(IconSize());
         changed = tasks_->UpdateActive(GetForegroundWindow()) || changed;
         if (changed) {
+            // Un bouton a pu apparaître sous le curseur immobile.
+            tasks_->SetHover(hoverTask_);
+            StartAnimating();
+        }
+        if (changed) {
             Redraw();
         }
     } catch (...) {
@@ -255,6 +269,12 @@ void BarWindow::OnShellHook(WPARAM code, HWND target) noexcept {
             }
             refreshing_ = false;
             break;
+        case HSHELL_FLASH:
+            if (tasks_->RequestAttention(target, std::chrono::steady_clock::now())) {
+                StartAnimating();
+                Redraw();
+            }
+            break;
         default:
             break;
     }
@@ -264,8 +284,31 @@ void BarWindow::SetButtonState(HWND hover, HWND pressed) noexcept {
     if (hover != hoverTask_ || pressed != pressedTask_) {
         hoverTask_ = hover;
         pressedTask_ = pressed;
+        if (tasks_) {
+            tasks_->SetHover(hover);
+            StartAnimating();
+        }
         Redraw();
     }
+}
+
+void BarWindow::StartAnimating() noexcept {
+    if (!animating_ && active_) {
+        animating_ = true;
+        lastFrame_ = std::chrono::steady_clock::now();
+        SetTimer(window_, kFrameTimerId, kFrameIntervalMs, nullptr);
+    }
+}
+
+void BarWindow::OnFrame() noexcept {
+    const auto now = std::chrono::steady_clock::now();
+    const std::chrono::duration<float, std::milli> elapsed = now - lastFrame_;
+    lastFrame_ = now;
+    if (!tasks_ || !tasks_->Animate(elapsed.count(), now)) {
+        KillTimer(window_, kFrameTimerId);
+        animating_ = false;
+    }
+    Redraw();
 }
 
 bool BarWindow::IsInStartZone(int x, int y) const noexcept {
@@ -284,10 +327,8 @@ void BarWindow::SetOrbState(bool hover, bool pressed) noexcept {
 }
 
 void BarWindow::RefreshColorization() noexcept {
-    DWORD color = 0;
-    BOOL opaque = FALSE;
-    if (SUCCEEDED(DwmGetColorizationColor(&color, &opaque))) {
-        colorization_ = color;
+    if (const auto color = QueryGlassColor()) {
+        colorization_ = *color;
     }
 }
 
@@ -368,6 +409,13 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
         case WM_DPICHANGED:
             Reposition();
             return 0;
+        case WM_SETTINGCHANGE:
+            if (lParam && lstrcmpW(reinterpret_cast<const wchar_t*>(lParam),
+                                   L"ImmersiveColorSet") == 0) {
+                RefreshColorization();
+                Redraw();
+            }
+            break;
         case WM_DWMCOLORIZATIONCOLORCHANGED:
             RefreshColorization();
             Redraw();
@@ -377,6 +425,9 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             Redraw();
             return 0;
         case WM_TIMER:
+            if (wParam == kFrameTimerId) {
+                OnFrame();
+            }
             if (wParam == kSweepTimerId) {
                 RefreshTasks();
             }
@@ -395,10 +446,15 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
         case WM_MOUSEMOVE: {
             TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window_, 0};
             TrackMouseEvent(&track);
+            const bool moved = cursorX_ != GET_X_LPARAM(lParam);
+            cursorX_ = GET_X_LPARAM(lParam);
             SetOrbState(IsInStartZone(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)),
                         orbPressed_);
-            SetButtonState(TaskAt(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)),
-                           pressedTask_);
+            const HWND under = TaskAt(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
+            if (under == hoverTask_ && under && moved) {
+                Redraw();  // le halo suit le curseur
+            }
+            SetButtonState(under, pressedTask_);
             return 0;
         }
         case WM_MOUSELEAVE:

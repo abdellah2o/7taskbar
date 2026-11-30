@@ -1,22 +1,14 @@
 #include "render/renderer.h"
 
-#include <iterator>
 #include <unordered_set>
 #include <utility>
 
-#include "core/color.h"
+#include "render/bar_background.h"
+#include "render/metrics.h"
 
 using Microsoft::WRL::ComPtr;
 
 namespace seventaskbar {
-namespace {
-
-constexpr float kTintOpacity = 0.45f;
-// Rayon de l'orbe rapporté à la hauteur : laisse la place au halo de survol.
-constexpr float kOrbRadiusRatio = 0.38f;
-
-}  // namespace
-
 void Renderer::Discard() noexcept {
     iconCache_.clear();
     targetBitmap_.Reset();
@@ -129,17 +121,17 @@ bool Renderer::Draw(HWND window, int width, int height, const BarVisual& visual)
             context_->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
             // Le contexte reste à 96 DPI : on dessine en pixels physiques et les
             // épaisseurs sont mises à l'échelle ici.
-            const float line = static_cast<float>((visual.dpi + 48) / 96);
+            const float line = LineWidth(visual.dpi);
             const float barHeight = static_cast<float>(height);
-            PaintBar(static_cast<float>(width), barHeight, line < 1.0f ? 1.0f : line,
-                     visual.colorization);
+            PaintBarBackground(context_.Get(), static_cast<float>(width), barHeight, line,
+                               visual.colorization);
             if (visual.startZoneWidth > 0) {
                 DrawOrb(context_.Get(),
                         D2D1::Point2F(static_cast<float>(visual.startZoneWidth) * 0.5f,
                                       barHeight * 0.5f),
                         barHeight * kOrbRadiusRatio, visual.orb);
             }
-            PaintButtons(visual, line < 1.0f ? 1.0f : line);
+            PaintButtons(visual, line);
             if (SUCCEEDED(context_->EndDraw()) && SUCCEEDED(swapChain_->Present(1, 0))) {
                 return true;
             }
@@ -179,53 +171,6 @@ void Renderer::PaintButtons(const BarVisual& visual, float line) {
     // Libère les icônes des boutons disparus.
     std::erase_if(iconCache_,
                   [&used](const auto& entry) { return !used.contains(entry.first); });
-}
-
-void Renderer::FillVerticalGradient(const D2D1_RECT_F& rect, const D2D1_GRADIENT_STOP* stops,
-                                    UINT count) noexcept {
-    ComPtr<ID2D1GradientStopCollection> collection;
-    ComPtr<ID2D1LinearGradientBrush> brush;
-    if (SUCCEEDED(context_->CreateGradientStopCollection(stops, count, &collection)) &&
-        SUCCEEDED(context_->CreateLinearGradientBrush(
-            D2D1::LinearGradientBrushProperties(D2D1::Point2F(0.0f, rect.top),
-                                                D2D1::Point2F(0.0f, rect.bottom)),
-            collection.Get(), &brush))) {
-        context_->FillRectangle(rect, brush.Get());
-    }
-}
-
-void Renderer::PaintBar(float width, float height, float line,
-                        std::uint32_t colorization) noexcept {
-    const D2D1_RECT_F bar = D2D1::RectF(0.0f, 0.0f, width, height);
-
-    const Rgba tint = GlassTint(colorization, kTintOpacity);
-    ComPtr<ID2D1SolidColorBrush> brush;
-    if (FAILED(context_->CreateSolidColorBrush(D2D1::ColorF(tint.r, tint.g, tint.b, tint.a),
-                                               &brush))) {
-        return;
-    }
-    context_->FillRectangle(bar, brush.Get());
-
-    // Assombrissement, plus marqué vers le bas.
-    const D2D1_GRADIENT_STOP shade[] = {
-        {0.0f, D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.18f)},
-        {1.0f, D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.45f)},
-    };
-    FillVerticalGradient(bar, shade, static_cast<UINT>(std::size(shade)));
-
-    // Reflet sur la moitié haute.
-    const D2D1_GRADIENT_STOP sheen[] = {
-        {0.0f, D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.22f)},
-        {1.0f, D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.06f)},
-    };
-    FillVerticalGradient(D2D1::RectF(0.0f, 0.0f, width, height * 0.5f), sheen,
-                         static_cast<UINT>(std::size(sheen)));
-
-    // Bord haut : un filet sombre, puis le liseré clair juste en dessous.
-    brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.55f));
-    context_->FillRectangle(D2D1::RectF(0.0f, 0.0f, width, line), brush.Get());
-    brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.38f));
-    context_->FillRectangle(D2D1::RectF(0.0f, line, width, line * 2.0f), brush.Get());
 }
 
 }  // namespace seventaskbar

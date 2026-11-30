@@ -8,6 +8,9 @@
 namespace seventaskbar {
 namespace {
 
+constexpr float kHoverFadeInMs = 120.0f;
+constexpr float kHoverFadeOutMs = 320.0f;
+
 std::vector<HWND> WindowsOf(const std::vector<Task>& tasks) {
     std::vector<HWND> windows;
     windows.reserve(tasks.size());
@@ -100,11 +103,48 @@ bool TaskList::UpdateActive(HWND foreground) noexcept {
     } catch (...) {
         return false;
     }
-    if (active == active_) {
-        return false;
-    }
+    bool changed = active != active_;
     active_ = active;
-    return true;
+    // Activer la fenêtre met fin à sa demande d'attention.
+    for (Task& task : tasks_) {
+        if (task.window == active_ && task.attentionSince) {
+            task.attentionSince.reset();
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+bool TaskList::RequestAttention(HWND window,
+                                std::chrono::steady_clock::time_point now) noexcept {
+    for (Task& task : tasks_) {
+        if (task.window == window && window != active_ && !task.attentionSince) {
+            task.attentionSince = now;
+            return true;
+        }
+    }
+    return false;
+}
+
+void TaskList::SetHover(HWND window) noexcept {
+    for (Task& task : tasks_) {
+        task.hover.target = task.window == window ? 1.0f : 0.0f;
+    }
+}
+
+bool TaskList::Animate(float elapsedMs,
+                       std::chrono::steady_clock::time_point now) noexcept {
+    bool animating = false;
+    for (Task& task : tasks_) {
+        task.hover.Step(elapsedMs, kHoverFadeInMs, kHoverFadeOutMs);
+        animating = animating || task.hover.moving();
+        if (task.attentionSince) {
+            const std::chrono::duration<float, std::milli> since = now - *task.attentionSince;
+            // Une image de plus à la fin, pour figer l'orange à son maximum.
+            animating = animating || since.count() < kAttentionDurationMs + 50.0f;
+        }
+    }
+    return animating;
 }
 
 }  // namespace seventaskbar

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <type_traits>
 
+#include "core/icon_color.h"
 #include "win/handles.h"
 
 using Microsoft::WRL::ComPtr;
@@ -136,6 +137,7 @@ IconPtr IconLoader::FromIcon(HICON icon) {
         return nullptr;
     }
     image->id = nextId_++;
+    image->glow = DominantColor(image->pixels);
     return image;
 }
 
@@ -182,6 +184,7 @@ IconPtr IconLoader::FromShellItem(const std::wstring& parsingName, int size) {
         }
     }
     image->id = nextId_++;
+    image->glow = DominantColor(image->pixels);
     return image;
 }
 

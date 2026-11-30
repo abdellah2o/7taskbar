@@ -4,9 +4,11 @@
 #include <string_view>
 #include <vector>
 
+#include "core/animation.h"
 #include "core/color.h"
 #include "core/command_line.h"
 #include "core/geometry.h"
+#include "core/icon_color.h"
 #include "core/layout.h"
 #include "core/restore_state.h"
 #include "core/tasks.h"
@@ -147,6 +149,57 @@ void LayoutTests() {
     Check(!HitTest(two, 80, 50), "sous la barre");
 }
 
+void AnimationTests() {
+    Fade fade{0.0f, 1.0f};
+    fade.Step(50.0f, 100.0f, 200.0f);
+    Check(fade.value == 0.5f && fade.moving(), "fondu a mi-chemin");
+    fade.Step(500.0f, 100.0f, 200.0f);
+    Check(fade.value == 1.0f && !fade.moving(), "fondu borne a la cible");
+    fade.target = 0.0f;
+    fade.Step(50.0f, 100.0f, 200.0f);
+    Check(fade.value == 0.75f, "sortie plus lente");
+    fade.Step(1000.0f, 100.0f, 200.0f);
+    Check(fade.value == 0.0f, "retour a zero");
+
+    Check(AttentionLevel(0.0f) == kAttentionLow, "attention : depart au minimum");
+    Check(AttentionLevel(kAttentionPeriodMs * 0.5f) > 0.99f, "attention : sommet");
+    Check(AttentionLevel(kAttentionPeriodMs) < kAttentionLow + 0.01f, "attention : creux");
+    Check(AttentionLevel(kAttentionDurationMs) == 1.0f &&
+              AttentionLevel(kAttentionDurationMs * 10) == 1.0f,
+          "attention : orange fixe ensuite");
+}
+
+void IconColorTests() {
+    const auto same = [](const Rgba& a, const Rgba& b) {
+        return a.r == b.r && a.g == b.g && a.b == b.b;
+    };
+    const auto near = [](float a, float b) { return a > b - 0.02f && a < b + 0.02f; };
+
+    Check(same(DominantColor({}), kNeutralGlow), "icone vide");
+
+    const std::vector<std::uint32_t> grey(64, 0xFF808080u);
+    Check(same(DominantColor(grey), kNeutralGlow), "icone grise");
+
+    const std::vector<std::uint32_t> transparentRed(64, 0x10100000u);
+    Check(same(DominantColor(transparentRed), kNeutralGlow), "pixels presque transparents");
+
+    std::vector<std::uint32_t> mostlyRed(70, 0xFFC00000u);
+    mostlyRed.insert(mostlyRed.end(), 20, 0xFF0000C0u);
+    mostlyRed.insert(mostlyRed.end(), 200, 0xFFFFFFFFu);
+    const Rgba red = DominantColor(mostlyRed);
+    Check(red.r == 1.0f && near(red.g, 0.0f) && near(red.b, 0.0f),
+          "rouge dominant, porte a pleine luminosite, blanc ignore");
+
+    // 0x80004000 prémultiplié : vert à alpha 50 %.
+    const std::vector<std::uint32_t> halfGreen(64, 0x80004000u);
+    const Rgba green = DominantColor(halfGreen);
+    Check(green.g == 1.0f && near(green.r, 0.0f), "alpha premultiplie");
+
+    std::vector<std::uint32_t> speck(500, 0xFF808080u);
+    speck.push_back(0xFFFF0000u);
+    Check(same(DominantColor(speck), kNeutralGlow), "un pixel colore ne suffit pas");
+}
+
 }  // namespace
 
 int main() {
@@ -158,5 +211,7 @@ int main() {
     SyncOrderTests();
     ClickTests();
     LayoutTests();
+    AnimationTests();
+    IconColorTests();
     return failures == 0 ? 0 : 1;
 }

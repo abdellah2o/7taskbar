@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "core/color.h"
+
 namespace seventaskbar {
 
 // Icône en pixels BGRA à alpha prémultiplié, indépendante du périphérique.
@@ -18,6 +20,7 @@ struct IconImage {
     unsigned width = 0;
     unsigned height = 0;
     std::vector<std::uint32_t> pixels;
+    Rgba glow;  // teinte du halo de survol
 };
 
 using IconPtr = std::shared_ptr<const IconImage>;
