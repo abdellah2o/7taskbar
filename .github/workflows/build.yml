@@ -1,0 +1,24 @@
+name: build
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [debug, release]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configurer
+        run: cmake --preset msvc
+      - name: Compiler
+        run: cmake --build --preset ${{ matrix.config }}
+      - name: Tester
+        run: ctest --preset ${{ matrix.config }}
