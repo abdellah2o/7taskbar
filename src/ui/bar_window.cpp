@@ -45,6 +45,11 @@ constexpr UINT kSlowFrameIntervalMs = 31;
 constexpr int kQuitHotKeyId = 1;
 // Déplacement au-delà duquel un appui devient un glissement.
 constexpr int kDragThresholdDip = 5;
+// Fondus du bouton Démarrer : comme le survol des boutons, appui plus vif.
+constexpr float kOrbHoverInMs = 120.0f;
+constexpr float kOrbHoverOutMs = 320.0f;
+constexpr float kOrbPressInMs = 60.0f;
+constexpr float kOrbPressOutMs = 160.0f;
 
 enum MenuCommand : UINT {
     kMenuNone = 0,
@@ -371,6 +376,8 @@ void BarWindow::Redraw() noexcept {
         }
         visual.startZoneWidth = StartZoneWidth();
         visual.startImage = startImage_;
+        visual.orbHover = orbHoverFade_.value;
+        visual.orbPress = orbPressFade_.value;
         visual.orb = orbPressed_ && orbHover_ ? OrbState::Pressed
                      : orbHover_              ? OrbState::Hover
                                               : OrbState::Normal;
@@ -580,6 +587,8 @@ void BarWindow::SetOrbState(bool hover, bool pressed) noexcept {
     if (hover != orbHover_ || pressed != orbPressed_) {
         orbHover_ = hover;
         orbPressed_ = pressed;
+        orbHoverFade_.target = hover ? 1.0f : 0.0f;
+        orbPressFade_.target = hover && pressed ? 1.0f : 0.0f;
         StartAnimating();
     }
 }
@@ -609,6 +618,11 @@ void BarWindow::OnFrame() noexcept {
             need = listBusy_ ? FrameNeed::Smooth : list_->Animate(elapsed.count(), now);
         }
     } catch (...) {
+    }
+    if (orbHoverFade_.moving() || orbPressFade_.moving()) {
+        orbHoverFade_.Step(elapsed.count(), kOrbHoverInMs, kOrbHoverOutMs);
+        orbPressFade_.Step(elapsed.count(), kOrbPressInMs, kOrbPressOutMs);
+        need = FrameNeed::Smooth;
     }
     if (need == FrameNeed::None) {
         KillTimer(window_, kFrameTimerId);
