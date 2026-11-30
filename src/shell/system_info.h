@@ -27,6 +27,10 @@ struct SystemStatus {
     bool muted = false;
     int volume = 0;  // 0 à 100
     NetworkKind network = NetworkKind::None;
+    // Nom de la connexion tel que Windows l'affiche (pour le Wi-Fi, en général
+    // le nom du réseau), vide s'il est inconnu, et accès à Internet.
+    std::wstring networkName;
+    bool internet = false;
     bool hasBattery = false;
     bool charging = false;
     int battery = 0;  // 0 à 100
@@ -47,7 +51,12 @@ private:
     Microsoft::WRL::ComPtr<IMMDeviceEnumerator> audio_;
     Microsoft::WRL::ComPtr<IAudioEndpointVolume> volume_;
     NetworkKind network_ = NetworkKind::None;
+    std::wstring networkName_;
+    bool internet_ = false;
     unsigned reads_ = 0;
+    // L'appel au service des réseaux laisse passer des messages : une lecture
+    // ne doit pas en relancer une autre.
+    bool readingNetwork_ = false;
 };
 
 // Affiche le bureau, ou rétablit les fenêtres (IShellDispatch4).

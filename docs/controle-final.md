@@ -48,3 +48,7 @@ En cas de problème : `Ctrl+Alt+Maj+Q` pour quitter, puis au besoin :
 - [ ] Vos applications habituelles : icônes présentes, clic gauche, menu au clic droit.
 - [ ] Des notifications arrivent toujours.
 - [ ] Après désactivation, la zone de notification de Windows est complète.
+
+## 7. À surveiller (anomalies non expliquées)
+- [ ] Infobulles de la zone de droite (réseau, horloge...) : aucune ne s'est affichée lors de 5 essais de suite, puis toutes les suivantes, sans changement (voir `docs/m6.md`). Noter quand cela se produit.
+- [ ] Fenêtre des icônes masquées : ne s'est pas ouverte une fois (puis 5 réussites).

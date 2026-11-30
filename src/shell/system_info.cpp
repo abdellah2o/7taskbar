@@ -5,6 +5,7 @@
 #include <iphlpapi.h>
 
 #include <endpointvolume.h>
+#include <netlistmgr.h>
 #include <shldisp.h>
 #include <shlobj.h>
 
@@ -51,6 +52,47 @@ NetworkKind ReadNetwork() noexcept {
         }
     }
     return found;
+}
+
+// Réseau connecté, de préférence avec accès à Internet, par la liste des
+// réseaux de Windows (service local, aucun échange sur le réseau).
+void ReadNetworkName(std::wstring& name, bool& internet) noexcept {
+    name.clear();
+    internet = false;
+    ComPtr<INetworkListManager> manager;
+    ComPtr<IEnumNetworks> networks;
+    if (FAILED(CoCreateInstance(CLSID_NetworkListManager, nullptr, CLSCTX_ALL,
+                                IID_PPV_ARGS(&manager))) ||
+        FAILED(manager->GetNetworks(NLM_ENUM_NETWORK_CONNECTED, &networks)) || !networks) {
+        return;
+    }
+    constexpr NLM_CONNECTIVITY kInternet = static_cast<NLM_CONNECTIVITY>(
+        NLM_CONNECTIVITY_IPV4_INTERNET | NLM_CONNECTIVITY_IPV6_INTERNET);
+    for (int guard = 0; guard < 32; ++guard) {
+        ComPtr<INetwork> network;
+        ULONG fetched = 0;
+        if (networks->Next(1, &network, &fetched) != S_OK || fetched == 0) {
+            break;
+        }
+        BSTR text = nullptr;
+        NLM_CONNECTIVITY connectivity = NLM_CONNECTIVITY_DISCONNECTED;
+        if (FAILED(network->GetName(&text)) || !text) {
+            continue;
+        }
+        const bool online = SUCCEEDED(network->GetConnectivity(&connectivity)) &&
+                            (connectivity & kInternet) != 0;
+        if (name.empty() || (online && !internet)) {
+            try {
+                name = text;
+            } catch (...) {
+            }
+            internet = online;
+        }
+        SysFreeString(text);
+        if (internet) {
+            break;
+        }
+    }
 }
 
 }  // namespace
@@ -113,10 +155,22 @@ SystemStatus SystemStatusReader::Read() noexcept {
         status.volume = static_cast<int>(std::lround(level * 100.0f));
     }
 
-    if (reads_++ % 3 == 0) {
+    if (reads_++ % 3 == 0 && !readingNetwork_) {
+        readingNetwork_ = true;
         network_ = ReadNetwork();
+        std::wstring name;
+        bool internet = false;
+        ReadNetworkName(name, internet);
+        networkName_.swap(name);
+        internet_ = internet;
+        readingNetwork_ = false;
     }
     status.network = network_;
+    try {
+        status.networkName = networkName_;
+    } catch (...) {
+    }
+    status.internet = internet_;
 
     SYSTEM_POWER_STATUS power{};
     // 128 : pas de batterie ; 255 : état inconnu.
