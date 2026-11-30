@@ -2,7 +2,7 @@
 
 À faire à la main : ce sont les points que les essais automatiques n'ont pas couverts. Fermer TranslucentTB avant de commencer.
 
-En cas de problème : `Ctrl+Alt+Maj+Q` pour quitter, puis au besoin :
+En cas de problème : `Ctrl+Alt+Maj+Q` pour quitter, puis au besoin, depuis le dossier du projet :
 
 ```powershell
 & ".\build\Release\7taskbar.exe" --restore
