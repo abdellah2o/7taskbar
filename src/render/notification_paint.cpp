@@ -1,5 +1,6 @@
 #include "render/notification_paint.h"
 
+#include <d2d1effects.h>
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -21,7 +22,7 @@ D2D1_RECT_F ToF(const Rect& r) noexcept {
                        static_cast<float>(r.right), static_cast<float>(r.bottom));
 }
 
-// Dessine un chemin ou un rectangle deux fois : ombre décalée puis blanc.
+// Trace les symboles en blanc ; leur ombre est ajoutée après coup (GlyphLayer).
 struct Pen {
     ID2D1DeviceContext* context;
     ID2D1SolidColorBrush* brush;
@@ -34,8 +35,6 @@ struct Pen {
     }
     template <typename Draw>
     void Shadowed(const Draw& draw) const noexcept {
-        brush->SetColor(Black(0.45f));
-        draw(std::max(1.0f, u * 0.8f));
         brush->SetColor(White(0.95f));
         draw(0.0f);
     }
@@ -154,6 +153,45 @@ void PaintBattery(const Pen& pen, const SystemStatus& status) noexcept {
     }
 }
 
+// Contour sombre autour des symboles blancs, comme sur la barre de Windows 7 :
+// les symboles sont tracés dans une liste de commandes, leur silhouette est
+// épaissie d'environ un pixel, puis floutée légèrement et peinte en dessous.
+constexpr float kGlyphShadowSigma = 0.8f;  // unités
+constexpr float kGlyphShadowAlpha = 0.9f;
+
+template <typename Paint>
+void PaintWithHalo(ID2D1DeviceContext* context, float u, const Paint& paint) noexcept {
+    ComPtr<ID2D1CommandList> glyphs;
+    ComPtr<ID2D1Image> previous;
+    ComPtr<ID2D1Effect> dilate;
+    ComPtr<ID2D1Effect> shadow;
+    if (FAILED(context->CreateCommandList(&glyphs)) ||
+        FAILED(context->CreateEffect(CLSID_D2D1Morphology, &dilate)) ||
+        FAILED(context->CreateEffect(CLSID_D2D1Shadow, &shadow))) {
+        paint();  // sans ombre plutôt que sans symbole
+        return;
+    }
+    context->GetTarget(&previous);
+    context->SetTarget(glyphs.Get());
+    paint();
+    context->SetTarget(previous.Get());
+    if (FAILED(glyphs->Close())) {
+        return;
+    }
+    // Noyau impair : la silhouette grossit autant de chaque côté.
+    const UINT kernel = 1u + 2u * static_cast<UINT>(std::max(1.0f, std::round(u)));
+    dilate->SetInput(0, glyphs.Get());
+    dilate->SetValue(D2D1_MORPHOLOGY_PROP_MODE, D2D1_MORPHOLOGY_MODE_DILATE);
+    dilate->SetValue(D2D1_MORPHOLOGY_PROP_WIDTH, kernel);
+    dilate->SetValue(D2D1_MORPHOLOGY_PROP_HEIGHT, kernel);
+    shadow->SetInputEffect(0, dilate.Get());
+    shadow->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, kGlyphShadowSigma * u);
+    shadow->SetValue(D2D1_SHADOW_PROP_COLOR,
+                     D2D1::Vector4F(0.0f, 0.0f, 0.0f, kGlyphShadowAlpha));
+    context->DrawImage(shadow.Get());
+    context->DrawImage(glyphs.Get());
+}
+
 void PaintShowDesktop(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float line,
                       bool hover, bool pressed) noexcept {
     const float level = pressed ? 0.5f : hover ? 1.0f : 0.45f;
@@ -224,19 +262,22 @@ void PaintNotificationArea(ID2D1DeviceContext* context, const NotificationVisual
         const Pen pen{context, brush.Get(), u, std::floor((box.left + box.right) * 0.5f),
                       std::floor((box.top + box.bottom) * 0.5f)};
         switch (v.item.kind) {
-            case ZoneKind::Arrow: {
-                const D2D1_POINT_2F up[] = {{0.0f, -2.8f}, {4.2f, 2.2f}, {-4.2f, 2.2f}};
-                pen.Polygon(up, static_cast<UINT>(std::size(up)));
+            case ZoneKind::Arrow:
+                PaintWithHalo(context, u, [&pen] {
+                    const D2D1_POINT_2F up[] = {{0.0f, -2.8f}, {4.2f, 2.2f}, {-4.2f, 2.2f}};
+                    pen.Polygon(up, static_cast<UINT>(std::size(up)));
+                });
                 break;
-            }
             case ZoneKind::SystemIcon:
-                if (v.system == SystemIconKind::Volume) {
-                    PaintVolume(pen, visual.status);
-                } else if (v.system == SystemIconKind::Network) {
-                    PaintNetwork(pen, visual.status.network);
-                } else {
-                    PaintBattery(pen, visual.status);
-                }
+                PaintWithHalo(context, u, [&pen, &v, &visual] {
+                    if (v.system == SystemIconKind::Volume) {
+                        PaintVolume(pen, visual.status);
+                    } else if (v.system == SystemIconKind::Network) {
+                        PaintNetwork(pen, visual.status.network);
+                    } else {
+                        PaintBattery(pen, visual.status);
+                    }
+                });
                 break;
             case ZoneKind::Clock: {
                 const float middle = std::floor((box.top + box.bottom) * 0.5f);
