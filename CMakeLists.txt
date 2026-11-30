@@ -34,12 +34,14 @@ target_link_libraries(taskbar_core PUBLIC project_options)
 add_library(taskbar_render STATIC
     src/render/bar_background.cpp
     src/render/buttons.cpp
+    src/render/flyout_paint.cpp
     src/render/orb.cpp
+    src/render/surface.cpp
     src/shell/accent.cpp
     src/shell/icons.cpp)
 target_link_libraries(taskbar_render PUBLIC taskbar_core
     user32 gdi32 shell32 ole32 propsys windowscodecs d3d11 dxgi d2d1
-    dwmapi runtimeobject)
+    dwmapi runtimeobject dcomp dwrite)
 
 add_executable(7taskbar WIN32
     src/main.cpp
@@ -54,9 +56,11 @@ add_executable(7taskbar WIN32
     src/shell/window_query.cpp
     src/ui/bar_window.cpp
     src/ui/button_list.cpp
+    src/ui/peek_window.cpp
+    src/ui/thumbnail_flyout.cpp
     src/ui/popup_menu.cpp
     src/7taskbar.manifest)
-target_link_libraries(7taskbar PRIVATE taskbar_render dcomp)
+target_link_libraries(7taskbar PRIVATE taskbar_render)
 
 if(SEVENTASKBAR_BUILD_TOOLS)
     add_executable(render_preview tools/preview/main.cpp)

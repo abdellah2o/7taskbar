@@ -1,0 +1,57 @@
+#pragma once
+
+#include <windows.h>
+
+#include <d2d1_1.h>
+#include <d3d11.h>
+#include <dcomp.h>
+#include <dxgi1_2.h>
+#include <wrl/client.h>
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+
+namespace seventaskbar {
+
+struct GraphicsDevice;
+
+// Surface Direct2D d'une fenêtre, sur une chaîne d'échange DirectComposition à
+// alpha prémultiplié (le flou du système reste visible à travers). La fenêtre
+// doit avoir WS_EX_NOREDIRECTIONBITMAP.
+// Toutes les surfaces partagent le même périphérique graphique : chacun coûte
+// des dizaines de mégaoctets. Réservé au fil d'interface.
+class CompositionSurface {
+public:
+    CompositionSurface() = default;
+    ~CompositionSurface() { Discard(); }
+    CompositionSurface(const CompositionSurface&) = delete;
+    CompositionSurface& operator=(const CompositionSurface&) = delete;
+
+    // Efface en transparent, appelle `paint` puis présente. Recrée les
+    // ressources si nécessaire (taille modifiée, périphérique perdu).
+    // Le contexte reste à 96 DPI : on dessine en pixels physiques.
+    bool Draw(HWND window, int width, int height,
+              const std::function<void(ID2D1DeviceContext*)>& paint);
+    void Discard() noexcept;
+    // Change à chaque nouveau périphérique : les bitmaps créés avant sont alors
+    // inutilisables.
+    std::uint64_t generation() const noexcept { return generation_; }
+
+private:
+    bool CreateDevice(HWND window, int width, int height) noexcept;
+    bool CreateTargetBitmap() noexcept;
+    bool Resize(int width, int height) noexcept;
+
+    std::shared_ptr<GraphicsDevice> device_;
+    Microsoft::WRL::ComPtr<ID2D1DeviceContext> context_;
+    Microsoft::WRL::ComPtr<IDXGISwapChain1> swapChain_;
+    Microsoft::WRL::ComPtr<ID2D1Bitmap1> targetBitmap_;
+    Microsoft::WRL::ComPtr<IDCompositionTarget> compositionTarget_;
+    Microsoft::WRL::ComPtr<IDCompositionVisual> visual_;
+    std::uint64_t generation_ = 0;
+    int width_ = 0;
+    int height_ = 0;
+};
+
+}  // namespace seventaskbar

@@ -16,6 +16,8 @@ struct Config {
     int iconSize = 32;        // 16 à 48
     int startZoneWidth = 56;  // 0 à 200 ; 0 masque le bouton Démarrer
     std::optional<std::uint32_t> color;  // 0xRRGGBB ; absent : couleur de Windows
+    bool thumbnails = true;  // miniatures au survol
+    bool aeroPeek = true;    // aperçu au survol d'une miniature
     std::vector<Pin> pins;
 
     friend bool operator==(const Config&, const Config&) = default;

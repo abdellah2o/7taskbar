@@ -10,10 +10,12 @@
 #include "core/config.h"
 #include "core/geometry.h"
 #include "core/groups.h"
+#include "core/hover_intent.h"
 #include "core/icon_color.h"
 #include "core/layout.h"
 #include "core/restore_state.h"
 #include "core/tasks.h"
+#include "core/thumbnail_layout.h"
 
 using namespace seventaskbar;
 
@@ -356,6 +358,79 @@ void ConfigTests() {
     Check(ParseConfig(DefaultConfigText()) == Config{}, "texte par defaut valide");
 }
 
+void HoverIntentTests() {
+    HoverIntent intent(400, 100, 300);
+    intent.Point(1, false, 0);
+    Check(!intent.Tick(399) && intent.shown() == 0, "pas avant le delai d'ouverture");
+    intent.Point(1, false, 200);  // le curseur bouge sur le meme element
+    Check(intent.Tick(400) && intent.shown() == 1, "ouverture apres 400 ms");
+    Check(!intent.deadline(), "plus d'attente une fois ouvert");
+
+    intent.Point(2, false, 1000);
+    Check(!intent.Tick(1099) && intent.Tick(1100) && intent.shown() == 2,
+          "changement rapide quand deja ouvert");
+
+    intent.Point(0, false, 2000);
+    intent.Point(0, true, 2200);  // le curseur a rejoint le panneau
+    Check(!intent.Tick(5000) && intent.shown() == 2, "le panneau survole reste ouvert");
+    intent.Point(0, false, 6000);
+    Check(!intent.Tick(6299) && intent.Tick(6300) && intent.shown() == 0,
+          "fermeture differee");
+
+    intent.Point(3, false, 7000);
+    intent.Point(0, false, 7100);
+    Check(!intent.Tick(8000) && intent.shown() == 0, "passage trop bref : rien");
+
+    intent.ShowNow(4);
+    Check(intent.shown() == 4 && !intent.deadline(), "ouverture au clic");
+
+    intent.Dismiss(4);
+    intent.Point(4, false, 9000);
+    Check(!intent.Tick(20000) && intent.shown() == 0, "ferme : ne rouvre pas sur place");
+    intent.Point(0, false, 21000);
+    intent.Point(4, false, 21100);
+    Check(intent.Tick(21500) && intent.shown() == 4, "rouvre apres avoir quitte");
+}
+
+void ThumbnailLayoutTests() {
+    Check(FitInside({1920, 1080}, {200, 120}) == Size{200, 112}, "paysage");
+    Check(FitInside({500, 1000}, {200, 120}) == Size{60, 120}, "portrait");
+    Check(FitInside({100, 50}, {200, 120}) == Size{100, 50}, "jamais agrandie");
+    Check(FitInside({0, 0}, {200, 120}) == Size{200, 120}, "taille inconnue");
+
+    const ThumbnailMetrics m;
+    const Rect screen{0, 0, 1920, 1080};
+    const auto two = LayoutThumbnails({{1920, 1080}, {800, 600}}, m, 960, 1030, screen);
+    Check(two && two->cells.size() == 2 && two->panel.bottom == 1030, "posee sur la barre");
+    Check(two && (two->panel.left + two->panel.right) / 2 == 960, "centree sur le bouton");
+    Check(two && two->cells[0].image.right - two->cells[0].image.left == 200,
+          "200 de large au maximum");
+    Check(two && two->cells[0].cell.right == two->cells[1].cell.left, "cases contigues");
+    Check(two && two->cells[0].close.right == two->cells[0].title.right &&
+              two->cells[0].close.bottom <= two->cells[0].image.top,
+          "bouton de fermeture hors de l'image");
+
+    const auto left = LayoutThumbnails({{800, 600}}, m, 10, 1030, screen);
+    Check(left && left->panel.left == 0, "reste dans l'ecran a gauche");
+    const auto right = LayoutThumbnails({{800, 600}}, m, 1915, 1030, screen);
+    Check(right && right->panel.right == 1920, "reste dans l'ecran a droite");
+
+    const auto many = LayoutThumbnails(std::vector<Size>(12, {1920, 1080}), m, 960, 1030,
+                                       screen);
+    Check(many && many->panel.right - many->panel.left <= 1920 &&
+              many->cells[0].image.right - many->cells[0].image.left < 200,
+          "miniatures retrecies");
+    Check(!LayoutThumbnails(std::vector<Size>(40, {1920, 1080}), m, 960, 1030, screen),
+          "trop de fenetres : liste");
+    Check(!LayoutThumbnails({}, m, 960, 1030, screen), "aucune fenetre");
+}
+
+void FlagTests() {
+    const auto off = ParseConfig("{\"thumbnails\": false, \"aeroPeek\": false}");
+    Check(off && !off->thumbnails && !off->aeroPeek, "drapeaux des miniatures");
+    Check(ParseConfig("{\"aeroPeek\": 0}")->aeroPeek, "drapeau d'un mauvais type ignore");
+}
+
 }  // namespace
 
 int main() {
@@ -372,5 +447,8 @@ int main() {
     GroupTests();
     PinTests();
     ConfigTests();
+    HoverIntentTests();
+    ThumbnailLayoutTests();
+    FlagTests();
     return failures == 0 ? 0 : 1;
 }
