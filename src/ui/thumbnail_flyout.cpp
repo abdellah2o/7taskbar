@@ -96,7 +96,9 @@ void ThumbnailFlyout::SetStyle(const FlyoutStyle& style) noexcept {
     } catch (...) {
         return;
     }
-    const bool systemBlur = style_.computedBlur && !excludedFromCapture_ && !style_.wallpaper;
+    // Sans capture possible, flou de Windows : le fond d'écran gardé par la barre
+    // ne couvre que sa bande.
+    const bool systemBlur = style_.computedBlur && !excludedFromCapture_;
     if (window_ && (systemBlur != systemBlur_ || !styled_)) {
         styled_ = true;
         systemBlur_ = systemBlur;
@@ -364,8 +366,7 @@ void ThumbnailFlyout::Redraw() noexcept {
         RECT screen{};
         GetWindowRect(window_, &screen);  // position réelle, glissement compris
         surface_.Draw(window_, width, height, [&](ID2D1DeviceContext* context) {
-            const WallpaperStrip* behind =
-                behind_ ? behind_.get() : style_.wallpaper.get();
+            const WallpaperStrip* behind = behind_.get();
             if (!style_.menuGlass && style_.computedBlur && behind) {
                 visual.backdrop = backdrop_.Get(context, surface_.generation(), behind,
                                                 style_.blurSigma, screen.left, screen.top,

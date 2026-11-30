@@ -2,6 +2,10 @@
 
 #include <d2d1effects.h>
 
+#include <cmath>
+
+#include "core/wallpaper_layout.h"
+
 using Microsoft::WRL::ComPtr;
 
 namespace seventaskbar {
@@ -10,6 +14,7 @@ void BackdropCache::Reset() noexcept {
     result_.Reset();
     source_.Reset();
     key_ = {};
+    sourceRect_ = {};
     sourceStrip_ = 0;
     sourceGeneration_ = 0;
 }
@@ -30,15 +35,34 @@ ID2D1Bitmap1* BackdropCache::Get(ID2D1DeviceContext* context, std::uint64_t gene
 
     const D2D1_PIXEL_FORMAT format =
         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
-    if (!source_ || sourceStrip_ != strip->id || sourceGeneration_ != generation) {
+    // La zone et ce que le flou va y chercher autour (trois écarts types) : le
+    // reste de l'image (tout l'écran pour le fond d'écran) n'est pas envoyé.
+    const int margin = static_cast<int>(std::ceil(3.0f * sigma)) + 2;
+    const Rect needed = Intersect(
+        {left - margin, top - margin, left + width + margin, top + height + margin},
+        strip->area);
+    if (needed.right <= needed.left || needed.bottom <= needed.top) {
+        return nullptr;
+    }
+    const bool covered = needed.left >= sourceRect_.left && needed.top >= sourceRect_.top &&
+                         needed.right <= sourceRect_.right &&
+                         needed.bottom <= sourceRect_.bottom;
+    if (!source_ || sourceStrip_ != strip->id || sourceGeneration_ != generation ||
+        !covered) {
         source_.Reset();
+        const std::size_t stride = static_cast<std::size_t>(strip->width()) * 4;
+        const std::uint8_t* first =
+            strip->pixels.data() +
+            static_cast<std::size_t>(needed.top - strip->area.top) * stride +
+            static_cast<std::size_t>(needed.left - strip->area.left) * 4;
         if (FAILED(context->CreateBitmap(
-                D2D1::SizeU(static_cast<UINT32>(strip->width()),
-                            static_cast<UINT32>(strip->height())),
-                strip->pixels.data(), static_cast<UINT32>(strip->width()) * 4,
+                D2D1::SizeU(static_cast<UINT32>(needed.right - needed.left),
+                            static_cast<UINT32>(needed.bottom - needed.top)),
+                first, static_cast<UINT32>(stride),
                 D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, format), &source_))) {
             return nullptr;
         }
+        sourceRect_ = needed;
         sourceStrip_ = strip->id;
         sourceGeneration_ = generation;
     }
@@ -77,11 +101,11 @@ ID2D1Bitmap1* BackdropCache::Get(ID2D1DeviceContext* context, std::uint64_t gene
     context->GetTarget(&previous);
     context->SetTarget(result.Get());
     context->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 1.0f));
-    // Seule la zone demandée, en coordonnées de l'image lue.
+    // Seule la zone demandée, en coordonnées de la partie envoyée.
     const D2D1_RECT_F zone = D2D1::RectF(
-        static_cast<float>(left - strip->area.left), static_cast<float>(top - strip->area.top),
-        static_cast<float>(left - strip->area.left + width),
-        static_cast<float>(top - strip->area.top + height));
+        static_cast<float>(left - sourceRect_.left), static_cast<float>(top - sourceRect_.top),
+        static_cast<float>(left - sourceRect_.left + width),
+        static_cast<float>(top - sourceRect_.top + height));
     context->DrawImage(image.Get(), D2D1::Point2F(0.0f, 0.0f), zone,
                        D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
                        D2D1_COMPOSITE_MODE_SOURCE_COPY);

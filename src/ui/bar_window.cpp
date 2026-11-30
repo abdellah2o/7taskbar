@@ -861,20 +861,13 @@ bool BarWindow::RefreshBehind(bool enumerate) noexcept {
     } else {
         behindWindows_.clear();
     }
-    MONITORINFO info{};
-    info.cbSize = sizeof(info);
-    if (windows.empty() ||
-        !GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTOPRIMARY), &info)) {
+    const Rect area = BackdropArea();
+    if (windows.empty() || area.right <= area.left) {
         capturer_.Stop();
         const bool had = behind_ != nullptr;
         behind_.reset();
         return had;
     }
-    // La barre et, au-dessus, de quoi nourrir le flou.
-    const int margin = 3 * BlurSigma();
-    const Rect area = Intersect({bar.left, bar.top - margin, bar.right, bar.bottom},
-                                {info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right,
-                                 info.rcMonitor.bottom});
     const bool changed = capturer_.Update(windows, area);
     if (!capturer_.available()) {
         const bool had = behind_ != nullptr;
@@ -955,6 +948,23 @@ int BarWindow::BlurSigma() const noexcept {
     return ScaleDip(config_->config().blurRadius, Dpi());
 }
 
+Rect BarWindow::BackdropArea(Rect* monitor) const noexcept {
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    RECT window{};
+    if (!GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTOPRIMARY), &info) ||
+        !GetWindowRect(window_, &window)) {
+        return {};
+    }
+    const Rect screen{info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right,
+                      info.rcMonitor.bottom};
+    if (monitor) {
+        *monitor = screen;
+    }
+    const int margin = 3 * BlurSigma() + 2;
+    return Intersect({window.left, window.top - margin, window.right, window.bottom}, screen);
+}
+
 bool BarWindow::RefreshWallpaper() noexcept {
     if (!window_ || !config_) {
         return false;
@@ -969,19 +979,16 @@ bool BarWindow::RefreshWallpaper() noexcept {
         }
         return had;
     }
-    const HMONITOR monitor = MonitorFromWindow(window_, MONITOR_DEFAULTTOPRIMARY);
-    MONITORINFO info{};
-    info.cbSize = sizeof(info);
-    RECT window{};
-    if (!GetMonitorInfoW(monitor, &info) || !GetWindowRect(window_, &window)) {
+    Rect screen;
+    const Rect area = BackdropArea(&screen);
+    if (area.right <= area.left) {
         return false;
     }
-    const Rect screen{info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right,
-                      info.rcMonitor.bottom};
     std::wstring key;
     try {
         key = WallpaperFingerprint();
-        for (const int value : {screen.left, screen.top, screen.right, screen.bottom}) {
+        for (const int value : {screen.left, screen.top, screen.right, screen.bottom, area.left,
+                                area.top, area.right, area.bottom}) {
             key += L"|" + std::to_wstring(value);
         }
     } catch (...) {
@@ -991,10 +998,10 @@ bool BarWindow::RefreshWallpaper() noexcept {
         return false;
     }
     wallpaperKey_ = std::move(key);
-    // Tout l'écran : la barre et le panneau des miniatures y prennent leur zone.
+    // Seule la bande utile à la barre : l'écran entier coûterait 8 Mo.
     wallpaper_.reset();
     try {
-        if (std::optional<WallpaperStrip> strip = ReadWallpaper(screen, screen)) {
+        if (std::optional<WallpaperStrip> strip = ReadWallpaper(screen, area)) {
             wallpaper_ = std::make_shared<const WallpaperStrip>(std::move(*strip));
         }
     } catch (...) {

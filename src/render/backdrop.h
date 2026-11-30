@@ -5,6 +5,7 @@
 
 #include <cstdint>
 
+#include "core/geometry.h"
 #include "shell/wallpaper.h"
 
 namespace seventaskbar {
@@ -35,8 +36,10 @@ private:
     };
     Key key_;
     Microsoft::WRL::ComPtr<ID2D1Bitmap1> result_;
-    // L'image entière, envoyée une fois par image et par périphérique.
+    // La partie utile de l'image (zone demandée et marge du flou), envoyée une
+    // fois tant qu'elle couvre les demandes suivantes.
     Microsoft::WRL::ComPtr<ID2D1Bitmap1> source_;
+    Rect sourceRect_;  // pixels d'écran
     std::uint64_t sourceStrip_ = 0;
     std::uint64_t sourceGeneration_ = 0;
 };

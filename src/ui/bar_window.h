@@ -132,6 +132,9 @@ private:
     void OnBehindFrame() noexcept;
     double RefreshRate() const noexcept;
     int BlurSigma() const noexcept;
+    // Bande d'écran utile au fond de la barre : la barre et, au-dessus, de quoi
+    // nourrir le flou. Vide si la barre ou l'écran sont introuvables.
+    Rect BackdropArea(Rect* monitor = nullptr) const noexcept;
     // Relit l'image du bouton Démarrer d'Open-Shell si son réglage a changé.
     // Renvoie true si l'image affichée a pu changer.
     bool RefreshStartImage() noexcept;
@@ -145,7 +148,7 @@ private:
     std::unique_ptr<ButtonList> list_;
     std::unique_ptr<ThumbnailFlyout> flyout_;
     std::unique_ptr<NotificationArea> notification_;
-    // Fond d'écran de tout l'écran, partagé avec le panneau des miniatures.
+    // Fond d'écran de la bande utile à la barre (BackdropArea).
     std::shared_ptr<const WallpaperStrip> wallpaper_;
     // Capture de ce qu'il y a sous la barre, quand une fenêtre y passe.
     std::shared_ptr<const WallpaperStrip> behind_;
