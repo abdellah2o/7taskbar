@@ -12,6 +12,7 @@
 #include "appbar/appbar.h"
 #include "render/renderer.h"
 #include "shell/config_store.h"
+#include "shell/wallpaper.h"
 #include "ui/button_list.h"
 #include "ui/notification_area.h"
 #include "ui/thumbnail_flyout.h"
@@ -97,6 +98,11 @@ private:
     bool InNotificationArea(int x, int y) const noexcept;
     std::uint32_t GlassColor() const noexcept;
     void ApplyBackdrop() noexcept;
+    // Relit le fond d'écran derrière la barre si le flou calculé est demandé et
+    // que l'image, son réglage, la position de la barre ou le flou ont changé.
+    // Renvoie true si le fond a changé.
+    bool RefreshWallpaper() noexcept;
+    int BlurSigma() const noexcept;
 
     HWND window_ = nullptr;
     AppBar appBar_;
@@ -105,6 +111,8 @@ private:
     std::unique_ptr<ButtonList> list_;
     std::unique_ptr<ThumbnailFlyout> flyout_;
     std::unique_ptr<NotificationArea> notification_;
+    std::optional<WallpaperStrip> wallpaper_;
+    std::wstring wallpaperKey_;  // ce qui a servi à la dernière lecture
     Drag drag_;
     UINT taskbarCreatedMessage_ = 0;
     UINT shellHookMessage_ = 0;
