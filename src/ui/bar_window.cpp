@@ -18,6 +18,7 @@
 #include "render/metrics.h"
 #include "shell/accent.h"
 #include "shell/apps.h"
+#include "shell/openshell_button.h"
 #include "shell/startup.h"
 #include "shell/window_actions.h"
 #include "ui/popup_menu.h"
@@ -223,6 +224,7 @@ bool BarWindow::Activate() noexcept {
     SetTimer(window_, kSweepTimerId, kSweepIntervalMs, nullptr);
 
     RefreshColorization();
+    RefreshStartImage();
     ApplyBackdrop();
     Reposition();
     ShowWindow(window_, SW_SHOWNOACTIVATE);
@@ -368,6 +370,7 @@ void BarWindow::Redraw() noexcept {
             visual.blurSigma = static_cast<float>(BlurSigma());
         }
         visual.startZoneWidth = StartZoneWidth();
+        visual.startImage = startImage_;
         visual.orb = orbPressed_ && orbHover_ ? OrbState::Pressed
                      : orbHover_              ? OrbState::Hover
                                               : OrbState::Normal;
@@ -635,6 +638,30 @@ void BarWindow::ApplyBackdrop() noexcept {
     }
 }
 
+bool BarWindow::RefreshStartImage() noexcept {
+    if (!config_) {
+        return false;
+    }
+    if (!config_->config().openShellButton) {
+        startImageKey_.clear();
+        const bool had = startImage_ != nullptr;
+        startImage_.reset();
+        return had;
+    }
+    std::wstring key;
+    try {
+        key = OpenShellButtonFingerprint();
+    } catch (...) {
+        return false;
+    }
+    if (key == startImageKey_) {
+        return false;
+    }
+    startImageKey_ = std::move(key);
+    startImage_ = LoadOpenShellButton();
+    return true;
+}
+
 int BarWindow::BlurSigma() const noexcept {
     return ScaleDip(config_->config().blurRadius, Dpi());
 }
@@ -741,6 +768,9 @@ void BarWindow::ApplyConfig(const Config& previous) noexcept {
             list_->SetPins(config.pins, IconSize());
         }
     } catch (...) {
+    }
+    if (config.openShellButton != previous.openShellButton) {
+        RefreshStartImage();
     }
     if (config.blur != previous.blur || config.blurRadius != previous.blurRadius) {
         RefreshWallpaper();
@@ -1319,8 +1349,9 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             if (wParam == kSweepTimerId) {
                 KeepOnTop();
                 ReloadConfig();
-                // Diaporama et changements sans notification.
-                if (RefreshWallpaper()) {
+                // Diaporama, image d'Open-Shell : changements sans notification.
+                const bool wallpaper = RefreshWallpaper();
+                if (RefreshStartImage() || wallpaper) {
                     Redraw();
                 }
                 if (notification_ && active_ && notification_->Update()) {

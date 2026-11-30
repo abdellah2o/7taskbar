@@ -32,6 +32,8 @@ struct BarVisual {
     float blurSigma = 0.0f;
     int startZoneWidth = 0;  // pixels, zone du bouton Démarrer à gauche
     OrbState orb = OrbState::Normal;
+    // Image du bouton Démarrer d'Open-Shell (trois états empilés), sinon l'orbe.
+    IconPtr startImage;
     int iconSize = 0;  // pixels
     std::vector<ButtonVisual> buttons;
     NotificationVisual notification;
@@ -46,6 +48,8 @@ public:
 private:
     void PaintButtons(ID2D1DeviceContext* context, const BarVisual& visual, float line,
                       GlowText& text);
+    void PaintStartImage(ID2D1DeviceContext* context, const BarVisual& visual,
+                         int barHeight);
     // Bitmap Direct2D d'une icône, créé au premier usage.
     ID2D1Bitmap1* IconBitmap(ID2D1DeviceContext* context, const IconImage& icon);
     // Fond d'écran flouté à la taille de la barre, recalculé seulement quand

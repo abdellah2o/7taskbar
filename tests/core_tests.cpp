@@ -17,6 +17,7 @@
 #include "core/icon_color.h"
 #include "core/layout.h"
 #include "core/restore_state.h"
+#include "core/start_button.h"
 #include "core/right_zone.h"
 #include "core/tasks.h"
 #include "core/thumbnail_layout.h"
@@ -640,6 +641,29 @@ void WallpaperTests() {
     Check(BlurSourceArea(bar, screen, 1000) == screen, "marge limitee a l'ecran");
 }
 
+void StartButtonTests() {
+    Check(Config{}.openShellButton, "image d'Open-Shell par defaut");
+    const auto orb = ParseConfig("{\"startButton\": \"orb\"}");
+    const auto odd = ParseConfig("{\"startButton\": \"autre\"}");
+    Check(orb && !orb->openShellButton && odd && odd->openShellButton, "cle startButton");
+    Check(DefaultConfigText().find("\"startButton\": \"auto\"") != std::string::npos,
+          "startButton dans la configuration par defaut");
+
+    // Format d'Open-Shell : 66x198, trois états de 66x66.
+    Check(StartButtonFrame(66, 198, 0) == Rect{0, 0, 66, 66} &&
+              StartButtonFrame(66, 198, 1) == Rect{0, 66, 66, 132} &&
+              StartButtonFrame(66, 198, 2) == Rect{0, 132, 66, 198},
+          "trois etats empiles");
+    Check(StartButtonFrame(66, 198, 7) == Rect{0, 132, 66, 198}, "etat hors bornes");
+    Check(StartButtonFrame(40, 41, 1) == Rect{0, 0, 40, 41}, "image d'un seul tenant");
+    Check(StartButtonFrame(0, 0, 0) == Rect{}, "image vide");
+
+    Check(FitStartButton(40, 40, 70, 50) == Size{40, 40}, "taille d'origine");
+    Check(FitStartButton(66, 66, 70, 50) == Size{50, 50}, "reduite a la hauteur");
+    Check(FitStartButton(120, 40, 60, 50) == Size{60, 20}, "reduite a la largeur");
+    Check(FitStartButton(66, 66, 0, 50) == Size{}, "zone vide");
+}
+
 }  // namespace
 
 int main() {
@@ -665,5 +689,6 @@ int main() {
     LabelAndStartupTests();
     BackdropTests();
     WallpaperTests();
+    StartButtonTests();
     return failures == 0 ? 0 : 1;
 }

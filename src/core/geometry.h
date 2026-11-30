@@ -19,6 +19,13 @@ struct Rect {
     friend constexpr bool operator==(const Rect&, const Rect&) = default;
 };
 
+struct Size {
+    int width = 0;
+    int height = 0;
+
+    friend constexpr bool operator==(const Size&, const Size&) = default;
+};
+
 // Bande de `height` pixels collée au bord bas de `area`. Sert à la proposition
 // envoyée avec ABM_QUERYPOS, puis à recadrer le rectangle que le système a
 // ajusté (son bord bas peut remonter, la hauteur doit être rétablie).

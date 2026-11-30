@@ -54,6 +54,7 @@ add_executable(7taskbar WIN32
     src/render/renderer.cpp
     src/shell/apps.cpp
     src/shell/config_store.cpp
+    src/shell/openshell_button.cpp
     src/shell/startup.cpp
     src/shell/system_info.cpp
     src/shell/wallpaper.cpp

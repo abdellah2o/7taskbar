@@ -107,6 +107,9 @@ private:
     // Renvoie true si le fond a changé.
     bool RefreshWallpaper() noexcept;
     int BlurSigma() const noexcept;
+    // Relit l'image du bouton Démarrer d'Open-Shell si son réglage a changé.
+    // Renvoie true si l'image affichée a pu changer.
+    bool RefreshStartImage() noexcept;
 
     HWND window_ = nullptr;
     AppBar appBar_;
@@ -117,6 +120,8 @@ private:
     std::unique_ptr<NotificationArea> notification_;
     std::optional<WallpaperStrip> wallpaper_;
     std::wstring wallpaperKey_;  // ce qui a servi à la dernière lecture
+    IconPtr startImage_;
+    std::wstring startImageKey_;
     Drag drag_;
     UINT taskbarCreatedMessage_ = 0;
     UINT shellHookMessage_ = 0;
