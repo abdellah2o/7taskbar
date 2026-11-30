@@ -158,7 +158,7 @@ void PaintBattery(const Pen& pen, const SystemStatus& status) noexcept {
 // silhouette est largement floutée et peinte en dessous, assez légère pour ne
 // pas ressortir de la barre.
 constexpr float kGlyphShadowSigma = 1.6f;  // unités
-constexpr float kGlyphShadowAlpha = 0.55f;
+constexpr float kGlyphShadowAlpha = 0.7f;
 
 template <typename Paint>
 void PaintWithHalo(ID2D1DeviceContext* context, float u, const Paint& paint) noexcept {
