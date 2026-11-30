@@ -6,18 +6,27 @@
 #include <shellapi.h>
 
 #include <memory>
+#include <utility>
 #include <type_traits>
 
 #include "app_ids.h"
 #include "appbar/native_taskbar.h"
 #include "core/geometry.h"
+#include "core/layout.h"
 #include "render/glass.h"
+#include "shell/window_actions.h"
 
 namespace seventaskbar {
 namespace {
 
 constexpr int kBarHeightDip = 40;
 constexpr int kStartZoneWidthDip = 56;
+constexpr int kButtonWidthDip = 50;
+constexpr int kButtonGapDip = 2;
+constexpr int kIconSizeDip = 32;
+// Balayage de secours : changements sans notification (bureaux virtuels, etc.).
+constexpr UINT_PTR kSweepTimerId = 2;
+constexpr UINT kSweepIntervalMs = 1000;
 constexpr UINT kAppBarMessage = WM_APP + 1;
 constexpr UINT_PTR kEnforceTimerId = 1;
 constexpr UINT kEnforceIntervalMs = 500;
@@ -77,10 +86,21 @@ bool BarWindow::Activate() noexcept {
         Deactivate();
         return false;
     }
+    try {
+        tasks_ = std::make_unique<TaskList>();
+    } catch (...) {
+        Deactivate();
+        return false;
+    }
+    shellHookMessage_ = RegisterWindowMessageW(L"SHELLHOOK");
+    RegisterShellHookWindow(window_);
+    SetTimer(window_, kSweepTimerId, kSweepIntervalMs, nullptr);
+
     RefreshColorization();
     EnableBlurBehind(window_);  // sans flou, la teinte reste lisible
     Reposition();
     ShowWindow(window_, SW_SHOWNOACTIVATE);
+    RefreshTasks();
     Redraw();
 
     StartEnforcing();
@@ -101,6 +121,8 @@ void BarWindow::Deactivate() noexcept {
     }
     active_ = false;
     KillTimer(window_, kEnforceTimerId);
+    KillTimer(window_, kSweepTimerId);
+    DeregisterShellHookWindow(window_);
     UnregisterHotKey(window_, kQuitHotKeyId);
     appBar_.Unregister();
     // En cas d'échec, l'état reste sur disque : le processus de surveillance
@@ -136,15 +158,113 @@ void BarWindow::Reposition() noexcept {
 
 void BarWindow::Redraw() noexcept {
     RECT client{};
-    if (window_ && GetClientRect(window_, &client)) {
+    if (!window_ || !GetClientRect(window_, &client)) {
+        return;
+    }
+    try {
         BarVisual visual;
-        visual.dpi = static_cast<int>(GetDpiForWindow(window_));
+        visual.dpi = Dpi();
         visual.colorization = colorization_;
         visual.startZoneWidth = ScaleDip(kStartZoneWidthDip, visual.dpi);
         visual.orb = orbPressed_ && orbHover_ ? OrbState::Pressed
                      : orbHover_              ? OrbState::Hover
                                               : OrbState::Normal;
+        visual.iconSize = IconSize();
+        if (tasks_) {
+            const std::vector<Rect> rects = ButtonRects();
+            for (std::size_t i = 0; i < rects.size(); ++i) {
+                const Task& task = tasks_->tasks()[i];
+                ButtonVisual button;
+                button.bounds = rects[i];
+                button.icon = task.icon;
+                button.active = task.window == tasks_->active();
+                button.hover = task.window == hoverTask_;
+                button.pressed = button.hover && task.window == pressedTask_;
+                visual.buttons.push_back(std::move(button));
+            }
+        }
         renderer_.Draw(window_, client.right, client.bottom, visual);
+    } catch (...) {
+        // Manque de mémoire : on garde l'image précédente.
+    }
+}
+
+int BarWindow::Dpi() const noexcept { return static_cast<int>(GetDpiForWindow(window_)); }
+
+int BarWindow::IconSize() const noexcept { return ScaleDip(kIconSizeDip, Dpi()); }
+
+std::vector<Rect> BarWindow::ButtonRects() const {
+    RECT client{};
+    if (!tasks_ || !GetClientRect(window_, &client)) {
+        return {};
+    }
+    const int dpi = Dpi();
+    return LayoutButtons(ScaleDip(kStartZoneWidthDip, dpi), client.right, client.bottom,
+                         tasks_->tasks().size(), ScaleDip(kButtonWidthDip, dpi),
+                         ScaleDip(kButtonGapDip, dpi));
+}
+
+HWND BarWindow::TaskAt(int x, int y) const noexcept {
+    try {
+        const auto index = HitTest(ButtonRects(), x, y);
+        return index ? tasks_->tasks()[*index].window : nullptr;
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+void BarWindow::RefreshTasks() noexcept {
+    // L'interrogation d'une autre fenêtre peut laisser entrer d'autres messages.
+    if (!active_ || !tasks_ || refreshing_) {
+        return;
+    }
+    refreshing_ = true;
+    try {
+        bool changed = tasks_->Refresh(IconSize());
+        changed = tasks_->UpdateActive(GetForegroundWindow()) || changed;
+        if (changed) {
+            Redraw();
+        }
+    } catch (...) {
+        // Nouvel essai au prochain balayage.
+    }
+    refreshing_ = false;
+}
+
+void BarWindow::OnShellHook(WPARAM code, HWND target) noexcept {
+    if (!active_ || !tasks_) {
+        return;
+    }
+    switch (code) {
+        case HSHELL_WINDOWCREATED:
+        case HSHELL_WINDOWDESTROYED:
+        case HSHELL_WINDOWACTIVATED:
+        case HSHELL_RUDEAPPACTIVATED:
+            RefreshTasks();
+            break;
+        case HSHELL_REDRAW:
+            if (refreshing_) {
+                break;
+            }
+            refreshing_ = true;
+            try {
+                if (tasks_->RefreshIcon(target, IconSize())) {
+                    Redraw();
+                }
+            } catch (...) {
+            }
+            refreshing_ = false;
+            break;
+        default:
+            break;
+    }
+}
+
+void BarWindow::SetButtonState(HWND hover, HWND pressed) noexcept {
+    if (hover != hoverTask_ || pressed != pressedTask_) {
+        hoverTask_ = hover;
+        pressedTask_ = pressed;
+        Redraw();
     }
 }
 
@@ -216,7 +336,17 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
         OnExplorerRestarted();
         return 0;
     }
+    if (shellHookMessage_ != 0 && message == shellHookMessage_) {
+        OnShellHook(wParam, reinterpret_cast<HWND>(lParam));
+        return 0;
+    }
     switch (message) {
+        case kQueryTaskCountMessage:
+            return tasks_ ? static_cast<LRESULT>(tasks_->tasks().size()) : 0;
+        case kQueryTaskWindowMessage:
+            return tasks_ && wParam < tasks_->tasks().size()
+                       ? reinterpret_cast<LRESULT>(tasks_->tasks()[wParam].window)
+                       : 0;
         case kAppBarMessage:
             if (wParam == ABN_POSCHANGED) {
                 Reposition();
@@ -247,6 +377,9 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             Redraw();
             return 0;
         case WM_TIMER:
+            if (wParam == kSweepTimerId) {
+                RefreshTasks();
+            }
             if (wParam == kEnforceTimerId && active_) {
                 native_taskbar::EnforceHidden();
                 if (startupTicksLeft_ > 0 && --startupTicksLeft_ == 0) {
@@ -264,31 +397,48 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             TrackMouseEvent(&track);
             SetOrbState(IsInStartZone(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)),
                         orbPressed_);
+            SetButtonState(TaskAt(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)),
+                           pressedTask_);
             return 0;
         }
         case WM_MOUSELEAVE:
             SetOrbState(false, orbPressed_);
+            SetButtonState(nullptr, pressedTask_);
             return 0;
         case WM_LBUTTONDOWN:
             if (IsInStartZone(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam))) {
                 SetCapture(window_);
                 SetOrbState(true, true);
+            } else if (const HWND task =
+                           TaskAt(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam))) {
+                SetCapture(window_);
+                SetButtonState(task, task);
             }
             return 0;
         case WM_LBUTTONUP: {
             const bool clicked =
                 orbPressed_ &&
                 IsInStartZone(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
-            if (orbPressed_) {
+            // Un clic compte s'il se termine sur le bouton où il a commencé.
+            const HWND pressed = pressedTask_;
+            const bool taskClicked =
+                pressed &&
+                TaskAt(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)) == pressed;
+            if (orbPressed_ || pressed) {
                 ReleaseCapture();
             }
             if (clicked) {
                 SendWindowsKey();
+            } else if (taskClicked && tasks_) {
+                // La barre ne prend pas le focus : le premier plan est inchangé.
+                tasks_->UpdateActive(GetForegroundWindow());
+                ClickTaskWindow(pressed, tasks_->active() == pressed);
             }
             return 0;
         }
         case WM_CAPTURECHANGED:
             SetOrbState(orbHover_, false);
+            SetButtonState(hoverTask_, nullptr);
             return 0;
         case WM_RBUTTONUP: {
             POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
@@ -306,6 +456,8 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             return 0;
         case WM_DESTROY:
             Deactivate();
+            // `tasks_` n'est pas libéré ici : ce message peut arriver pendant
+            // qu'un appel COM de la liste pompe la file de messages.
             renderer_.Discard();
             PostQuitMessage(0);
             return 0;
