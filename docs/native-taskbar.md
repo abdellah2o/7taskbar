@@ -24,14 +24,17 @@ La restauration retire d'abord notre AppBar, réaffiche les fenêtres, rétablit
 |---|---|
 | Fermeture normale, menu, Ctrl+Alt+Maj+Q | la barre |
 | Fin de session Windows | la barre (`WM_ENDSESSION`) |
-| Crash ou arrêt forcé de la barre | le processus de surveillance (`7taskbar.exe --watchdog`) |
-| Les deux processus arrêtés, coupure de courant | `7taskbar.exe --restore`, ou le prochain lancement suivi d'une fermeture |
+| Crash ou arrêt forcé de la barre, dont « Fin de tâche » | `7taskbar-garde.exe` |
+| La barre et la surveillance arrêtées, coupure de courant | `7taskbar.exe --restore`, ou le prochain lancement suivi d'une fermeture |
 
-Le processus de surveillance est préféré à un gestionnaire d'exceptions dans le processus : il couvre aussi les arrêts forcés et n'exécute rien dans un processus corrompu. La barre ne démarre pas si la surveillance ne démarre pas.
+Le processus de surveillance est préféré à un gestionnaire d'exceptions dans le processus : il couvre aussi les arrêts forcés et n'exécute rien dans un processus corrompu. La barre ne démarre pas si la surveillance ne démarre pas. **`7taskbar-garde.exe` doit rester dans le même dossier que `7taskbar.exe`.**
 
-**Limite :** `taskkill /IM 7taskbar.exe /F` arrête les deux processus d'un coup. Il faut alors lancer `--restore`.
+### Pourquoi un programme séparé
+Jusqu'à M7, la surveillance était un second `7taskbar.exe`, enfant direct de la barre. **« Fin de tâche » dans le Gestionnaire des tâches arrêtait les deux** : la barre de Windows restait en masquage automatique. Signalé à l'usage, puis reproduit : la restauration échouait avec `taskkill /T`, `taskkill /IM` et l'arrêt par nom, et ne réussissait que si seul le processus principal était arrêté.
 
-Si le processus de surveillance est arrêté seul, il n'est pas relancé.
+La surveillance a désormais un autre nom, et un intermédiaire qui se termine aussitôt la lance : elle n'est plus dans l'arbre de processus de la barre. Les quatre arrêts ci-dessus restaurent maintenant la barre.
+
+**Limite :** arrêter aussi `7taskbar-garde.exe` empêche la restauration ; lancer alors `--restore`. S'il est arrêté seul, il n'est pas relancé.
 
 ## Réglage périmé après un plantage de l'Explorateur
 Windows n'enregistre pas immédiatement le réglage de masquage automatique. Constaté en M7 :

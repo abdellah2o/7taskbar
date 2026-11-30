@@ -134,9 +134,6 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR, _In
                 return seventaskbar::startup::SetEnabled(true) ? kExitOk : kExitError;
             case Command::DisableStartup:
                 return seventaskbar::startup::SetEnabled(false) ? kExitOk : kExitError;
-            case Command::Watchdog:
-                return seventaskbar::watchdog::Run(commandLine.parentHandle,
-                                                   commandLine.readyHandle);
             case Command::Invalid:
                 break;
         }

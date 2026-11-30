@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -9,7 +10,6 @@ namespace seventaskbar {
 enum class Command {
     Run,       // lancement normal
     Restore,   // --restore : rétablir la barre native puis quitter
-    Watchdog,  // --watchdog <processus> <évènement> : usage interne
     EnableStartup,   // --enable-startup : lancer avec Windows, puis quitter
     DisableStartup,  // --disable-startup
     Invalid,   // argument inconnu
@@ -17,10 +17,10 @@ enum class Command {
 
 struct CommandLine {
     Command command = Command::Invalid;
-    // Valeurs des handles hérités, uniquement pour Command::Watchdog.
-    std::uint64_t parentHandle = 0;
-    std::uint64_t readyHandle = 0;
 };
+
+// Identifiant de processus : entier décimal strictement positif sur 32 bits.
+std::optional<std::uint32_t> ParseProcessId(std::wstring_view text) noexcept;
 
 // `args` ne contient pas le chemin de l'exécutable.
 CommandLine ParseCommandLine(std::span<const std::wstring_view> args) noexcept;

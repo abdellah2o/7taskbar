@@ -47,16 +47,17 @@ void CommandLineTests() {
     const std::array<std::wstring_view, 2> extra{L"--restore", L"--inconnu"};
     Check(ParseCommandLine(extra).command == Command::Invalid, "argument en trop");
 
-    const std::array<std::wstring_view, 3> watchdog{L"--watchdog", L"412", L"96"};
-    const CommandLine parsed = ParseCommandLine(watchdog);
-    Check(parsed.command == Command::Watchdog && parsed.parentHandle == 412 &&
-              parsed.readyHandle == 96,
-          "--watchdog");
+    const std::array<std::wstring_view, 3> internal{L"--watchdog", L"412", L"96"};
+    Check(ParseCommandLine(internal).command == Command::Invalid,
+          "ancien mode interne refuse");
 
+    Check(ParseProcessId(L"412") == std::optional<std::uint32_t>{412u} &&
+              ParseProcessId(L"4294967295") ==
+                  std::optional<std::uint32_t>{4294967295u},
+          "identifiant de processus");
     for (const std::wstring_view bad :
-         {L"", L"0", L"-1", L"12a", L"99999999999999999999999"}) {
-        const std::array<std::wstring_view, 3> args{L"--watchdog", bad, L"96"};
-        Check(ParseCommandLine(args).command == Command::Invalid, "--watchdog invalide");
+         {L"", L"0", L"-1", L"12a", L" 12", L"4294967296", L"99999999999999999999999"}) {
+        Check(!ParseProcessId(bad), "identifiant invalide");
     }
 }
 
