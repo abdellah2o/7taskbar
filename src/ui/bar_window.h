@@ -56,6 +56,10 @@ private:
     void SavePins(const std::vector<Pin>& pins) noexcept;
     void OnExplorerRestarted() noexcept;
     void StartEnforcing() noexcept;
+    // « Afficher le bureau » (bouton, Win+D) fait passer le bureau au-dessus de
+    // tout, y compris des fenêtres « toujours au premier plan » : la barre est
+    // remise au-dessus si une fenêtre ordinaire la recouvre.
+    void KeepOnTop() noexcept;
 
     int Dpi() const noexcept;
     int IconSize() const noexcept;
