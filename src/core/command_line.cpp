@@ -37,6 +37,12 @@ CommandLine ParseCommandLine(std::span<const std::wstring_view> args) noexcept {
     if (args.size() == 1 && args[0] == L"--restore") {
         return {Command::Restore};
     }
+    if (args.size() == 1 && args[0] == L"--enable-startup") {
+        return {Command::EnableStartup};
+    }
+    if (args.size() == 1 && args[0] == L"--disable-startup") {
+        return {Command::DisableStartup};
+    }
     if (args.size() == 3 && args[0] == L"--watchdog") {
         const auto parent = ParseHandleValue(args[1]);
         const auto ready = ParseHandleValue(args[2]);

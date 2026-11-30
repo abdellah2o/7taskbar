@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -20,12 +21,16 @@ inline WindowId ToWindowId(HWND window) noexcept {
     return reinterpret_cast<WindowId>(window);
 }
 
+// Rythme d'images que réclament les animations en cours.
+enum class FrameNeed { None, Slow, Smooth };
+
 // Un bouton affiché : son modèle, son icône et ses animations.
 struct BarButton {
     Button model;
     IconPtr icon;
     HICON sourceIcon = nullptr;  // icône de fenêtre d'où vient `icon`
     bool iconFromPin = false;
+    std::wstring title;  // titre affiché en mode libellés
     Fade hover;
     Fade presence{1.0f, 1.0f};  // 0 à 1 : largeur occupée
     bool closing = false;       // disparaît : ne réagit plus
@@ -42,6 +47,8 @@ public:
     // doit changer.
     bool Refresh(int iconSize);
     bool RefreshIcon(HWND window, int iconSize);
+    // Relit les titres affichés. Renvoie true si l'un d'eux a changé.
+    bool RefreshTitles();
     // Recharge toutes les icônes (taille modifiée).
     void ReloadIcons(int iconSize);
     void SetPins(const std::vector<Pin>& pins, int iconSize);
@@ -53,8 +60,8 @@ public:
     bool UpdateActive(HWND foreground) noexcept;
     bool RequestAttention(HWND window, std::chrono::steady_clock::time_point now);
     void SetHover(std::uint64_t id) noexcept;
-    // Avance les animations. Renvoie true tant qu'il faut de nouvelles images.
-    bool Animate(float elapsedMs, std::chrono::steady_clock::time_point now);
+    // Avance les animations.
+    FrameNeed Animate(float elapsedMs, std::chrono::steady_clock::time_point now);
     // Déplace un bouton à la place d'un autre.
     void Move(std::size_t from, std::size_t to);
 

@@ -33,5 +33,17 @@ Le processus de surveillance est préféré à un gestionnaire d'exceptions dans
 
 Si le processus de surveillance est arrêté seul, il n'est pas relancé.
 
+## Réglage périmé après un plantage de l'Explorateur
+Windows n'enregistre pas immédiatement le réglage de masquage automatique. Constaté en M7 :
+- après une restauration réussie, le réglage courant était « toujours visible », alors que le registre contenait encore « masquage automatique » ;
+- après des arrêts forcés de l'Explorateur pendant les essais, la barre s'est retrouvée en masquage automatique alors que 7taskbar avait été fermé ;
+- un arrêt **propre** de l'Explorateur a remis le registre à jour.
+
+Conséquence : après avoir utilisé 7taskbar, un plantage de l'Explorateur peut ramener la barre en masquage automatique. L'enregistrement normal à la fermeture de session devrait l'éviter au redémarrage de Windows (supposé).
+
+**Correction :** 7taskbar conserve le dernier réglage d'origine (`native-taskbar.last`). `7taskbar.exe --restore` le réapplique par l'API officielle. Cela vaut seulement quand **vous** lancez cette commande. Si vous avez choisi le masquage automatique après votre dernière session 7taskbar, elle le désactivera. Le registre n'est jamais écrit par 7taskbar.
+
+Vérifié : fermeture, masquage automatique réactivé à la main pour imiter ce cas, puis `--restore` : le réglage d'origine est revenu.
+
 ## Dernier recours, sans 7taskbar
 Redémarrer « Explorateur Windows » dans le Gestionnaire des tâches réaffiche la barre. Si elle reste en masquage automatique : Paramètres > Personnalisation > Barre des tâches > Comportements.

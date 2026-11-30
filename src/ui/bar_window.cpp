@@ -17,6 +17,7 @@
 #include "render/metrics.h"
 #include "shell/accent.h"
 #include "shell/apps.h"
+#include "shell/startup.h"
 #include "shell/window_actions.h"
 #include "ui/popup_menu.h"
 
@@ -37,6 +38,8 @@ constexpr UINT kSweepIntervalMs = 1000;
 // Environ 60 images par seconde ; la présentation est calée sur l'écran.
 constexpr UINT_PTR kFrameTimerId = 3;
 constexpr UINT kFrameIntervalMs = 15;
+// Une pulsation d'une seconde reste fluide à 30 images par seconde.
+constexpr UINT kSlowFrameIntervalMs = 31;
 constexpr int kQuitHotKeyId = 1;
 // Déplacement au-delà duquel un appui devient un glissement.
 constexpr int kDragThresholdDip = 5;
@@ -46,6 +49,7 @@ enum MenuCommand : UINT {
     kMenuQuit,
     kMenuImportPins,
     kMenuOpenConfig,
+    kMenuStartup,
     kMenuNewInstance,
     kMenuTogglePin,
     kMenuRestore,
@@ -225,7 +229,8 @@ bool BarWindow::Activate() noexcept {
     LayoutNotificationArea();
     try {
         const ListGuard guard(listBusy_);
-        list_->SetPins(config_->config().pins, IconSize());
+        iconPixels_ = IconSize();
+        list_->SetPins(config_->config().pins, iconPixels_);
     } catch (...) {
     }
     RefreshButtons();
@@ -298,6 +303,19 @@ void BarWindow::Reposition() noexcept {
     }
 
     positioning_ = false;
+    // Les icônes sont chargées à la taille en pixels : à refaire si le DPI change.
+    if (list_ && IconSize() != iconPixels_) {
+        iconPixels_ = IconSize();
+        if (!listBusy_) {
+            const ListGuard guard(listBusy_);
+            try {
+                list_->ReloadIcons(iconPixels_);
+            } catch (...) {
+            }
+        } else {
+            iconPixels_ = 0;  // nouvel essai au prochain repositionnement
+        }
+    }
     LayoutNotificationArea();
     if (notification_) {
         notification_->OnBarMoved();
@@ -344,6 +362,9 @@ void BarWindow::Redraw() noexcept {
                 button.icon = source.icon;
                 button.running = !source.model.windows.empty() || source.closing;
                 button.windows = static_cast<int>(source.model.windows.size());
+                if (config_->config().labels && !source.model.windows.empty()) {
+                    button.label = source.title;
+                }
                 const auto& windows = source.model.windows;
                 button.active =
                     !source.closing &&
@@ -381,7 +402,10 @@ void BarWindow::Redraw() noexcept {
 int BarWindow::Dpi() const noexcept { return static_cast<int>(GetDpiForWindow(window_)); }
 
 int BarWindow::IconSize() const noexcept {
-    return ScaleDip(config_->config().iconSize, Dpi());
+    const Config& config = config_->config();
+    return ScaleDip(config.labels ? std::min(config.iconSize, kLabelIconSizeDip)
+                                  : config.iconSize,
+                    Dpi());
 }
 
 int BarWindow::StartZoneWidth() const noexcept {
@@ -393,16 +417,25 @@ std::vector<Rect> BarWindow::ButtonRects() const {
     if (!list_ || !GetClientRect(window_, &client)) {
         return {};
     }
-    std::vector<float> presence;
-    presence.reserve(list_->buttons().size());
-    for (const BarButton& button : list_->buttons()) {
-        presence.push_back(button.presence.value);
-    }
     const int dpi = Dpi();
-    const int width =
-        ScaleDip(config_->config().iconSize + kButtonWidthDip - kIconSizeDip, dpi);
+    const Config& config = config_->config();
+    const int iconWidth =
+        ScaleDip(config.iconSize + kButtonWidthDip - kIconSizeDip, dpi);
+    const int compact = ScaleDip(kLabelIconSizeDip + 16, dpi);
+    std::vector<ButtonSize> sizes;
+    sizes.reserve(list_->buttons().size());
+    for (const BarButton& button : list_->buttons()) {
+        ButtonSize size{button.presence.value, iconWidth, iconWidth};
+        if (config.labels) {
+            // Une épingle non lancée n'a que son icône.
+            const bool running = !button.model.windows.empty();
+            size.preferred = running ? ScaleDip(kLabelButtonWidthDip, dpi) : compact;
+            size.minimum = compact;
+        }
+        sizes.push_back(size);
+    }
     const int right = notification_ ? notification_->left() : client.right;
-    return LayoutButtons(StartZoneWidth(), right, client.bottom, presence, width,
+    return LayoutButtons(StartZoneWidth(), right, client.bottom, sizes,
                          ScaleDip(kButtonGapDip, dpi));
 }
 
@@ -433,6 +466,9 @@ void BarWindow::RefreshButtons() noexcept {
     try {
         bool changed = list_->Refresh(IconSize());
         changed = list_->UpdateActive(GetForegroundWindow()) || changed;
+        if (config_->config().labels) {
+            changed = list_->RefreshTitles() || changed;
+        }
         if (changed) {
             // Un bouton a pu apparaître sous le curseur immobile.
             list_->SetHover(drag_.moving ? 0 : hoverButton_);
@@ -468,7 +504,11 @@ void BarWindow::OnShellHook(WPARAM code, HWND target) noexcept {
             }
             listBusy_ = true;
             try {
-                if (list_->RefreshIcon(target, IconSize())) {
+                bool changed = list_->RefreshIcon(target, IconSize());
+                if (config_->config().labels) {
+                    changed = list_->RefreshTitles() || changed;
+                }
+                if (changed) {
                     Redraw();
                 }
             } catch (...) {
@@ -500,7 +540,7 @@ void BarWindow::SetButtonState(std::uint64_t hover, std::uint64_t pressed) noexc
         if (flyout_ && !drag_.moving) {
             flyout_->Hover(hover);
         }
-        Redraw();
+        StartAnimating();
     }
 }
 
@@ -508,31 +548,43 @@ void BarWindow::SetOrbState(bool hover, bool pressed) noexcept {
     if (hover != orbHover_ || pressed != orbPressed_) {
         orbHover_ = hover;
         orbPressed_ = pressed;
-        Redraw();
+        StartAnimating();
     }
 }
 
 void BarWindow::StartAnimating() noexcept {
-    if (!animating_ && active_) {
+    if (!active_) {
+        return;
+    }
+    if (!animating_) {
         animating_ = true;
         lastFrame_ = std::chrono::steady_clock::now();
-        SetTimer(window_, kFrameTimerId, kFrameIntervalMs, nullptr);
+    } else if (!slowFrames_) {
+        return;  // la boucle rapide tourne déjà
     }
+    slowFrames_ = false;
+    SetTimer(window_, kFrameTimerId, kFrameIntervalMs, nullptr);
 }
 
 void BarWindow::OnFrame() noexcept {
     const auto now = std::chrono::steady_clock::now();
     const std::chrono::duration<float, std::milli> elapsed = now - lastFrame_;
     lastFrame_ = now;
-    bool more = false;
+    FrameNeed need = FrameNeed::None;
     try {
         // Pendant une relecture des fenêtres, la liste ne doit pas changer.
-        more = list_ && (listBusy_ || list_->Animate(elapsed.count(), now));
+        if (list_) {
+            need = listBusy_ ? FrameNeed::Smooth : list_->Animate(elapsed.count(), now);
+        }
     } catch (...) {
     }
-    if (!more) {
+    if (need == FrameNeed::None) {
         KillTimer(window_, kFrameTimerId);
         animating_ = false;
+    } else if ((need == FrameNeed::Slow) != slowFrames_) {
+        slowFrames_ = need == FrameNeed::Slow;
+        SetTimer(window_, kFrameTimerId,
+                 slowFrames_ ? kSlowFrameIntervalMs : kFrameIntervalMs, nullptr);
     }
     Redraw();
 }
@@ -596,8 +648,9 @@ void BarWindow::ApplyConfig(const Config& previous) noexcept {
             Reposition();
         }
         const ListGuard guard(listBusy_);
-        if (config.iconSize != previous.iconSize) {
-            list_->ReloadIcons(IconSize());
+        if (IconSize() != iconPixels_) {
+            iconPixels_ = IconSize();
+            list_->ReloadIcons(iconPixels_);
         }
         if (config.pins != previous.pins && config.pins != list_->Pins()) {
             list_->SetPins(config.pins, IconSize());
@@ -669,7 +722,7 @@ void BarWindow::OnMouseMove(int x, int y) noexcept {
     }
     const std::uint64_t under = ButtonAt(x, y);
     if (under != 0 && under == hoverButton_ && moved) {
-        Redraw();  // le halo suit le curseur
+        StartAnimating();  // le halo suit le curseur, à la prochaine image
     }
     SetButtonState(under, pressedButton_);
 }
@@ -746,9 +799,8 @@ void BarWindow::UpdateDrag(int x) noexcept {
                     }
                 }
             }
-            StartAnimating();
         }
-        Redraw();
+        StartAnimating();
     } catch (...) {
     }
 }
@@ -990,6 +1042,7 @@ void BarWindow::ShowBarMenu(POINT screenPoint) noexcept {
         const std::vector<MenuItem> items{
             {kMenuImportPins, L"Importer les épingles de Windows"},
             {kMenuOpenConfig, L"Ouvrir config.json"},
+            {kMenuStartup, L"Démarrer avec Windows", startup::IsEnabled()},
             {kMenuNone, L""},
             {kMenuQuit, L"Quitter 7taskbar\tCtrl+Alt+Maj+Q"},
         };
@@ -1009,6 +1062,13 @@ void BarWindow::ShowBarMenu(POINT screenPoint) noexcept {
                     }
                 }
                 break;
+            case kMenuStartup:
+                if (!startup::SetEnabled(!startup::IsEnabled())) {
+                    MessageBoxW(nullptr,
+                                L"Le démarrage avec Windows n'a pas pu être modifié.",
+                                L"7taskbar", MB_ICONWARNING | MB_OK);
+                }
+                break;
             case kMenuQuit:
                 PostMessageW(window_, WM_CLOSE, 0, 0);
                 break;
@@ -1026,6 +1086,13 @@ void BarWindow::OnExplorerRestarted() noexcept {
     appBar_.Forget();
     native_taskbar::Hide();
     appBar_.Register(window_, kAppBarMessage);
+    if (notification_ && config_ && config_->config().experimentalTrayHost) {
+        ++ownBroadcasts_;  // le redémarrage de l'hôte diffuse TaskbarCreated
+        notification_->RestartHost();
+        if (notification_->Query(kQueryHostedCountMessage, 0) < 0) {
+            --ownBroadcasts_;
+        }
+    }
     StartEnforcing();
     Reposition();
 }

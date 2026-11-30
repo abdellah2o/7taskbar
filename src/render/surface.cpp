@@ -1,5 +1,7 @@
 #include "render/surface.h"
 
+#include "render/gradients.h"
+
 using Microsoft::WRL::ComPtr;
 
 namespace seventaskbar {
@@ -161,6 +163,7 @@ bool CompositionSurface::Draw(HWND window, int width, int height,
         if (device_) {
             device_->lost = true;
         }
+        ClearGradientCache();
         Discard();
     }
     return false;

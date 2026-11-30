@@ -2,7 +2,9 @@
 
 Une AppBar Win32 en C++20 qui vise à remplacer la barre des tâches de Windows 11 par une barre au comportement et au style de Windows 7 (Aero). Projet personnel, conçu pour fonctionner à côté d'[Open-Shell](https://github.com/Open-Shell/Open-Shell-Menu).
 
-**État : M6.** La barre en verre remplace la barre native : bouton Démarrer, boutons regroupés par application, épingles, menus, glisser-déposer, miniatures avec aperçu, horloge, « Afficher le bureau » et indicateurs son, réseau et batterie. Les icônes des applications ne sont dans la barre qu’avec une [option expérimentale](docs/m6.md#hébergement-expérimental) ; sinon la flèche fait remonter la barre de Windows. La finition (multi-écrans, démarrage automatique) reste à faire.
+**État : les jalons M0 à M7 sont développés.** Le contrôle manuel final reste à faire : voir [la liste](docs/controle-final.md). Essayé sur une seule machine (Windows 11 build 26300, un écran à 125 %).
+
+La barre remplace la barre native sur l'écran principal : bouton Démarrer, boutons regroupés par application, épingles, menus, glisser-déposer, miniatures avec aperçu, horloge, « Afficher le bureau » et indicateurs son, réseau et batterie. Les icônes des applications ne sont dans la barre qu'avec une [option expérimentale](docs/m6.md#hébergement-expérimental) ; sinon la flèche fait remonter la barre de Windows.
 
 ## Utiliser
 
@@ -15,6 +17,33 @@ Si la barre de Windows ne revient pas :
 ```
 
 Clic droit sur la barre pour importer vos épingles de Windows ou ouvrir [`config.json`](docs/m4.md#configjson).
+
+## Commandes
+
+| Commande | Effet |
+|---|---|
+| `7taskbar.exe` | lance la barre (une seule instance) |
+| `7taskbar.exe --restore` | ferme la barre et rétablit celle de Windows |
+| `7taskbar.exe --enable-startup` | lance 7taskbar à l'ouverture de session |
+| `7taskbar.exe --disable-startup` | retire ce démarrage |
+
+## config.json
+
+`%APPDATA%\7taskbar\config.json`, relu à chaud.
+
+| Clé | Défaut | Effet |
+|---|---|---|
+| `barHeight` | 40 | hauteur de la barre (30 à 80) |
+| `iconSize` | 32 | taille des icônes (16 à 48) |
+| `labels` | `false` | petites icônes avec le titre des fenêtres |
+| `startZoneWidth` | 56 | zone du bouton Démarrer (0 le masque) |
+| `color` | `"auto"` | couleur de Windows, ou `"#RRGGBB"` |
+| `thumbnails` | `true` | miniatures au survol |
+| `aeroPeek` | `true` | aperçu d'une fenêtre ou du bureau |
+| `systemIcons` | `true` | indicateurs son, réseau, batterie |
+| `experimentalTrayHost` | `false` | héberge les icônes des applications (**non documenté**) |
+| `trayVisibleIcons` | 4 | icônes hébergées dans la barre |
+| `pins` | `[]` | applications épinglées ([format](docs/m4.md#configjson)) |
 
 Détails : [masquage de la barre native](docs/native-taskbar.md).
 
@@ -47,7 +76,7 @@ L'exécutable est produit dans `build/Release/7taskbar.exe`.
 | M4 | Regroupement, épingles, menu, glisser-déposer | fait ([note](docs/m4.md)) |
 | M5 | Miniatures, Aero Peek | fait ([note](docs/m5.md)) |
 | M6 | Horloge, « Afficher le bureau », zone de notification | fait ([note](docs/m6.md), [étude](docs/tray-research.md)) |
-| M7 | Multi-moniteurs, DPI, démarrage, performances | à faire |
+| M7 | Multi-moniteurs, DPI, démarrage, performances | fait, DPI et écrans non essayés ([note](docs/m7.md)) |
 
 ## Originalité
 

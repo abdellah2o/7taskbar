@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <endpointvolume.h>
 #include <mmdeviceapi.h>
 #include <wrl/client.h>
 
@@ -40,7 +41,11 @@ public:
     SystemStatus Read() noexcept;
 
 private:
+    // La sortie par défaut peut changer : elle est redemandée périodiquement.
+    bool ReadVolume(float& level, BOOL& muted) noexcept;
+
     Microsoft::WRL::ComPtr<IMMDeviceEnumerator> audio_;
+    Microsoft::WRL::ComPtr<IAudioEndpointVolume> volume_;
     NetworkKind network_ = NetworkKind::None;
     unsigned reads_ = 0;
 };

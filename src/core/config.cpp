@@ -91,6 +91,7 @@ Json DefaultObject() {
     root["iconSize"] = defaults.iconSize;
     root["startZoneWidth"] = defaults.startZoneWidth;
     root["color"] = "auto";
+    root["labels"] = defaults.labels;
     root["thumbnails"] = defaults.thumbnails;
     root["aeroPeek"] = defaults.aeroPeek;
     root["systemIcons"] = defaults.systemIcons;
@@ -112,6 +113,7 @@ std::optional<Config> ParseConfig(std::string_view utf8) noexcept {
         ReadInt(root, "barHeight", 30, 80, config.barHeight);
         ReadInt(root, "iconSize", 16, 48, config.iconSize);
         ReadInt(root, "startZoneWidth", 0, 200, config.startZoneWidth);
+        ReadBool(root, "labels", config.labels);
         ReadBool(root, "thumbnails", config.thumbnails);
         ReadBool(root, "aeroPeek", config.aeroPeek);
         ReadBool(root, "systemIcons", config.systemIcons);
