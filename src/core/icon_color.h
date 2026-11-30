@@ -10,6 +10,27 @@
 
 namespace seventaskbar {
 
+// Pixels BGRA (0xAARRGGBB) : une composante plus grande que l'alpha est
+// impossible en alpha prémultiplié. Si l'image en contient, elle est en alpha
+// direct (c'est le cas de IShellItemImageFactory) : elle est convertie.
+// Renvoie true si elle l'a été.
+inline bool PremultiplyIfStraight(std::span<std::uint32_t> pixels) noexcept {
+    const bool straight = std::any_of(pixels.begin(), pixels.end(), [](std::uint32_t p) {
+        const std::uint32_t a = p >> 24;
+        return ((p >> 16) & 0xFFu) > a || ((p >> 8) & 0xFFu) > a || (p & 0xFFu) > a;
+    });
+    if (!straight) {
+        return false;
+    }
+    for (std::uint32_t& pixel : pixels) {
+        const std::uint32_t a = pixel >> 24;
+        const auto scale = [a](std::uint32_t c) { return (c * a + 127u) / 255u; };
+        pixel = (a << 24) | (scale((pixel >> 16) & 0xFFu) << 16) |
+                (scale((pixel >> 8) & 0xFFu) << 8) | scale(pixel & 0xFFu);
+    }
+    return true;
+}
+
 // Halo des icônes sans couleur franche.
 inline constexpr Rgba kNeutralGlow{0.80f, 0.92f, 1.0f, 1.0f};
 

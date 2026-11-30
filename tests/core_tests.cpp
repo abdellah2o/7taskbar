@@ -198,6 +198,17 @@ void IconColorTests() {
 
     Check(same(DominantColor({}), kNeutralGlow), "icone vide");
 
+    // Bord blanc à moitié transparent en alpha direct : converti.
+    std::array<std::uint32_t, 2> straight{0x80FFFFFFu, 0xFF102030u};
+    Check(PremultiplyIfStraight(straight) && straight[0] == 0x80808080u &&
+              straight[1] == 0xFF102030u,
+          "alpha direct premultiplie");
+    // Déjà prémultiplié, ou transparent : intact.
+    std::array<std::uint32_t, 3> premultiplied{0x80808080u, 0x40102030u, 0x00000000u};
+    const auto before = premultiplied;
+    Check(!PremultiplyIfStraight(premultiplied) && premultiplied == before,
+          "alpha premultiplie intact");
+
     const std::vector<std::uint32_t> grey(64, 0xFF808080u);
     Check(same(DominantColor(grey), kNeutralGlow), "icone grise");
 
