@@ -99,7 +99,10 @@ bool Renderer::Draw(HWND window, int width, int height, const BarVisual& visual,
             backdrop_.Reset();
             cacheGeneration_ = surface_.generation();
         }
-        if (ID2D1Bitmap1* backdrop = Backdrop(context, visual, width, height)) {
+        if (visual.menuGlass) {
+            PaintMenuGlass(context, static_cast<float>(width), static_cast<float>(height),
+                           *visual.menuGlass);
+        } else if (ID2D1Bitmap1* backdrop = Backdrop(context, visual, width, height)) {
             context->DrawBitmap(backdrop, D2D1::RectF(0.0f, 0.0f, static_cast<float>(width),
                                                       static_cast<float>(height)),
                                 1.0f, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);

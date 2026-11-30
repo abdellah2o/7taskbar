@@ -104,6 +104,9 @@ void ColorTests() {
     // Couleur d'Open-Shell (COLORREF) : 16486191 = 0xFB8F2F, soit #2F8FFB.
     Check(ColorRefToArgb(16486191u) == 0xFF2F8FFBu && ColorRefToArgb(0) == 0xFF000000u,
           "COLORREF vers ARGB");
+    Check(ScaleColor(0xFF2F8FFBu, 0.5f) == 0xFF18487Eu && ScaleColor(0x80FFFFFFu, 0.0f) == 0x80000000u &&
+              ScaleColor(0xFF102030u, 1.0f) == 0xFF102030u,
+          "assombrir une couleur");
 
     const auto openShell = ParseConfig("{\"color\": \"openshell\"}");
     const auto own = ParseConfig("{\"color\": \"#102030\"}");
