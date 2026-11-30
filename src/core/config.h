@@ -19,6 +19,8 @@ struct Config {
     // Fond de la barre : flou derrière elle, ou transparence nette.
     bool blur = false;     // "backdrop": "blur" ou "clear"
     int barOpacity = 0;    // 0 à 100 : teinte, ombre et reflet ; 100 = verre Aero
+    // Flou calculé sur l'image du fond d'écran : écart type en unités, 0 = net.
+    int blurRadius = 12;   // 0 à 64
     // Petites icônes (24 au plus) suivies du titre de la fenêtre.
     bool labels = false;
     bool thumbnails = true;  // miniatures au survol

@@ -1,5 +1,7 @@
 #include "render/renderer.h"
 
+#include <d2d1effects.h>
+
 #include <unordered_set>
 #include <utility>
 
@@ -12,7 +14,77 @@ namespace seventaskbar {
 
 void Renderer::Discard() noexcept {
     iconCache_.clear();
+    backdrop_.Reset();
     surface_.Discard();
+}
+
+ID2D1Bitmap1* Renderer::Backdrop(ID2D1DeviceContext* context, const BarVisual& visual,
+                                 int width, int height) {
+    const WallpaperStrip* strip = visual.wallpaper;
+    if (!strip || strip->width() <= 0 || strip->height() <= 0 ||
+        strip->pixels.size() !=
+            static_cast<std::size_t>(strip->width()) * strip->height() * 4) {
+        return nullptr;
+    }
+    const BackdropKey key{strip->id, visual.blurSigma, visual.barLeft, visual.barTop, width,
+                          height};
+    if (backdrop_ && key == backdropKey_) {
+        return backdrop_.Get();
+    }
+    backdrop_.Reset();
+
+    const D2D1_PIXEL_FORMAT format =
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
+    ComPtr<ID2D1Bitmap1> source;
+    ComPtr<ID2D1Bitmap1> result;
+    if (FAILED(context->CreateBitmap(
+            D2D1::SizeU(static_cast<UINT32>(strip->width()),
+                        static_cast<UINT32>(strip->height())),
+            strip->pixels.data(), static_cast<UINT32>(strip->width()) * 4,
+            D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, format), &source)) ||
+        FAILED(context->CreateBitmap(
+            D2D1::SizeU(static_cast<UINT32>(width), static_cast<UINT32>(height)), nullptr, 0,
+            D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, format), &result))) {
+        return nullptr;
+    }
+    ComPtr<ID2D1Image> image = source;
+    ComPtr<ID2D1Effect> blur;
+    if (visual.blurSigma > 0.0f) {
+        // Les bords de l'écran sont prolongés : sans cela, le flou y mélangerait
+        // du noir transparent.
+        ComPtr<ID2D1Effect> border;
+        if (FAILED(context->CreateEffect(CLSID_D2D1Border, &border)) ||
+            FAILED(context->CreateEffect(CLSID_D2D1GaussianBlur, &blur))) {
+            return nullptr;
+        }
+        border->SetInput(0, source.Get());
+        border->SetValue(D2D1_BORDER_PROP_EDGE_MODE_X, D2D1_BORDER_EDGE_MODE_CLAMP);
+        border->SetValue(D2D1_BORDER_PROP_EDGE_MODE_Y, D2D1_BORDER_EDGE_MODE_CLAMP);
+        blur->SetInputEffect(0, border.Get());
+        blur->SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION, visual.blurSigma);
+        blur->SetValue(D2D1_GAUSSIANBLUR_PROP_OPTIMIZATION,
+                       D2D1_GAUSSIANBLUR_OPTIMIZATION_QUALITY);
+        blur->SetValue(D2D1_GAUSSIANBLUR_PROP_BORDER_MODE, D2D1_BORDER_MODE_HARD);
+        blur->GetOutput(&image);
+    }
+
+    ComPtr<ID2D1Image> previous;
+    context->GetTarget(&previous);
+    context->SetTarget(result.Get());
+    context->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 1.0f));
+    // La bande lue commence au-dessus de la barre.
+    const D2D1_POINT_2F offset =
+        D2D1::Point2F(static_cast<float>(strip->area.left - visual.barLeft),
+                      static_cast<float>(strip->area.top - visual.barTop));
+    const D2D1_RECT_F crop = D2D1::RectF(0.0f, 0.0f, static_cast<float>(strip->width()),
+                                         static_cast<float>(strip->height()));
+    context->DrawImage(image.Get(), offset, crop, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+                       D2D1_COMPOSITE_MODE_SOURCE_COPY);
+    context->SetTarget(previous.Get());
+
+    backdrop_ = std::move(result);
+    backdropKey_ = key;
+    return backdrop_.Get();
 }
 
 bool Renderer::Draw(HWND window, int width, int height, const BarVisual& visual,
@@ -20,7 +92,13 @@ bool Renderer::Draw(HWND window, int width, int height, const BarVisual& visual,
     return surface_.Draw(window, width, height, [&](ID2D1DeviceContext* context) {
         if (cacheGeneration_ != surface_.generation()) {
             iconCache_.clear();
+            backdrop_.Reset();
             cacheGeneration_ = surface_.generation();
+        }
+        if (ID2D1Bitmap1* backdrop = Backdrop(context, visual, width, height)) {
+            context->DrawBitmap(backdrop, D2D1::RectF(0.0f, 0.0f, static_cast<float>(width),
+                                                      static_cast<float>(height)),
+                                1.0f, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
         }
         const float line = LineWidth(visual.dpi);
         const float barHeight = static_cast<float>(height);

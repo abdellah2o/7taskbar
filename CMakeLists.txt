@@ -56,6 +56,7 @@ add_executable(7taskbar WIN32
     src/shell/config_store.cpp
     src/shell/startup.cpp
     src/shell/system_info.cpp
+    src/shell/wallpaper.cpp
     src/shell/window_actions.cpp
     src/shell/window_query.cpp
     src/ui/bar_window.cpp
@@ -67,7 +68,7 @@ add_executable(7taskbar WIN32
     src/ui/thumbnail_flyout.cpp
     src/ui/popup_menu.cpp
     src/7taskbar.manifest)
-target_link_libraries(7taskbar PRIVATE taskbar_render comctl32 iphlpapi)
+target_link_libraries(7taskbar PRIVATE taskbar_render comctl32 iphlpapi dxguid)
 
 # Surveillance : programme séparé, à côté de 7taskbar.exe, qui restaure la barre
 # native si 7taskbar est arrêté de force.

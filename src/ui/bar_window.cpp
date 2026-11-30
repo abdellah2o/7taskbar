@@ -13,6 +13,7 @@
 #include "appbar/native_taskbar.h"
 #include "core/geometry.h"
 #include "core/layout.h"
+#include "core/wallpaper_layout.h"
 #include "render/glass.h"
 #include "render/metrics.h"
 #include "shell/accent.h"
@@ -303,6 +304,7 @@ void BarWindow::Reposition() noexcept {
     }
 
     positioning_ = false;
+    RefreshWallpaper();
     // Les icônes sont chargées à la taille en pixels : à refaire si le DPI change.
     if (list_ && IconSize() != iconPixels_) {
         iconPixels_ = IconSize();
@@ -340,6 +342,13 @@ void BarWindow::Redraw() noexcept {
         visual.dpi = Dpi();
         visual.colorization = GlassColor();
         visual.strength = static_cast<float>(config_->config().barOpacity) / 100.0f;
+        RECT window{};
+        if (config_->config().blur && wallpaper_ && GetWindowRect(window_, &window)) {
+            visual.wallpaper = &*wallpaper_;
+            visual.barLeft = window.left;
+            visual.barTop = window.top;
+            visual.blurSigma = static_cast<float>(BlurSigma());
+        }
         visual.startZoneWidth = StartZoneWidth();
         visual.orb = orbPressed_ && orbHover_ ? OrbState::Pressed
                      : orbHover_              ? OrbState::Hover
@@ -598,12 +607,59 @@ void BarWindow::RefreshColorization() noexcept {
 }
 
 void BarWindow::ApplyBackdrop() noexcept {
-    // Sans flou disponible, la barre reste simplement transparente.
-    if (config_->config().blur) {
+    // Flou calculé sur le fond d'écran ; s'il est illisible, flou de Windows ;
+    // sans flou disponible, la barre reste simplement transparente.
+    if (config_->config().blur && !wallpaper_) {
         EnableBlurBehind(window_);
     } else {
         DisableBlurBehind(window_);
     }
+}
+
+int BarWindow::BlurSigma() const noexcept {
+    return ScaleDip(config_->config().blurRadius, Dpi());
+}
+
+bool BarWindow::RefreshWallpaper() noexcept {
+    if (!window_ || !config_) {
+        return false;
+    }
+    const bool had = wallpaper_.has_value();
+    if (!config_->config().blur) {
+        wallpaperKey_.clear();
+        wallpaper_.reset();
+        return had;
+    }
+    const HMONITOR monitor = MonitorFromWindow(window_, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    RECT window{};
+    if (!GetMonitorInfoW(monitor, &info) || !GetWindowRect(window_, &window)) {
+        return false;
+    }
+    const Rect screen{info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right,
+                      info.rcMonitor.bottom};
+    const Rect area = BlurSourceArea({window.left, window.top, window.right, window.bottom},
+                                     screen, BlurSigma());
+    std::wstring key;
+    try {
+        key = WallpaperFingerprint();
+        for (const int value : {screen.left, screen.top, screen.right, screen.bottom,
+                                area.left, area.top, area.right, area.bottom}) {
+            key += L"|" + std::to_wstring(value);
+        }
+    } catch (...) {
+        return false;
+    }
+    if (key == wallpaperKey_) {
+        return false;
+    }
+    wallpaperKey_ = std::move(key);
+    wallpaper_ = ReadWallpaper(screen, area);
+    if (had != wallpaper_.has_value()) {
+        ApplyBackdrop();
+    }
+    return true;
 }
 
 std::uint32_t BarWindow::GlassColor() const noexcept {
@@ -667,7 +723,8 @@ void BarWindow::ApplyConfig(const Config& previous) noexcept {
         }
     } catch (...) {
     }
-    if (config.blur != previous.blur) {
+    if (config.blur != previous.blur || config.blurRadius != previous.blurRadius) {
+        RefreshWallpaper();
         ApplyBackdrop();
     }
     UpdateFlyoutStyle();
@@ -1219,6 +1276,9 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             Reposition();
             return 0;
         case WM_SETTINGCHANGE:
+            if (wParam == SPI_SETDESKWALLPAPER && active_ && RefreshWallpaper()) {
+                Redraw();
+            }
             if (lParam && lstrcmpW(reinterpret_cast<const wchar_t*>(lParam),
                                    L"ImmersiveColorSet") == 0) {
                 RefreshColorization();
@@ -1239,6 +1299,10 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             }
             if (wParam == kSweepTimerId) {
                 ReloadConfig();
+                // Diaporama et changements sans notification.
+                if (RefreshWallpaper()) {
+                    Redraw();
+                }
                 if (notification_ && active_ && notification_->Update()) {
                     LayoutNotificationArea();
                     Redraw();

@@ -93,6 +93,7 @@ Json DefaultObject() {
     root["color"] = "auto";
     root["backdrop"] = defaults.blur ? "blur" : "clear";
     root["barOpacity"] = defaults.barOpacity;
+    root["blurRadius"] = defaults.blurRadius;
     root["labels"] = defaults.labels;
     root["thumbnails"] = defaults.thumbnails;
     root["aeroPeek"] = defaults.aeroPeek;
@@ -123,6 +124,7 @@ std::optional<Config> ParseConfig(std::string_view utf8) noexcept {
             }
         }
         ReadInt(root, "barOpacity", 0, 100, config.barOpacity);
+        ReadInt(root, "blurRadius", 0, 64, config.blurRadius);
         ReadBool(root, "labels", config.labels);
         ReadBool(root, "thumbnails", config.thumbnails);
         ReadBool(root, "aeroPeek", config.aeroPeek);

@@ -1,6 +1,7 @@
 #include <array>
 #include <cstring>
 #include <span>
+#include <string>
 #include <cstdio>
 #include <optional>
 #include <string_view>
@@ -21,6 +22,7 @@
 #include "core/thumbnail_layout.h"
 #include "core/tray_icons.h"
 #include "core/tray_protocol.h"
+#include "core/wallpaper_layout.h"
 
 using namespace seventaskbar;
 
@@ -209,7 +211,7 @@ void IconColorTests() {
     Check(red.r == 1.0f && near(red.g, 0.0f) && near(red.b, 0.0f),
           "rouge dominant, porte a pleine luminosite, blanc ignore");
 
-    // 0x80004000 prémultiplié : vert à alpha 50 %.
+    // 0x80004000 prÃ©multipliÃ© : vert Ã  alpha 50 %.
     const std::vector<std::uint32_t> halfGreen(64, 0x80004000u);
     const Rgba green = DominantColor(halfGreen);
     Check(green.g == 1.0f && near(green.r, 0.0f), "alpha premultiplie");
@@ -454,7 +456,7 @@ std::vector<std::byte> TrayBytes(std::uint32_t operation, std::uint32_t window,
     write32(8 + 8, id);
     write32(8 + 12, flags);
     write32(8 + 16, 0x8123);  // message de retour
-    write32(8 + 20, 0xABCD);  // icône
+    write32(8 + 20, 0xABCD);  // icÃ´ne
     for (std::size_t i = 0; tip[i] != L'\0' && i < 128; ++i) {
         std::memcpy(bytes.data() + 8 + 24 + i * 2, &tip[i], 2);
     }
@@ -580,6 +582,53 @@ void BackdropTests() {
     Check(odd && !odd->blur && odd->barOpacity == 100, "valeurs inconnues ou hors bornes");
 }
 
+void WallpaperTests() {
+    Check(Config{}.blurRadius == 12, "flou par defaut");
+    const auto sharp = ParseConfig("{\"blurRadius\": 0}");
+    const auto huge = ParseConfig("{\"blurRadius\": 500}");
+    const auto wrong = ParseConfig("{\"blurRadius\": \"fort\"}");
+    Check(sharp && sharp->blurRadius == 0 && huge && huge->blurRadius == 64 && wrong &&
+              wrong->blurRadius == 12,
+          "rayon du flou");
+    Check(DefaultConfigText().find("\"blurRadius\": 12") != std::string::npos,
+          "rayon dans la configuration par defaut");
+
+    const Rect screen{0, 0, 1920, 1080};
+    using enum WallpaperFit;
+    // Image 4K : simple rÃ©duction de moitiÃ©, quel que soit l'ajustement proche.
+    Check(PlaceWallpaper(Fill, 3840, 2160, screen, screen) == screen &&
+              PlaceWallpaper(Fit, 3840, 2160, screen, screen) == screen,
+          "image de meme proportion");
+    // Image plus haute que l'Ã©cran : Fill dÃ©borde en haut et en bas, Fit laisse
+    // des bandes Ã  gauche et Ã  droite.
+    Check(PlaceWallpaper(Fill, 1000, 1000, screen, screen) == Rect{0, -420, 1920, 1500},
+          "remplir une image carree");
+    Check(PlaceWallpaper(Fit, 1000, 1000, screen, screen) == Rect{420, 0, 1500, 1080},
+          "ajuster une image carree");
+    // Image plus large : l'inverse.
+    Check(PlaceWallpaper(Fill, 4000, 1000, screen, screen) == Rect{-1200, 0, 3120, 1080},
+          "remplir une image large");
+    Check(PlaceWallpaper(Fit, 4000, 1000, screen, screen) == Rect{0, 300, 1920, 780},
+          "ajuster une image large");
+    Check(PlaceWallpaper(Stretch, 640, 480, screen, screen) == screen, "etirer");
+    Check(PlaceWallpaper(Center, 640, 480, screen, screen) == Rect{640, 300, 1280, 780} &&
+              PlaceWallpaper(Center, 2560, 1440, screen, screen) ==
+                  Rect{-320, -180, 2240, 1260},
+          "centrer");
+    Check(PlaceWallpaper(Tile, 100, 50, Rect{1920, 0, 3840, 1080}, screen) ==
+              Rect{1920, 0, 2020, 50},
+          "mosaique depuis le coin de l'ecran");
+    const Rect both{-1920, 0, 1920, 1080};
+    Check(PlaceWallpaper(Span, 3840, 1080, screen, both) == both, "etendre sur deux ecrans");
+    Check(PlaceWallpaper(Fill, 0, 0, screen, screen) == screen, "image vide");
+
+    const Rect bar{0, 1030, 1920, 1080};
+    Check(BlurSourceArea(bar, screen, 15) == Rect{0, 985, 1920, 1080},
+          "marge du flou au-dessus");
+    Check(BlurSourceArea(bar, screen, 0) == bar, "sans flou, la barre seule");
+    Check(BlurSourceArea(bar, screen, 1000) == screen, "marge limitee a l'ecran");
+}
+
 }  // namespace
 
 int main() {
@@ -604,5 +653,6 @@ int main() {
     TrayConfigTests();
     LabelAndStartupTests();
     BackdropTests();
+    WallpaperTests();
     return failures == 0 ? 0 : 1;
 }
