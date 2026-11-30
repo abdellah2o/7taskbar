@@ -14,9 +14,11 @@ constexpr float kTintOpacity = 0.45f;
 // Part des liserés conservée quand le reste du verre est invisible.
 constexpr float kMinimumEdge = 0.4f;
 // Verre façon menu d'Open-Shell : assombrissement en haut, au milieu, en bas.
-constexpr float kMenuTop = 0.50f;
-constexpr float kMenuMiddle = 0.36f;
-constexpr float kMenuBottom = 0.42f;
+// Calé sur le menu (0,50 / 0,36 / 0,42), puis éclairci d'un cinquième à la
+// demande de l'utilisateur.
+constexpr float kMenuTop = 0.60f;
+constexpr float kMenuMiddle = 0.43f;
+constexpr float kMenuBottom = 0.50f;
 
 }  // namespace
 
