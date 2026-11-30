@@ -123,7 +123,9 @@ private:
     // Vraie transparence : tant que des fenêtres passent sous la barre, elles
     // sont capturées une par une (WindowCapturer) et posées sur le fond d'écran ;
     // sinon, le fond d'écran seul. Renvoie true si le fond a changé.
-    bool RefreshBehind() noexcept;
+    // `enumerate` : recherche complète des fenêtres (détection, toutes les 100 ms) ;
+    // sinon, à chaque image, seules les fenêtres déjà repérées sont reprises.
+    bool RefreshBehind(bool enumerate) noexcept;
     // Cadence : détection lente sans fenêtre dessous ; avec, une image par
     // rafraîchissement de l'écran.
     void OnBehindTimer() noexcept;
@@ -149,6 +151,8 @@ private:
     std::shared_ptr<const WallpaperStrip> behind_;
     WindowCapturer capturer_;
     FramePacer behindPacer_;
+    std::vector<HWND> behindWindows_;  // repérées à la dernière recherche
+    std::uint64_t behindFrames_ = 0;  // images composées, pour les essais
     std::wstring wallpaperKey_;  // ce qui a servi à la dernière lecture
     IconPtr startImage_;
     // Couleur du menu d'Open-Shell, relue chaque seconde si "color": "openshell".
