@@ -7,6 +7,8 @@ inline constexpr wchar_t kInstanceMutexName[] = L"Local\\7taskbar.SingleInstance
 // Sérialise le masquage et la restauration entre les processus 7taskbar.
 inline constexpr wchar_t kStateMutexName[] = L"Local\\7taskbar.NativeTaskbarState";
 inline constexpr wchar_t kBarWindowClass[] = L"7taskbar.Bar";
+inline constexpr wchar_t kFlyoutWindowClass[] = L"7taskbar.Thumbnails";
+inline constexpr wchar_t kPeekWindowClass[] = L"7taskbar.Peek";
 
 // Messages de diagnostic en lecture seule, utilisés par les essais. wParam est
 // l'indice du bouton (sauf pour le nombre de boutons).
@@ -16,5 +18,13 @@ inline constexpr unsigned kQueryButtonWindowMessage = kQueryButtonCountMessage +
 inline constexpr unsigned kQueryButtonWindowCountMessage = kQueryButtonCountMessage + 2;
 // Bords gauche (mot bas) et droit (mot haut) du bouton, en pixels.
 inline constexpr unsigned kQueryButtonSpanMessage = kQueryButtonCountMessage + 3;
+
+// Même chose pour le panneau des miniatures : nombre affiché (0 s'il est fermé),
+// puis, par indice, la fenêtre et les centres à l'écran de l'image et du bouton
+// de fermeture (x en mot bas, y en mot haut).
+inline constexpr unsigned kQueryFlyoutCountMessage = 0x8000 + 120;
+inline constexpr unsigned kQueryFlyoutWindowMessage = kQueryFlyoutCountMessage + 1;
+inline constexpr unsigned kQueryFlyoutImageMessage = kQueryFlyoutCountMessage + 2;
+inline constexpr unsigned kQueryFlyoutCloseMessage = kQueryFlyoutCountMessage + 3;
 
 }  // namespace seventaskbar

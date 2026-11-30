@@ -106,11 +106,23 @@ bool BarWindow::Create(HINSTANCE instance) noexcept {
         return false;
     }
     taskbarCreatedMessage_ = RegisterWindowMessageW(L"TaskbarCreated");
-    return CreateWindowExW(
-               WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE |
-                   WS_EX_NOREDIRECTIONBITMAP,
-               kBarWindowClass, L"7taskbar", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr,
-               instance, this) != nullptr;
+    if (!CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE |
+                             WS_EX_NOREDIRECTIONBITMAP,
+                         kBarWindowClass, L"7taskbar", WS_POPUP, 0, 0, 0, 0, nullptr,
+                         nullptr, instance, this)) {
+        return false;
+    }
+    try {
+        flyout_ = std::make_unique<ThumbnailFlyout>();
+        if (!flyout_->Create(instance, [this](std::uint64_t id) {
+                return FlyoutSourceFor(id);
+            })) {
+            flyout_.reset();  // la barre fonctionne sans miniatures
+        }
+    } catch (...) {
+        flyout_.reset();
+    }
+    return true;
 }
 
 bool BarWindow::Activate() noexcept {
@@ -162,6 +174,9 @@ void BarWindow::Deactivate() noexcept {
         return;
     }
     active_ = false;
+    if (flyout_) {
+        flyout_->Dismiss();
+    }
     KillTimer(window_, kEnforceTimerId);
     KillTimer(window_, kSweepTimerId);
     KillTimer(window_, kFrameTimerId);
@@ -180,14 +195,21 @@ void BarWindow::Reposition() noexcept {
     }
     // ABM_SETPOS peut provoquer des messages réentrants.
     positioning_ = true;
+    if (flyout_) {
+        flyout_->Dismiss();
+    }
 
     const HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO info{};
     info.cbSize = sizeof(info);
     if (GetMonitorInfoW(monitor, &info)) {
-        // D'abord amener la fenêtre sur l'écran visé pour lire son DPI.
-        SetWindowPos(window_, nullptr, info.rcMonitor.left, info.rcMonitor.top, 0, 0,
-                     SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        // Le DPI se lit sur la fenêtre : elle doit être sur l'écran visé. On ne la
+        // déplace que si nécessaire, sinon elle sauterait à l'écran un instant.
+        if (!IsWindowVisible(window_) ||
+            MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST) != monitor) {
+            SetWindowPos(window_, nullptr, info.rcMonitor.left, info.rcMonitor.top, 0, 0,
+                         SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
         const Rect screen{info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right,
                           info.rcMonitor.bottom};
         const Rect bar =
@@ -198,6 +220,9 @@ void BarWindow::Reposition() noexcept {
 
     positioning_ = false;
     Redraw();
+    // Le changement de zone de travail fait souvent réapparaître la barre native.
+    native_taskbar::EnforceHidden();
+    StartEnforcing();
 }
 
 void BarWindow::Redraw() noexcept {
@@ -208,8 +233,7 @@ void BarWindow::Redraw() noexcept {
     try {
         BarVisual visual;
         visual.dpi = Dpi();
-        const std::optional<std::uint32_t>& chosen = config_->config().color;
-        visual.colorization = chosen ? 0xFF000000u | *chosen : systemColor_;
+        visual.colorization = GlassColor();
         visual.startZoneWidth = StartZoneWidth();
         visual.orb = orbPressed_ && orbHover_ ? OrbState::Pressed
                      : orbHover_              ? OrbState::Hover
@@ -327,6 +351,9 @@ void BarWindow::RefreshButtons() noexcept {
         // Nouvel essai au prochain balayage.
     }
     listBusy_ = false;
+    if (flyout_) {
+        flyout_->Sync();
+    }
 }
 
 void BarWindow::OnShellHook(WPARAM code, HWND target) noexcept {
@@ -375,6 +402,9 @@ void BarWindow::SetButtonState(std::uint64_t hover, std::uint64_t pressed) noexc
             list_->SetHover(drag_.moving ? 0 : hover);
             StartAnimating();
         }
+        if (flyout_ && !drag_.moving) {
+            flyout_->Hover(hover);
+        }
         Redraw();
     }
 }
@@ -416,6 +446,52 @@ void BarWindow::RefreshColorization() noexcept {
     if (const auto color = QueryGlassColor()) {
         systemColor_ = *color;
     }
+    UpdateFlyoutStyle();
+}
+
+std::uint32_t BarWindow::GlassColor() const noexcept {
+    const std::optional<std::uint32_t>& chosen = config_->config().color;
+    return chosen ? 0xFF000000u | *chosen : systemColor_;
+}
+
+void BarWindow::UpdateFlyoutStyle() noexcept {
+    if (flyout_ && config_) {
+        flyout_->SetStyle(
+            {GlassColor(), config_->config().thumbnails, config_->config().aeroPeek});
+    }
+}
+
+std::optional<FlyoutSource> BarWindow::FlyoutSourceFor(std::uint64_t id) const {
+    if (!active_ || !list_) {
+        return std::nullopt;
+    }
+    const std::vector<Rect> rects = ButtonRects();
+    std::optional<FlyoutSource> source;
+    std::vector<HWND> all;
+    for (std::size_t i = 0; i < rects.size(); ++i) {
+        const BarButton& button = list_->buttons()[i];
+        if (button.closing) {
+            continue;
+        }
+        for (const WindowId window : button.model.windows) {
+            all.push_back(ToWindow(window));
+        }
+        if (button.model.id == id && !button.model.windows.empty()) {
+            source.emplace();
+            for (const WindowId window : button.model.windows) {
+                source->windows.push_back(ToWindow(window));
+            }
+            POINT anchor{(rects[i].left + rects[i].right) / 2, 0};
+            ClientToScreen(window_, &anchor);
+            source->anchorX = anchor.x;
+            source->barTop = anchor.y;
+        }
+    }
+    if (source) {
+        source->active = list_->activeWindow();
+        source->allWindows = std::move(all);
+    }
+    return source;
 }
 
 void BarWindow::ApplyConfig(const Config& previous) noexcept {
@@ -433,6 +509,7 @@ void BarWindow::ApplyConfig(const Config& previous) noexcept {
         }
     } catch (...) {
     }
+    UpdateFlyoutStyle();
     RefreshButtons();
     StartAnimating();
     Redraw();
@@ -476,6 +553,9 @@ void BarWindow::OnMouseMove(int x, int y) noexcept {
     if (pressedButton_ != 0 && !drag_.moving &&
         std::abs(x - drag_.startX) > ScaleDip(kDragThresholdDip, Dpi())) {
         drag_.moving = true;
+        if (flyout_) {
+            flyout_->Dismiss(drag_.id);
+        }
         if (list_) {
             list_->SetHover(0);
         }
@@ -496,6 +576,9 @@ void BarWindow::OnMouseMove(int x, int y) noexcept {
 
 void BarWindow::OnLeftDown(int x, int y) noexcept {
     if (IsInStartZone(x, y)) {
+        if (flyout_) {
+            flyout_->Dismiss();
+        }
         SetCapture(window_);
         SetOrbState(true, true);
         return;
@@ -661,17 +744,25 @@ void BarWindow::ClickButton(std::uint64_t id, bool newInstance) noexcept {
     if (!button) {
         return;
     }
+    if (!newInstance && button->model.windows.size() > 1) {
+        // Plusieurs fenêtres : les miniatures, ou à défaut la liste des titres.
+        if (!flyout_ || !flyout_->ShowNow(id)) {
+            ShowWindowList(id);
+        }
+        return;
+    }
+    if (flyout_) {
+        flyout_->Dismiss(id);
+    }
     if (newInstance || button->model.windows.empty()) {
         LaunchNewInstance(id);
-    } else if (button->model.windows.size() == 1) {
+    } else {
         const HWND target = ToWindow(button->model.windows.front());
         ClickTaskWindow(target, list_->activeWindow() == target);
-    } else {
-        ShowWindowList(id);
     }
 }
 
-// En attendant les miniatures (M5) : la liste des fenêtres du groupe.
+// Quand les miniatures sont désactivées ou ne tiennent pas à l'écran.
 void BarWindow::ShowWindowList(std::uint64_t id) noexcept {
     try {
         const BarButton* button = list_->Find(id);
@@ -912,6 +1003,9 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
                 Reposition();
             } else if (wParam == ABN_FULLSCREENAPP) {
                 fullScreenAppOpen_ = lParam != 0;
+                if (fullScreenAppOpen_ && flyout_) {
+                    flyout_->Dismiss();
+                }
                 SetWindowPos(window_, fullScreenAppOpen_ ? HWND_BOTTOM : HWND_TOPMOST, 0, 0,
                              0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             }
@@ -979,6 +1073,9 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
         case WM_MBUTTONUP:
             if (const std::uint64_t id =
                     ButtonAt(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam))) {
+                if (flyout_) {
+                    flyout_->Dismiss(id);
+                }
                 LaunchNewInstance(id);
             }
             return 0;
@@ -990,6 +1087,9 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
         case WM_RBUTTONUP: {
             const int x = GET_X_LPARAM(lParam);
             const int y = GET_Y_LPARAM(lParam);
+            if (flyout_) {
+                flyout_->Dismiss(ButtonAt(x, y));
+            }
             if (const std::uint64_t id = ButtonAt(x, y)) {
                 ShowButtonMenu(id);
             } else {
@@ -1009,6 +1109,7 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             return 0;
         case WM_DESTROY:
             Deactivate();
+            flyout_.reset();
             // `list_` n'est pas libérée ici : ce message peut arriver pendant
             // qu'un appel COM de la liste pompe la file de messages.
             renderer_.Discard();

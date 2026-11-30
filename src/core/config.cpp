@@ -36,6 +36,13 @@ void ReadInt(const Json& object, const char* key, int low, int high, int& value)
     }
 }
 
+void ReadBool(const Json& object, const char* key, bool& value) {
+    const auto found = object.find(key);
+    if (found != object.end() && found->is_boolean()) {
+        value = found->get<bool>();
+    }
+}
+
 std::wstring ReadString(const Json& object, const char* key) {
     const auto found = object.find(key);
     return found != object.end() && found->is_string() ? Widen(found->get<std::string>())
@@ -84,6 +91,8 @@ Json DefaultObject() {
     root["iconSize"] = defaults.iconSize;
     root["startZoneWidth"] = defaults.startZoneWidth;
     root["color"] = "auto";
+    root["thumbnails"] = defaults.thumbnails;
+    root["aeroPeek"] = defaults.aeroPeek;
     root["pins"] = Json::array();
     return root;
 }
@@ -100,6 +109,8 @@ std::optional<Config> ParseConfig(std::string_view utf8) noexcept {
         ReadInt(root, "barHeight", 30, 80, config.barHeight);
         ReadInt(root, "iconSize", 16, 48, config.iconSize);
         ReadInt(root, "startZoneWidth", 0, 200, config.startZoneWidth);
+        ReadBool(root, "thumbnails", config.thumbnails);
+        ReadBool(root, "aeroPeek", config.aeroPeek);
         const auto color = root.find("color");
         if (color != root.end() && color->is_string()) {
             config.color = ParseColor(color->get<std::string>());

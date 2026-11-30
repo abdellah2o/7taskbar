@@ -1,0 +1,51 @@
+#pragma once
+
+#include <d2d1_1.h>
+#include <dwrite.h>
+#include <wrl/client.h>
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "core/thumbnail_layout.h"
+
+namespace seventaskbar {
+
+struct FlyoutItemVisual {
+    ThumbnailCell cell;
+    std::wstring title;
+    bool active = false;
+    bool hover = false;
+    bool closeHover = false;
+};
+
+struct FlyoutVisual {
+    int dpi = 96;
+    std::uint32_t colorization = 0xFF3A6EA5u;
+    float opacity = 1.0f;  // ouverture
+    std::vector<FlyoutItemVisual> items;
+};
+
+// Texte Segoe UI 9 pt blanc avec une lueur sombre.
+class GlowText {
+public:
+    void Draw(ID2D1DeviceContext* context, const std::wstring& text, const D2D1_RECT_F& box,
+              int dpi) noexcept;
+
+private:
+    Microsoft::WRL::ComPtr<IDWriteFactory> factory_;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> format_;
+    int formatDpi_ = 0;
+};
+
+// Panneau de verre des miniatures. Les images elles-mêmes sont composées par
+// DWM par-dessus ce dessin.
+void PaintFlyout(ID2D1DeviceContext* context, const FlyoutVisual& visual, float width,
+                 float height, GlowText& text) noexcept;
+
+// Contour de verre d'une fenêtre pendant l'aperçu.
+void PaintGlassOutline(ID2D1DeviceContext* context, const D2D1_RECT_F& rect,
+                       float line) noexcept;
+
+}  // namespace seventaskbar

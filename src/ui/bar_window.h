@@ -13,6 +13,7 @@
 #include "render/renderer.h"
 #include "shell/config_store.h"
 #include "ui/button_list.h"
+#include "ui/thumbnail_flyout.h"
 
 namespace seventaskbar {
 
@@ -85,12 +86,17 @@ private:
     // Point d'ancrage d'un menu : au-dessus du bouton.
     POINT MenuAnchor(std::uint64_t id) const noexcept;
     void ImportWindowsPins() noexcept;
+    // Fenêtres et position d'un bouton, pour le panneau des miniatures.
+    std::optional<FlyoutSource> FlyoutSourceFor(std::uint64_t id) const;
+    void UpdateFlyoutStyle() noexcept;
+    std::uint32_t GlassColor() const noexcept;
 
     HWND window_ = nullptr;
     AppBar appBar_;
     Renderer renderer_;
     std::unique_ptr<ConfigStore> config_;
     std::unique_ptr<ButtonList> list_;
+    std::unique_ptr<ThumbnailFlyout> flyout_;
     Drag drag_;
     UINT taskbarCreatedMessage_ = 0;
     UINT shellHookMessage_ = 0;
