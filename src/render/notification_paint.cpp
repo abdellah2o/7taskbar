@@ -153,11 +153,12 @@ void PaintBattery(const Pen& pen, const SystemStatus& status) noexcept {
     }
 }
 
-// Contour sombre autour des symboles blancs, comme sur la barre de Windows 7 :
-// les symboles sont tracés dans une liste de commandes, leur silhouette est
-// épaissie d'environ un pixel, puis floutée légèrement et peinte en dessous.
-constexpr float kGlyphShadowSigma = 0.8f;  // unités
-constexpr float kGlyphShadowAlpha = 0.9f;
+// Halo sombre et diffus autour des symboles blancs, comme sur la barre de
+// Windows 7 : les symboles sont tracés dans une liste de commandes, leur
+// silhouette est épaissie d'environ un pixel (densité près du symbole), puis
+// largement floutée et peinte en dessous.
+constexpr float kGlyphShadowSigma = 1.8f;  // unités
+constexpr float kGlyphShadowAlpha = 0.85f;
 
 template <typename Paint>
 void PaintWithHalo(ID2D1DeviceContext* context, float u, const Paint& paint) noexcept {
