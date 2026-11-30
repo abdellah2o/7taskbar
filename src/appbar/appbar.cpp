@@ -2,6 +2,8 @@
 
 #include <shellapi.h>
 
+#include "appbar/native_taskbar.h"
+
 namespace seventaskbar {
 namespace {
 
@@ -20,6 +22,7 @@ Rect FromWin32(const RECT& r) noexcept { return {r.left, r.top, r.right, r.botto
 
 bool AppBar::Register(HWND window, UINT callbackMessage) noexcept {
     Unregister();
+    const native_taskbar::DirectShellCall direct;
     APPBARDATA data = MakeData(window);
     data.uCallbackMessage = callbackMessage;
     if (!SHAppBarMessage(ABM_NEW, &data)) {
@@ -31,6 +34,7 @@ bool AppBar::Register(HWND window, UINT callbackMessage) noexcept {
 
 void AppBar::Unregister() noexcept {
     if (window_) {
+        const native_taskbar::DirectShellCall direct;
         APPBARDATA data = MakeData(window_);
         SHAppBarMessage(ABM_REMOVE, &data);
         window_ = nullptr;
@@ -42,6 +46,7 @@ Rect AppBar::Reserve(const Rect& monitor, int height) noexcept {
     if (!window_) {
         return proposed;
     }
+    const native_taskbar::DirectShellCall direct;
     APPBARDATA data = MakeData(window_);
     data.rc = ToWin32(proposed);
     SHAppBarMessage(ABM_QUERYPOS, &data);
@@ -52,6 +57,7 @@ Rect AppBar::Reserve(const Rect& monitor, int height) noexcept {
 
 void AppBar::NotifyActivate() noexcept {
     if (window_) {
+        const native_taskbar::DirectShellCall direct;
         APPBARDATA data = MakeData(window_);
         SHAppBarMessage(ABM_ACTIVATE, &data);
     }
@@ -59,6 +65,7 @@ void AppBar::NotifyActivate() noexcept {
 
 void AppBar::NotifyPositionChanged() noexcept {
     if (window_) {
+        const native_taskbar::DirectShellCall direct;
         APPBARDATA data = MakeData(window_);
         SHAppBarMessage(ABM_WINDOWPOSCHANGED, &data);
     }

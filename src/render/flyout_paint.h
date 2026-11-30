@@ -27,13 +27,19 @@ struct FlyoutVisual {
     std::vector<FlyoutItemVisual> items;
 };
 
+enum class TextAlign { Left, Center };
+
 // Texte Segoe UI 9 pt blanc avec une lueur sombre.
 class GlowText {
 public:
     void Draw(ID2D1DeviceContext* context, const std::wstring& text, const D2D1_RECT_F& box,
-              int dpi) noexcept;
+              int dpi, TextAlign align = TextAlign::Left) noexcept;
+    // Largeur du texte sur une ligne, en pixels.
+    float Measure(const std::wstring& text, int dpi) noexcept;
 
 private:
+    bool Prepare(int dpi) noexcept;
+
     Microsoft::WRL::ComPtr<IDWriteFactory> factory_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> format_;
     int formatDpi_ = 0;

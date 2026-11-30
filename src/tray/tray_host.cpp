@@ -1,0 +1,233 @@
+#include "tray/tray_host.h"
+
+#include <shellapi.h>
+#include <windowsx.h>
+
+#include <span>
+#include <utility>
+
+#include "appbar/native_taskbar.h"
+
+namespace seventaskbar {
+namespace {
+
+constexpr wchar_t kTrayClass[] = L"Shell_TrayWnd";
+constexpr wchar_t kNotifyClass[] = L"TrayNotifyWnd";
+constexpr ULONG_PTR kCopyDataNotifyIcon = 1;
+constexpr UINT kForwardTimeoutMs = 3000;
+
+// Les handles du protocole sont sur 32 bits, étendus avec leur signe.
+HANDLE FromWire(std::uint32_t value) noexcept {
+    return reinterpret_cast<HANDLE>(
+        static_cast<LONG_PTR>(static_cast<std::int32_t>(value)));
+}
+
+}  // namespace
+
+bool TrayHost::Start(HINSTANCE instance, const Rect& barRect,
+                     std::function<void()> onChange) noexcept {
+    Stop();
+    if (!native_taskbar::FindNative()) {
+        return false;  // sans vraie barre à qui retransmettre, on s'abstient
+    }
+    try {
+        onChange_ = std::move(onChange);
+    } catch (...) {
+        return false;
+    }
+    instance_ = instance;
+    WNDCLASSEXW windowClass{};
+    windowClass.cbSize = sizeof(windowClass);
+    windowClass.lpfnWndProc = &TrayHost::WindowProc;
+    windowClass.hInstance = instance;
+    windowClass.lpszClassName = kTrayClass;
+    RegisterClassExW(&windowClass);
+    WNDCLASSEXW childClass = windowClass;
+    childClass.lpfnWndProc = DefWindowProcW;
+    childClass.lpszClassName = kNotifyClass;
+    RegisterClassExW(&childClass);
+
+    // La fenêtre est créée sans état, puis marquée comme nôtre avant d'être mise
+    // au premier plan : le masquage de la barre native doit toujours l'ignorer.
+    const HWND window = CreateWindowExW(
+        WS_EX_TOOLWINDOW, kTrayClass, L"", WS_POPUP, barRect.left, barRect.top,
+        barRect.right - barRect.left, barRect.bottom - barRect.top, nullptr, nullptr,
+        instance, nullptr);
+    if (!window) {
+        return false;
+    }
+    if (!SetPropW(window, native_taskbar::kOwnWindowProperty, reinterpret_cast<HANDLE>(1))) {
+        DestroyWindow(window);
+        return false;
+    }
+    window_ = window;
+    SetWindowLongPtrW(window_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+    notifyChild_ = CreateWindowExW(0, kNotifyClass, L"", WS_CHILD, 0, 0, 0, 0, window_,
+                                   nullptr, instance, nullptr);
+    // Les applications élevées doivent pouvoir nous écrire.
+    ChangeWindowMessageFilterEx(window_, WM_COPYDATA, MSGFLT_ALLOW, nullptr);
+    Place(barRect);
+    return true;
+}
+
+void TrayHost::Stop() noexcept {
+    if (window_) {
+        RemovePropW(window_, native_taskbar::kOwnWindowProperty);
+        DestroyWindow(window_);
+        window_ = nullptr;
+        notifyChild_ = nullptr;
+        UnregisterClassW(kTrayClass, instance_);
+        UnregisterClassW(kNotifyClass, instance_);
+    }
+    list_.Clear();
+    images_.clear();
+}
+
+void TrayHost::AskForIcons() noexcept {
+    PostMessageW(HWND_BROADCAST, RegisterWindowMessageW(L"TaskbarCreated"), 0, 0);
+}
+
+void TrayHost::Place(const Rect& barRect) noexcept {
+    if (window_) {
+        SetWindowPos(window_, HWND_TOPMOST, barRect.left, barRect.top,
+                     barRect.right - barRect.left, barRect.bottom - barRect.top,
+                     SWP_NOACTIVATE);
+    }
+}
+
+bool TrayHost::Prune() noexcept {
+    const bool removed = list_.RemoveIf([](const TrayEntry& entry) {
+        return !IsWindow(static_cast<HWND>(FromWire(entry.window)));
+    });
+    if (removed) {
+        std::erase_if(images_, [this](const auto& image) {
+            for (const TrayEntry& entry : list_.entries()) {
+                if (entry.key == image.first) {
+                    return false;
+                }
+            }
+            return true;
+        });
+    }
+    return removed;
+}
+
+std::vector<TrayHost::Icon> TrayHost::VisibleIcons() const {
+    std::vector<Icon> icons;
+    for (const TrayEntry& entry : list_.entries()) {
+        const auto image = images_.find(entry.key);
+        if (!entry.hidden && image != images_.end()) {
+            icons.push_back({entry.key, entry.tip, image->second});
+        }
+    }
+    return icons;
+}
+
+LRESULT TrayHost::Forward(UINT message, WPARAM wParam, LPARAM lParam) const noexcept {
+    const HWND native = native_taskbar::FindNative();
+    DWORD_PTR result = 0;
+    if (native && SendMessageTimeoutW(native, message, wParam, lParam,
+                                      SMTO_ABORTIFHUNG | SMTO_NORMAL, kForwardTimeoutMs,
+                                      &result)) {
+        return static_cast<LRESULT>(result);
+    }
+    return 0;
+}
+
+LRESULT TrayHost::OnCopyData(WPARAM wParam, LPARAM lParam) noexcept {
+    const auto* data = reinterpret_cast<const COPYDATASTRUCT*>(lParam);
+    bool changed = false;
+    bool accepted = false;
+    if (data && data->dwData == kCopyDataNotifyIcon && data->lpData) {
+        try {
+            const std::optional<TrayMessage> message = ParseTrayMessage(
+                {static_cast<const std::byte*>(data->lpData), data->cbData});
+            if (message) {
+                const TrayChange change = list_.Apply(*message);
+                changed = change.changed;
+                accepted = message->operation == TrayOperation::Add;
+                if (change.removed != 0) {
+                    images_.erase(change.removed);
+                }
+                // L'application peut détruire son icône dès notre retour : elle
+                // est copiée tout de suite.
+                if (change.entry && (message->flags & kTrayHasIcon)) {
+                    IconPtr image =
+                        loader_.FromIcon(static_cast<HICON>(FromWire(message->icon)));
+                    if (image) {
+                        images_[change.entry->key] = std::move(image);
+                    }
+                }
+            }
+        } catch (...) {
+        }
+    }
+    // Dans tous les cas, y compris les messages d'AppBar, la vraie barre doit
+    // recevoir exactement ce qui nous a été envoyé.
+    LRESULT result = Forward(WM_COPYDATA, wParam, lParam);
+    // Une icône déjà connue de Windows est refusée par lui : pour nous, l'ajout
+    // a réussi.
+    if (accepted) {
+        result = TRUE;
+    }
+    if (changed && onChange_) {
+        try {
+            onChange_();
+        } catch (...) {
+        }
+    }
+    return result;
+}
+
+void TrayHost::SendMouse(std::uint64_t key, UINT message, POINT anchor) noexcept {
+    for (const TrayEntry& entry : list_.entries()) {
+        if (entry.key != key || entry.callback == 0) {
+            continue;
+        }
+        const HWND target = static_cast<HWND>(FromWire(entry.window));
+        DWORD process = 0;
+        GetWindowThreadProcessId(target, &process);
+        // Permet à l'application d'afficher son menu au premier plan.
+        AllowSetForegroundWindow(process);
+        const UINT callback = entry.callback;
+        const UINT id = entry.id;
+        const bool modern = entry.version >= NOTIFYICON_VERSION_4;
+        const auto notify = [&](UINT event) {
+            if (modern) {
+                SendNotifyMessageW(target, callback, MAKEWPARAM(anchor.x, anchor.y),
+                                   MAKELPARAM(event, id));
+            } else {
+                SendNotifyMessageW(target, callback, id, static_cast<LPARAM>(event));
+            }
+        };
+        const bool extended = entry.version >= NOTIFYICON_VERSION;
+        notify(message);
+        if (extended && message == WM_LBUTTONUP) {
+            notify(NIN_SELECT);
+        }
+        if (extended && message == WM_RBUTTONUP) {
+            notify(WM_CONTEXTMENU);
+        }
+        return;
+    }
+}
+
+LRESULT CALLBACK TrayHost::WindowProc(HWND window, UINT message, WPARAM wParam,
+                                      LPARAM lParam) noexcept {
+    auto* self = reinterpret_cast<TrayHost*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (self) {
+        if (message == WM_COPYDATA) {
+            return self->OnCopyData(wParam, lParam);
+        }
+        // Commandes destinées à la barre des tâches par d'autres programmes.
+        if (message == WM_COMMAND || (message >= WM_USER && message < WM_APP)) {
+            return self->Forward(message, wParam, lParam);
+        }
+    }
+    if (message == WM_CLOSE) {
+        return 0;
+    }
+    return DefWindowProcW(window, message, wParam, lParam);
+}
+
+}  // namespace seventaskbar

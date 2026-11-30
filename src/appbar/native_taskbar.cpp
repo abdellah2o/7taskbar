@@ -81,22 +81,33 @@ bool WriteState(const std::filesystem::path& path, const RestoreState& state) {
 }
 
 UINT QueryAppBarState() noexcept {
+    const DirectShellCall direct;
     APPBARDATA data{};
     data.cbSize = sizeof(data);
     return static_cast<UINT>(SHAppBarMessage(ABM_GETSTATE, &data));
 }
 
+// Prochaine fenêtre de cette classe qui n'est pas à nous.
+HWND NextForeignWindow(HWND after, const wchar_t* className) noexcept {
+    HWND window = after;
+    do {
+        window = FindWindowExW(nullptr, window, className, nullptr);
+    } while (window && GetPropW(window, kOwnWindowProperty));
+    return window;
+}
+
 void ApplyAppBarState(UINT state) noexcept {
+    const DirectShellCall direct;
     APPBARDATA data{};
     data.cbSize = sizeof(data);
-    data.hWnd = FindWindowW(kPrimaryClass, nullptr);
+    data.hWnd = FindNative();
     data.lParam = static_cast<LPARAM>(state);
     SHAppBarMessage(ABM_SETSTATE, &data);
 }
 
 void ShowTaskbarWindows(const wchar_t* className, int command) noexcept {
     HWND window = nullptr;
-    while ((window = FindWindowExW(nullptr, window, className, nullptr)) != nullptr) {
+    while ((window = NextForeignWindow(window, className)) != nullptr) {
         const bool visible = IsWindowVisible(window) != FALSE;
         if (visible != (command != SW_HIDE)) {
             ShowWindow(window, command);
@@ -111,6 +122,30 @@ void ShowAllTaskbarWindows(int command) noexcept {
 
 }  // namespace
 
+HWND FindNative() noexcept { return NextForeignWindow(nullptr, kPrimaryClass); }
+
+DirectShellCall::DirectShellCall() noexcept {
+    HWND window = nullptr;
+    while ((window = FindWindowExW(nullptr, window, kPrimaryClass, nullptr)) != nullptr) {
+        DWORD process = 0;
+        GetWindowThreadProcessId(window, &process);
+        if (process == GetCurrentProcessId() && GetPropW(window, kOwnWindowProperty)) {
+            // Tout en bas : FindWindow trouve alors la vraie barre en premier.
+            lowered_ = window;
+            SetWindowPos(window, HWND_BOTTOM, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            return;
+        }
+    }
+}
+
+DirectShellCall::~DirectShellCall() {
+    if (lowered_) {
+        SetWindowPos(lowered_, HWND_TOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
+
 bool HasSavedState() noexcept {
     try {
         const std::filesystem::path path = StatePath();
@@ -123,7 +158,7 @@ bool HasSavedState() noexcept {
 bool Hide() noexcept {
     try {
         const MutexLock lock(kStateMutexName, kStateLockTimeoutMs);
-        if (!lock.owned() || !FindWindowW(kPrimaryClass, nullptr)) {
+        if (!lock.owned() || !FindNative()) {
             return false;
         }
         const std::filesystem::path path = StatePath();
@@ -159,7 +194,7 @@ void EnforceHidden() noexcept {
 bool Restore() noexcept {
     try {
         const MutexLock lock(kStateMutexName, kStateLockTimeoutMs);
-        if (!lock.owned() || !FindWindowW(kPrimaryClass, nullptr)) {
+        if (!lock.owned() || !FindNative()) {
             return false;
         }
         ShowAllTaskbarWindows(SW_SHOWNA);

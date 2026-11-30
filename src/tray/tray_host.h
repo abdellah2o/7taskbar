@@ -1,0 +1,72 @@
+#pragma once
+
+#include <windows.h>
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "core/geometry.h"
+#include "core/tray_icons.h"
+#include "shell/icons.h"
+
+namespace seventaskbar {
+
+// EXPÉRIMENTAL, API NON DOCUMENTÉE (voir docs/tray-research.md).
+//
+// Hôte « miroir » de la zone de notification : une fenêtre invisible de classe
+// Shell_TrayWnd, placée devant celle de Windows, copie les messages des icônes
+// et retransmet TOUT à la vraie barre. Celle-ci reste donc à jour, et la
+// détruire suffit à revenir à la normale.
+class TrayHost {
+public:
+    struct Icon {
+        std::uint64_t key = 0;
+        std::wstring tip;
+        IconPtr image;
+    };
+
+    TrayHost() = default;
+    ~TrayHost() { Stop(); }
+    TrayHost(const TrayHost&) = delete;
+    TrayHost& operator=(const TrayHost&) = delete;
+
+    // `onChange` est appelé quand la liste des icônes change.
+    bool Start(HINSTANCE instance, const Rect& barRect,
+               std::function<void()> onChange) noexcept;
+    void Stop() noexcept;
+    bool running() const noexcept { return window_ != nullptr; }
+
+    // Demande aux applications de redéposer leurs icônes (message
+    // TaskbarCreated, envoyé à toutes les fenêtres de premier niveau).
+    static void AskForIcons() noexcept;
+
+    // Garde la fenêtre devant la vraie barre, à l'emplacement de la nôtre : des
+    // applications s'en servent pour placer leurs menus.
+    void Place(const Rect& barRect) noexcept;
+    // Retire les icônes des applications disparues. Renvoie true s'il y en avait.
+    bool Prune() noexcept;
+
+    std::vector<Icon> VisibleIcons() const;
+    // Transmet un évènement de souris à l'application propriétaire de l'icône.
+    // `anchor` : point à l'écran.
+    void SendMouse(std::uint64_t key, UINT message, POINT anchor) noexcept;
+
+private:
+    static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
+                                       LPARAM lParam) noexcept;
+    LRESULT OnCopyData(WPARAM wParam, LPARAM lParam) noexcept;
+    LRESULT Forward(UINT message, WPARAM wParam, LPARAM lParam) const noexcept;
+
+    HWND window_ = nullptr;
+    HWND notifyChild_ = nullptr;
+    HINSTANCE instance_ = nullptr;
+    std::function<void()> onChange_;
+    TrayIconList list_;
+    std::unordered_map<std::uint64_t, IconPtr> images_;
+    IconLoader loader_;
+};
+
+}  // namespace seventaskbar

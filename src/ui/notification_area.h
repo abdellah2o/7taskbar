@@ -1,0 +1,119 @@
+#pragma once
+
+#include <windows.h>
+
+#include <commctrl.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "core/config.h"
+#include "core/hover_intent.h"
+#include "core/right_zone.h"
+#include "render/notification_paint.h"
+#include "shell/system_info.h"
+#include "tray/tray_host.h"
+#include "ui/overflow_window.h"
+#include "ui/peek_window.h"
+
+namespace seventaskbar {
+
+// La zone de droite de la barre : flèche, icônes, indicateurs, horloge et
+// « Afficher le bureau ». Elle est dessinée dans la fenêtre de la barre, qui lui
+// transmet la souris, ses minuteurs et ses notifications d'infobulle.
+class NotificationArea {
+public:
+    struct Host {
+        HWND window = nullptr;  // la barre
+        std::function<void()> redraw;
+        // Fenêtres à représenter dans l'aperçu du bureau.
+        std::function<std::vector<HWND>()> windows;
+        // La barre native doit rester visible (true) ou être remasquée (false).
+        std::function<void(bool)> holdNative;
+    };
+
+    NotificationArea() = default;
+    ~NotificationArea();
+    NotificationArea(const NotificationArea&) = delete;
+    NotificationArea& operator=(const NotificationArea&) = delete;
+
+    bool Create(HINSTANCE instance, Host host);
+    // Ferme tout ce qui est ouvert et arrête l'hébergement.
+    void Shutdown() noexcept;
+    void ApplyConfig(const Config& config, std::uint32_t colorization) noexcept;
+
+    // Relit l'heure et l'état du système. Renvoie true s'il faut redessiner.
+    bool Update() noexcept;
+    // Recalcule les positions. Renvoie la limite droite des boutons de tâches.
+    int Layout(int width, int height, int dpi) noexcept;
+    int left() const noexcept { return layout_.left; }
+    NotificationVisual Visual() const;
+    GlowText& text() noexcept { return text_; }
+    // La barre a changé de place ou de taille.
+    void OnBarMoved() noexcept;
+
+    bool Contains(int x, int y) const noexcept { return ItemAt(x, y) != nullptr; }
+    void OnMouseMove(int x, int y) noexcept;
+    void OnMouseLeave() noexcept;
+    // `button` : WM_LBUTTONDOWN, WM_LBUTTONUP, etc.
+    void OnMouseButton(UINT button, int x, int y) noexcept;
+    bool OnTimer(UINT_PTR id) noexcept;
+    bool OnNotify(NMHDR* header) noexcept;
+    // Une autre fenêtre est passée au premier plan.
+    void OnForegroundChanged(HWND foreground) noexcept;
+    void EnforceHost() noexcept;
+
+    // Diagnostic en lecture seule pour les essais.
+    LRESULT Query(UINT message, std::size_t index) const noexcept;
+
+private:
+    const ZoneItem* ItemAt(int x, int y) const noexcept;
+    std::vector<SystemIconKind> SystemIcons() const;
+    void StartHost() noexcept;
+    void StopHost() noexcept;
+    void RefreshHostIcons() noexcept;
+    void Click(const ZoneItem& item, UINT button) noexcept;
+    void RevealNative() noexcept;
+    void EndReveal() noexcept;
+    void ToggleOverflow() noexcept;
+    void PointPeek(bool overShowDesktop) noexcept;
+    void UpdatePeek() noexcept;
+    void UpdateTooltips() noexcept;
+    std::wstring TooltipText(std::size_t index) const;
+    Rect BarRect() const noexcept;
+    POINT ScreenAnchor(const ZoneItem& item) const noexcept;
+
+    Host host_;
+    HINSTANCE instance_ = nullptr;
+    HWND tooltip_ = nullptr;
+    GlowText text_;
+    SystemStatusReader reader_;
+    SystemStatus status_;
+    ClockText clock_;
+    std::unique_ptr<TrayHost> tray_;
+    std::vector<TrayHost::Icon> trayIcons_;
+    OverflowWindow overflow_;
+    PeekWindow peek_;
+    HoverIntent peekIntent_{500, 0, 0};
+    RightZoneLayout layout_;
+    std::vector<Rect> tooltipRects_;
+    std::wstring tooltipText_;
+    std::uint32_t colorization_ = 0xFF3A6EA5u;
+    int hover_ = -1;    // indice dans layout_.items
+    int pressed_ = -1;
+    int visibleTrayIcons_ = 4;
+    bool showSystemIcons_ = true;
+    bool wantHost_ = false;
+    bool aeroPeek_ = true;
+    bool peeking_ = false;
+    bool revealing_ = false;
+    bool revealTookFocus_ = false;
+    ULONGLONG revealedAt_ = 0;
+};
+
+}  // namespace seventaskbar

@@ -15,7 +15,8 @@ void Renderer::Discard() noexcept {
     surface_.Discard();
 }
 
-bool Renderer::Draw(HWND window, int width, int height, const BarVisual& visual) {
+bool Renderer::Draw(HWND window, int width, int height, const BarVisual& visual,
+                    GlowText& text) {
     return surface_.Draw(window, width, height, [&](ID2D1DeviceContext* context) {
         if (cacheGeneration_ != surface_.generation()) {
             iconCache_.clear();
@@ -31,6 +32,7 @@ bool Renderer::Draw(HWND window, int width, int height, const BarVisual& visual)
                                   barHeight * 0.5f),
                     barHeight * kOrbRadiusRatio, visual.orb);
         }
+        PaintNotificationArea(context, visual.notification, visual.dpi, text);
         PaintButtons(context, visual, line);
     });
 }
@@ -62,6 +64,21 @@ void Renderer::PaintButtons(ID2D1DeviceContext* context, const BarVisual& visual
             used.insert(button.icon->id);
         }
         DrawTaskButton(context, button, bitmap, visual.iconSize, line);
+    }
+    // Icônes hébergées de la zone de notification : 16 unités.
+    const float trayIconSize = static_cast<float>((16 * visual.dpi + 48) / 96);
+    for (const ZoneItemVisual& item : visual.notification.items) {
+        if (item.item.kind != ZoneKind::TrayIcon || !item.icon) {
+            continue;
+        }
+        used.insert(item.icon->id);
+        if (ID2D1Bitmap1* bitmap = IconBitmap(context, *item.icon)) {
+            const Rect& r = item.item.bounds;
+            const float x = static_cast<float>((r.left + r.right) / 2) - trayIconSize / 2.0f;
+            const float y = static_cast<float>((r.top + r.bottom) / 2) - trayIconSize / 2.0f;
+            context->DrawBitmap(bitmap, D2D1::RectF(x, y, x + trayIconSize, y + trayIconSize), 1.0f,
+                                D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+        }
     }
     // Libère les icônes des boutons disparus.
     std::erase_if(iconCache_,

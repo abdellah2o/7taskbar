@@ -1,0 +1,258 @@
+#include "render/notification_paint.h"
+
+#include <wrl/client.h>
+
+#include <algorithm>
+#include <cmath>
+
+#include "render/gradients.h"
+#include "render/metrics.h"
+
+using Microsoft::WRL::ComPtr;
+
+namespace seventaskbar {
+namespace {
+
+D2D1_COLOR_F White(float alpha) noexcept { return D2D1::ColorF(1.0f, 1.0f, 1.0f, alpha); }
+D2D1_COLOR_F Black(float alpha) noexcept { return D2D1::ColorF(0.0f, 0.0f, 0.0f, alpha); }
+
+D2D1_RECT_F ToF(const Rect& r) noexcept {
+    return D2D1::RectF(static_cast<float>(r.left), static_cast<float>(r.top),
+                       static_cast<float>(r.right), static_cast<float>(r.bottom));
+}
+
+// Dessine un chemin ou un rectangle deux fois : ombre décalée puis blanc.
+struct Pen {
+    ID2D1DeviceContext* context;
+    ID2D1SolidColorBrush* brush;
+    float u;  // une unité indépendante du DPI, en pixels
+    float cx;
+    float cy;
+
+    D2D1_POINT_2F At(float x, float y, float shift) const noexcept {
+        return D2D1::Point2F(cx + x * u + shift, cy + y * u + shift);
+    }
+    template <typename Draw>
+    void Shadowed(const Draw& draw) const noexcept {
+        brush->SetColor(Black(0.45f));
+        draw(std::max(1.0f, u * 0.8f));
+        brush->SetColor(White(0.95f));
+        draw(0.0f);
+    }
+    void Fill(float left, float top, float right, float bottom) const noexcept {
+        Shadowed([&](float s) {
+            const D2D1_POINT_2F a = At(left, top, s);
+            const D2D1_POINT_2F b = At(right, bottom, s);
+            context->FillRectangle(D2D1::RectF(a.x, a.y, b.x, b.y), brush);
+        });
+    }
+    void Line(float x1, float y1, float x2, float y2, float width) const noexcept {
+        Shadowed([&](float s) {
+            context->DrawLine(At(x1, y1, s), At(x2, y2, s), brush, width * u);
+        });
+    }
+    void Polygon(const D2D1_POINT_2F* points, UINT count) const noexcept {
+        ComPtr<ID2D1Factory> factory;
+        context->GetFactory(&factory);
+        Shadowed([&](float s) {
+            ComPtr<ID2D1PathGeometry> path;
+            ComPtr<ID2D1GeometrySink> sink;
+            if (FAILED(factory->CreatePathGeometry(&path)) || FAILED(path->Open(&sink))) {
+                return;
+            }
+            sink->BeginFigure(At(points[0].x, points[0].y, s), D2D1_FIGURE_BEGIN_FILLED);
+            for (UINT i = 1; i < count; ++i) {
+                sink->AddLine(At(points[i].x, points[i].y, s));
+            }
+            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            if (SUCCEEDED(sink->Close())) {
+                context->FillGeometry(path.Get(), brush);
+            }
+        });
+    }
+    // Arc de cercle ouvert vers la droite ou vers le haut.
+    void Arc(float x, float y, float radius, float fromDegrees, float toDegrees,
+             float width) const noexcept {
+        constexpr int kSteps = 10;
+        float previousX = 0.0f;
+        float previousY = 0.0f;
+        for (int i = 0; i <= kSteps; ++i) {
+            const float angle = (fromDegrees + (toDegrees - fromDegrees) *
+                                                   static_cast<float>(i) / kSteps) *
+                                3.14159265f / 180.0f;
+            const float px = x + radius * std::cos(angle);
+            const float py = y + radius * std::sin(angle);
+            if (i > 0) {
+                Line(previousX, previousY, px, py, width);
+            }
+            previousX = px;
+            previousY = py;
+        }
+    }
+};
+
+void PaintCross(const Pen& pen) noexcept {
+    pen.brush->SetColor(D2D1::ColorF(0.90f, 0.20f, 0.14f));
+    const auto line = [&pen](float x1, float y1, float x2, float y2) {
+        pen.context->DrawLine(pen.At(x1, y1, 0.0f), pen.At(x2, y2, 0.0f), pen.brush,
+                              2.0f * pen.u);
+    };
+    line(1.5f, 1.5f, 7.0f, 7.0f);
+    line(7.0f, 1.5f, 1.5f, 7.0f);
+}
+
+void PaintVolume(const Pen& pen, const SystemStatus& status) noexcept {
+    const D2D1_POINT_2F speaker[] = {{-7.0f, -2.5f}, {-4.0f, -2.5f}, {0.0f, -6.5f},
+                                     {0.0f, 6.5f},   {-4.0f, 2.5f},  {-7.0f, 2.5f}};
+    pen.Polygon(speaker, static_cast<UINT>(std::size(speaker)));
+    if (status.muted || !status.hasAudio) {
+        PaintCross(pen);
+        return;
+    }
+    // Une à trois ondes selon le niveau.
+    const int waves = status.volume == 0 ? 0 : 1 + std::min(2, status.volume * 3 / 101);
+    for (int i = 0; i < waves; ++i) {
+        pen.Arc(0.0f, 0.0f, 2.8f + 2.4f * static_cast<float>(i), -45.0f, 45.0f, 1.2f);
+    }
+}
+
+void PaintNetwork(const Pen& pen, NetworkKind kind) noexcept {
+    if (kind == NetworkKind::Wireless) {
+        for (int i = 0; i < 5; ++i) {
+            const float x = -7.0f + 3.0f * static_cast<float>(i);
+            pen.Fill(x, 3.0f - 2.2f * static_cast<float>(i), x + 2.0f, 6.0f);
+        }
+        return;
+    }
+    // Écran sur pied, relié par un câble.
+    pen.Line(-6.5f, -5.5f, 4.5f, -5.5f, 1.4f);
+    pen.Line(-6.5f, 2.5f, 4.5f, 2.5f, 1.4f);
+    pen.Line(-6.0f, -5.5f, -6.0f, 2.5f, 1.4f);
+    pen.Line(4.0f, -5.5f, 4.0f, 2.5f, 1.4f);
+    pen.Fill(-2.0f, 2.5f, 0.0f, 5.0f);
+    pen.Fill(-4.5f, 5.0f, 2.5f, 6.5f);
+    pen.Line(6.5f, -1.0f, 6.5f, 6.0f, 1.4f);
+    pen.Fill(5.0f, -3.5f, 8.0f, -0.5f);
+    if (kind == NetworkKind::None) {
+        PaintCross(pen);
+    }
+}
+
+void PaintBattery(const Pen& pen, const SystemStatus& status) noexcept {
+    pen.Line(-4.0f, -5.0f, 4.0f, -5.0f, 1.2f);
+    pen.Line(-4.0f, 7.0f, 4.0f, 7.0f, 1.2f);
+    pen.Line(-3.5f, -5.0f, -3.5f, 7.0f, 1.2f);
+    pen.Line(3.5f, -5.0f, 3.5f, 7.0f, 1.2f);
+    pen.Fill(-1.5f, -7.0f, 1.5f, -5.0f);
+    const float level = static_cast<float>(std::clamp(status.battery, 0, 100)) / 100.0f;
+    pen.Fill(-2.0f, 5.8f - 9.6f * level, 2.0f, 5.8f);
+    if (status.charging) {
+        const D2D1_POINT_2F bolt[] = {{5.5f, -6.0f}, {2.0f, 1.0f},  {4.5f, 1.0f},
+                                      {3.0f, 7.0f},  {8.0f, -1.0f}, {5.5f, -1.0f},
+                                      {8.0f, -6.0f}};
+        pen.Polygon(bolt, static_cast<UINT>(std::size(bolt)));
+    }
+}
+
+void PaintShowDesktop(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float line,
+                      bool hover, bool pressed) noexcept {
+    const float level = pressed ? 0.5f : hover ? 1.0f : 0.45f;
+    const D2D1_GRADIENT_STOP glass[] = {
+        {0.0f, White(0.34f * level)},
+        {0.5f, White(0.14f * level)},
+        {1.0f, White(0.24f * level)},
+    };
+    if (const auto brush = VerticalGradient(context, box.top, box.bottom, glass)) {
+        context->FillRectangle(box, brush.Get());
+    }
+    ComPtr<ID2D1SolidColorBrush> brush;
+    if (SUCCEEDED(context->CreateSolidColorBrush(Black(0.55f), &brush))) {
+        context->FillRectangle(D2D1::RectF(box.left, box.top, box.left + line, box.bottom),
+                               brush.Get());
+        brush->SetColor(White(0.45f));
+        context->FillRectangle(D2D1::RectF(box.left + line, box.top,
+                                           box.left + line * 2.0f, box.bottom),
+                               brush.Get());
+    }
+}
+
+}  // namespace
+
+float MeasureClock(GlowText& text, const std::wstring& time, const std::wstring& date,
+                   int dpi) noexcept {
+    return std::max(text.Measure(time, dpi), text.Measure(date, dpi));
+}
+
+void PaintZoneHighlight(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float line,
+                        bool pressed) noexcept {
+    const float level = pressed ? 0.5f : 1.0f;
+    const D2D1_ROUNDED_RECT shape = D2D1::RoundedRect(
+        D2D1::RectF(box.left + line * 0.5f, box.top + line * 3.0f, box.right - line * 0.5f,
+                    box.bottom - line * 2.0f),
+        line * 2.0f, line * 2.0f);
+    const D2D1_GRADIENT_STOP fill[] = {
+        {0.0f, White(0.30f * level)},
+        {0.5f, White(0.10f * level)},
+        {1.0f, White(0.20f * level)},
+    };
+    if (const auto brush = VerticalGradient(context, box.top, box.bottom, fill)) {
+        context->FillRoundedRectangle(shape, brush.Get());
+    }
+    ComPtr<ID2D1SolidColorBrush> brush;
+    if (SUCCEEDED(context->CreateSolidColorBrush(White(0.40f), &brush))) {
+        context->DrawRoundedRectangle(shape, brush.Get(), line);
+    }
+}
+
+void PaintNotificationArea(ID2D1DeviceContext* context, const NotificationVisual& visual,
+                           int dpi, GlowText& text) noexcept {
+    const float line = LineWidth(dpi);
+    const float u = static_cast<float>(dpi) / 96.0f;
+    ComPtr<ID2D1SolidColorBrush> brush;
+    if (FAILED(context->CreateSolidColorBrush(White(1.0f), &brush))) {
+        return;
+    }
+    for (const ZoneItemVisual& v : visual.items) {
+        const D2D1_RECT_F box = ToF(v.item.bounds);
+        if (v.item.kind == ZoneKind::ShowDesktop) {
+            PaintShowDesktop(context, box, line, v.hover, v.pressed);
+            continue;
+        }
+        if (v.hover) {
+            PaintZoneHighlight(context, box, line, v.pressed);
+        }
+        const Pen pen{context, brush.Get(), u, std::floor((box.left + box.right) * 0.5f),
+                      std::floor((box.top + box.bottom) * 0.5f)};
+        switch (v.item.kind) {
+            case ZoneKind::Arrow: {
+                const D2D1_POINT_2F up[] = {{0.0f, -2.8f}, {4.2f, 2.2f}, {-4.2f, 2.2f}};
+                pen.Polygon(up, static_cast<UINT>(std::size(up)));
+                break;
+            }
+            case ZoneKind::SystemIcon:
+                if (v.system == SystemIconKind::Volume) {
+                    PaintVolume(pen, visual.status);
+                } else if (v.system == SystemIconKind::Network) {
+                    PaintNetwork(pen, visual.status.network);
+                } else {
+                    PaintBattery(pen, visual.status);
+                }
+                break;
+            case ZoneKind::Clock: {
+                const float middle = std::floor((box.top + box.bottom) * 0.5f);
+                const float row = 16.0f * u;
+                text.Draw(context, visual.time,
+                          D2D1::RectF(box.left, middle - row, box.right, middle), dpi,
+                          TextAlign::Center);
+                text.Draw(context, visual.date,
+                          D2D1::RectF(box.left, middle, box.right, middle + row), dpi,
+                          TextAlign::Center);
+                break;
+            }
+            default:
+                break;
+        }
+    }
+}
+
+}  // namespace seventaskbar

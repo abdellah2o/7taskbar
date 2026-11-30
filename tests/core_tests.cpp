@@ -1,4 +1,6 @@
 #include <array>
+#include <cstring>
+#include <span>
 #include <cstdio>
 #include <optional>
 #include <string_view>
@@ -14,8 +16,11 @@
 #include "core/icon_color.h"
 #include "core/layout.h"
 #include "core/restore_state.h"
+#include "core/right_zone.h"
 #include "core/tasks.h"
 #include "core/thumbnail_layout.h"
+#include "core/tray_icons.h"
+#include "core/tray_protocol.h"
 
 using namespace seventaskbar;
 
@@ -431,6 +436,120 @@ void FlagTests() {
     Check(ParseConfig("{\"aeroPeek\": 0}")->aeroPeek, "drapeau d'un mauvais type ignore");
 }
 
+// Construit un message tel que shell32 l'envoie.
+std::vector<std::byte> TrayBytes(std::uint32_t operation, std::uint32_t window,
+                                 std::uint32_t id, std::uint32_t flags,
+                                 const wchar_t* tip = L"", std::uint32_t state = 0,
+                                 std::uint32_t stateMask = 0, std::uint32_t version = 0,
+                                 std::uint8_t guidByte = 0) {
+    std::vector<std::byte> bytes(1484, std::byte{0});
+    const auto write32 = [&bytes](std::size_t offset, std::uint32_t value) {
+        std::memcpy(bytes.data() + offset, &value, sizeof(value));
+    };
+    write32(0, kTraySignature);
+    write32(4, operation);
+    write32(8, 956);        // cbSize
+    write32(8 + 4, window);
+    write32(8 + 8, id);
+    write32(8 + 12, flags);
+    write32(8 + 16, 0x8123);  // message de retour
+    write32(8 + 20, 0xABCD);  // icône
+    for (std::size_t i = 0; tip[i] != L'\0' && i < 128; ++i) {
+        std::memcpy(bytes.data() + 8 + 24 + i * 2, &tip[i], 2);
+    }
+    write32(8 + 280, state);
+    write32(8 + 284, stateMask);
+    write32(8 + 800, version);
+    bytes[8 + 936] = std::byte{guidByte};
+    return bytes;
+}
+
+void TrayProtocolTests() {
+    const auto bytes = TrayBytes(0, 0x1234, 7, 0x07, L"Infobulle");
+    const auto message = ParseTrayMessage(bytes);
+    Check(message && message->operation == TrayOperation::Add &&
+              message->window == 0x1234 && message->id == 7 && message->flags == 7 &&
+              message->callback == 0x8123 && message->icon == 0xABCD &&
+              message->tip == L"Infobulle",
+          "message de zone de notification");
+
+    auto wrong = bytes;
+    wrong[0] = std::byte{0};
+    Check(!ParseTrayMessage(wrong), "mauvaise signature");
+    Check(!ParseTrayMessage(std::span(bytes).first(963)), "message tronque");
+    Check(ParseTrayMessage(std::span(bytes).first(964)).has_value(), "taille minimale");
+    Check(!ParseTrayMessage(TrayBytes(9, 1, 1, 0)), "operation inconnue");
+    const std::wstring full(128, L'x');
+    Check(ParseTrayMessage(TrayBytes(0, 1, 1, 4, full.c_str()))->tip.size() == 128,
+          "infobulle sans zero final bornee");
+
+    TrayIconList list;
+    const auto apply = [&list](const std::vector<std::byte>& data) {
+        return list.Apply(*ParseTrayMessage(data));
+    };
+    Check(!apply(TrayBytes(1, 1, 1, 4, L"x")).changed && list.entries().empty(),
+          "modification d'une icone inconnue ignoree");
+    Check(apply(TrayBytes(0, 1, 1, 0x05, L"A")).changed && list.entries().size() == 1,
+          "ajout");
+    const std::uint64_t key = list.entries()[0].key;
+    apply(TrayBytes(0, 1, 1, 0x04, L"A2"));
+    Check(list.entries().size() == 1 && list.entries()[0].tip == L"A2" &&
+              list.entries()[0].callback == 0x8123 && list.entries()[0].key == key,
+          "ajout repete : mise a jour, champs absents conserves");
+    apply(TrayBytes(4, 1, 1, 0, L"", 0, 0, 4));
+    Check(list.entries()[0].version == 4, "version du protocole");
+    apply(TrayBytes(1, 1, 1, 0x08, L"", 1, 1));
+    Check(list.entries()[0].hidden, "icone masquee");
+    apply(TrayBytes(1, 1, 1, 0x08, L"", 0, 0));
+    Check(list.entries()[0].hidden, "etat hors masque ignore");
+    apply(TrayBytes(0, 2, 1, 0x20, L"", 0, 0, 0, 9));
+    apply(TrayBytes(1, 3, 5, 0x24, L"G", 0, 0, 0, 9));
+    Check(list.entries().size() == 2 && list.entries()[1].tip == L"G" &&
+              list.entries()[1].window == 3,
+          "identification par GUID");
+    const TrayChange removed = apply(TrayBytes(2, 1, 1, 0));
+    Check(removed.changed && removed.removed == key && list.entries().size() == 1,
+          "retrait");
+    Check(list.RemoveIf([](const TrayEntry& e) { return e.window == 3; }) &&
+              list.entries().empty(),
+          "fenetre disparue");
+}
+
+void RightZoneTests() {
+    const RightZoneMetrics m;
+    const auto layout = LayoutRightZone(1000, 50, m, {true, 2, 3, 70});
+    Check(layout.items.size() == 8, "nombre d'elements");
+    Check(layout.items.back().kind == ZoneKind::ShowDesktop &&
+              layout.items.back().bounds == Rect{985, 0, 1000, 50},
+          "bouton du bureau tout a droite");
+    Check(layout.items[6].kind == ZoneKind::Clock &&
+              layout.items[6].bounds == Rect{909, 0, 979, 50},
+          "horloge");
+    Check(layout.items[0].kind == ZoneKind::Arrow &&
+              layout.items[1].kind == ZoneKind::TrayIcon && layout.items[1].index == 0 &&
+              layout.items[3].kind == ZoneKind::SystemIcon && layout.items[3].index == 0,
+          "ordre de gauche a droite");
+    for (std::size_t i = 1; i < layout.items.size(); ++i) {
+        Check(layout.items[i - 1].bounds.right <= layout.items[i].bounds.left,
+              "aucun recouvrement");
+    }
+    Check(layout.left == layout.items[0].bounds.left - m.gap, "limite pour les boutons");
+    Check(LayoutRightZone(40, 50, m, {true, 9, 3, 70}).left == 0, "ecran trop etroit");
+}
+
+void TrayConfigTests() {
+    const Config defaults;
+    Check(defaults.systemIcons && !defaults.experimentalTrayHost &&
+              defaults.trayVisibleIcons == 4,
+          "hebergement desactive par defaut");
+    const auto set = ParseConfig(
+        "{\"experimentalTrayHost\": true, \"systemIcons\": false, "
+        "\"trayVisibleIcons\": 99}");
+    Check(set && set->experimentalTrayHost && !set->systemIcons &&
+              set->trayVisibleIcons == 20,
+          "options de la zone de notification");
+}
+
 }  // namespace
 
 int main() {
@@ -450,5 +569,8 @@ int main() {
     HoverIntentTests();
     ThumbnailLayoutTests();
     FlagTests();
+    TrayProtocolTests();
+    RightZoneTests();
+    TrayConfigTests();
     return failures == 0 ? 0 : 1;
 }

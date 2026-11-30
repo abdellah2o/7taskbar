@@ -17,7 +17,11 @@ struct Config {
     int startZoneWidth = 56;  // 0 à 200 ; 0 masque le bouton Démarrer
     std::optional<std::uint32_t> color;  // 0xRRGGBB ; absent : couleur de Windows
     bool thumbnails = true;  // miniatures au survol
-    bool aeroPeek = true;    // aperçu au survol d'une miniature
+    bool aeroPeek = true;    // aperçu au survol d'une miniature ou du bureau
+    bool systemIcons = true;  // son, réseau, batterie
+    // Héberge les icônes des applications. Non documenté : désactivé par défaut.
+    bool experimentalTrayHost = false;
+    int trayVisibleIcons = 4;  // 0 à 20 ; les autres derrière la flèche
     std::vector<Pin> pins;
 
     friend bool operator==(const Config&, const Config&) = default;

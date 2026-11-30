@@ -87,7 +87,7 @@ bool PeekWindow::Create(HINSTANCE instance) noexcept {
 }
 
 void PeekWindow::Show(HWND target, const std::vector<HWND>& others, HWND below) noexcept {
-    if (!backdrop_ || !overlay_ || !IsWindow(target)) {
+    if (!backdrop_ || !overlay_ || (target && !IsWindow(target))) {
         Hide();
         return;
     }
@@ -121,9 +121,9 @@ void PeekWindow::Show(HWND target, const std::vector<HWND>& others, HWND below) 
             }
         }
 
-        target_ = DwmThumbnail(overlay_, target);
+        target_ = target ? DwmThumbnail(overlay_, target) : DwmThumbnail();
         targetRect_ = {};
-        const Placement placement = VisiblePlacement(target);
+        const Placement placement = target ? VisiblePlacement(target) : Placement{};
         if (placement.valid) {
             targetRect_ = local(placement.bounds);
             // La miniature d'une fenêtre peut inclure ses bords invisibles : on

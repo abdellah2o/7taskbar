@@ -106,12 +106,11 @@ void PaintCloseButton(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float
 
 }  // namespace
 
-void GlowText::Draw(ID2D1DeviceContext* context, const std::wstring& text,
-                    const D2D1_RECT_F& box, int dpi) noexcept {
+bool GlowText::Prepare(int dpi) noexcept {
     if (!factory_ &&
         FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
                                    reinterpret_cast<IUnknown**>(factory_.GetAddressOf())))) {
-        return;
+        return false;
     }
     if (!format_ || formatDpi_ != dpi) {
         format_.Reset();
@@ -120,7 +119,7 @@ void GlowText::Draw(ID2D1DeviceContext* context, const std::wstring& text,
         if (FAILED(factory_->CreateTextFormat(
                 L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH_NORMAL, size, L"", &format_))) {
-            return;
+            return false;
         }
         format_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         format_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -131,6 +130,29 @@ void GlowText::Draw(ID2D1DeviceContext* context, const std::wstring& text,
         }
         formatDpi_ = dpi;
     }
+    return true;
+}
+
+float GlowText::Measure(const std::wstring& text, int dpi) noexcept {
+    ComPtr<IDWriteTextLayout> layout;
+    DWRITE_TEXT_METRICS metrics{};
+    if (!Prepare(dpi) ||
+        FAILED(format_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING)) ||
+        FAILED(factory_->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()),
+                                          format_.Get(), 4096.0f, 256.0f, &layout)) ||
+        FAILED(layout->GetMetrics(&metrics))) {
+        return 0.0f;
+    }
+    return metrics.widthIncludingTrailingWhitespace;
+}
+
+void GlowText::Draw(ID2D1DeviceContext* context, const std::wstring& text,
+                    const D2D1_RECT_F& box, int dpi, TextAlign align) noexcept {
+    if (!Prepare(dpi)) {
+        return;
+    }
+    format_->SetTextAlignment(align == TextAlign::Center ? DWRITE_TEXT_ALIGNMENT_CENTER
+                                                         : DWRITE_TEXT_ALIGNMENT_LEADING);
     ComPtr<ID2D1SolidColorBrush> brush;
     if (FAILED(context->CreateSolidColorBrush(Black(0.16f), &brush))) {
         return;

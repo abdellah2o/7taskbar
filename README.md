@@ -2,7 +2,7 @@
 
 Une AppBar Win32 en C++20 qui vise à remplacer la barre des tâches de Windows 11 par une barre au comportement et au style de Windows 7 (Aero). Projet personnel, conçu pour fonctionner à côté d'[Open-Shell](https://github.com/Open-Shell/Open-Shell-Menu).
 
-**État : M5.** La barre en verre remplace la barre native : bouton Démarrer, boutons regroupés par application, épingles, menus, glisser-déposer et miniatures avec aperçu. Il manque **encore** l’horloge et la zone de notification.
+**État : M6.** La barre en verre remplace la barre native : bouton Démarrer, boutons regroupés par application, épingles, menus, glisser-déposer, miniatures avec aperçu, horloge, « Afficher le bureau » et indicateurs son, réseau et batterie. Les icônes des applications ne sont dans la barre qu’avec une [option expérimentale](docs/m6.md#hébergement-expérimental) ; sinon la flèche fait remonter la barre de Windows. La finition (multi-écrans, démarrage automatique) reste à faire.
 
 ## Utiliser
 
@@ -46,7 +46,7 @@ L'exécutable est produit dans `build/Release/7taskbar.exe`.
 | M3 | Apparence Windows 7 | fait, pile visible avec M4 ([note](docs/m3.md)) |
 | M4 | Regroupement, épingles, menu, glisser-déposer | fait ([note](docs/m4.md)) |
 | M5 | Miniatures, Aero Peek | fait ([note](docs/m5.md)) |
-| M6 | Horloge, « Afficher le bureau », zone de notification | à faire |
+| M6 | Horloge, « Afficher le bureau », zone de notification | fait ([note](docs/m6.md), [étude](docs/tray-research.md)) |
 | M7 | Multi-moniteurs, DPI, démarrage, performances | à faire |
 
 ## Originalité

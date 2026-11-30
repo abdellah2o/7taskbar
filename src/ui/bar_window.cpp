@@ -98,6 +98,7 @@ BarWindow::~BarWindow() {
 bool BarWindow::Create(HINSTANCE instance) noexcept {
     WNDCLASSEXW windowClass{};
     windowClass.cbSize = sizeof(windowClass);
+    windowClass.style = CS_DBLCLKS;
     windowClass.lpfnWndProc = &BarWindow::WindowProc;
     windowClass.hInstance = instance;
     windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
@@ -122,7 +123,78 @@ bool BarWindow::Create(HINSTANCE instance) noexcept {
     } catch (...) {
         flyout_.reset();
     }
+    CreateNotificationArea(instance);
     return true;
+}
+
+void BarWindow::CreateNotificationArea(HINSTANCE instance) noexcept {
+    try {
+        notification_ = std::make_unique<NotificationArea>();
+        NotificationArea::Host host;
+        host.window = window_;
+        // Une icône arrivée ou partie change aussi les positions.
+        host.redraw = [this] {
+            LayoutNotificationArea();
+            Redraw();
+        };
+        host.windows = [this] {
+            std::vector<HWND> windows;
+            if (list_) {
+                for (const BarButton& button : list_->buttons()) {
+                    for (const WindowId window : button.model.windows) {
+                        windows.push_back(ToWindow(window));
+                    }
+                }
+            }
+            return windows;
+        };
+        host.holdNative = [this](bool hold) {
+            nativeHeld_ = hold;
+            if (!hold && active_) {
+                native_taskbar::EnforceHidden();
+                StartEnforcing();
+            } else if (hold) {
+                // La barre native doit être affichable : on la montre sans
+                // toucher à son masquage automatique.
+                if (const HWND native = native_taskbar::FindNative()) {
+                    ShowWindow(native, SW_SHOWNA);
+                }
+            }
+        };
+        if (!notification_->Create(instance, std::move(host))) {
+            notification_.reset();
+        }
+    } catch (...) {
+        notification_.reset();
+    }
+}
+
+void BarWindow::ApplyNotificationConfig() noexcept {
+    if (!notification_ || !config_) {
+        return;
+    }
+    const bool hosted = notification_->Query(kQueryHostedCountMessage, 0) >= 0;
+    // Au démarrage de l'hébergement, nous diffusons TaskbarCreated : il ne doit
+    // pas être pris pour un redémarrage de l'Explorateur.
+    if (config_->config().experimentalTrayHost && !hosted) {
+        ++ownBroadcasts_;
+    }
+    notification_->ApplyConfig(config_->config(), GlassColor());
+    if (config_->config().experimentalTrayHost && !hosted &&
+        notification_->Query(kQueryHostedCountMessage, 0) < 0) {
+        --ownBroadcasts_;  // l'hébergement n'a pas démarré : rien n'a été diffusé
+    }
+}
+
+void BarWindow::LayoutNotificationArea() noexcept {
+    RECT client{};
+    if (notification_ && GetClientRect(window_, &client)) {
+        notification_->Layout(client.right, client.bottom, Dpi());
+    }
+}
+
+bool BarWindow::InNotificationArea(int x, int y) const noexcept {
+    return notification_ && notification_->Contains(x, y);
 }
 
 bool BarWindow::Activate() noexcept {
@@ -149,6 +221,8 @@ bool BarWindow::Activate() noexcept {
     EnableBlurBehind(window_);  // sans flou, la teinte reste lisible
     Reposition();
     ShowWindow(window_, SW_SHOWNOACTIVATE);
+    ApplyNotificationConfig();
+    LayoutNotificationArea();
     try {
         const ListGuard guard(listBusy_);
         list_->SetPins(config_->config().pins, IconSize());
@@ -176,6 +250,11 @@ void BarWindow::Deactivate() noexcept {
     active_ = false;
     if (flyout_) {
         flyout_->Dismiss();
+    }
+    // Avant tout : la fenêtre d'hébergement ne doit plus intercepter les messages
+    // quand on retire l'AppBar et qu'on restaure la barre native.
+    if (notification_) {
+        notification_->Shutdown();
     }
     KillTimer(window_, kEnforceTimerId);
     KillTimer(window_, kSweepTimerId);
@@ -219,10 +298,18 @@ void BarWindow::Reposition() noexcept {
     }
 
     positioning_ = false;
+    LayoutNotificationArea();
+    if (notification_) {
+        notification_->OnBarMoved();
+    }
     Redraw();
     // Le changement de zone de travail fait souvent réapparaître la barre native.
-    native_taskbar::EnforceHidden();
-    StartEnforcing();
+    // Sauf si elle est affichée à la demande : son arrivée provoque aussi un
+    // repositionnement.
+    if (!nativeHeld_) {
+        native_taskbar::EnforceHidden();
+        StartEnforcing();
+    }
 }
 
 void BarWindow::Redraw() noexcept {
@@ -281,7 +368,11 @@ void BarWindow::Redraw() noexcept {
                 visual.buttons.push_back(std::move(*dragged));  // au-dessus des autres
             }
         }
-        renderer_.Draw(window_, client.right, client.bottom, visual);
+        if (notification_) {
+            visual.notification = notification_->Visual();
+            renderer_.Draw(window_, client.right, client.bottom, visual,
+                           notification_->text());
+        }
     } catch (...) {
         // Manque de mémoire : on garde l'image précédente.
     }
@@ -310,7 +401,8 @@ std::vector<Rect> BarWindow::ButtonRects() const {
     const int dpi = Dpi();
     const int width =
         ScaleDip(config_->config().iconSize + kButtonWidthDip - kIconSizeDip, dpi);
-    return LayoutButtons(StartZoneWidth(), client.right, client.bottom, presence, width,
+    const int right = notification_ ? notification_->left() : client.right;
+    return LayoutButtons(StartZoneWidth(), right, client.bottom, presence, width,
                          ScaleDip(kButtonGapDip, dpi));
 }
 
@@ -365,6 +457,9 @@ void BarWindow::OnShellHook(WPARAM code, HWND target) noexcept {
         case HSHELL_WINDOWDESTROYED:
         case HSHELL_WINDOWACTIVATED:
         case HSHELL_RUDEAPPACTIVATED:
+            if (notification_) {
+                notification_->OnForegroundChanged(GetForegroundWindow());
+            }
             RefreshButtons();
             break;
         case HSHELL_REDRAW:
@@ -510,6 +605,8 @@ void BarWindow::ApplyConfig(const Config& previous) noexcept {
     } catch (...) {
     }
     UpdateFlyoutStyle();
+    ApplyNotificationConfig();
+    LayoutNotificationArea();
     RefreshButtons();
     StartAnimating();
     Redraw();
@@ -567,6 +664,9 @@ void BarWindow::OnMouseMove(int x, int y) noexcept {
     }
 
     SetOrbState(IsInStartZone(x, y), orbPressed_);
+    if (notification_) {
+        notification_->OnMouseMove(x, y);
+    }
     const std::uint64_t under = ButtonAt(x, y);
     if (under != 0 && under == hoverButton_ && moved) {
         Redraw();  // le halo suit le curseur
@@ -985,6 +1085,10 @@ LRESULT CALLBACK BarWindow::WindowProc(HWND window, UINT message, WPARAM wParam,
 
 LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noexcept {
     if (taskbarCreatedMessage_ != 0 && message == taskbarCreatedMessage_) {
+        if (ownBroadcasts_ > 0) {
+            --ownBroadcasts_;
+            return 0;
+        }
         OnExplorerRestarted();
         return 0;
     }
@@ -998,6 +1102,18 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
         case kQueryButtonWindowCountMessage:
         case kQueryButtonSpanMessage:
             return HandleQuery(message, static_cast<std::size_t>(wParam));
+        case kQueryZoneCountMessage:
+        case kQueryZoneItemMessage:
+        case kQueryHostedCountMessage:
+            return notification_
+                       ? notification_->Query(message, static_cast<std::size_t>(wParam))
+                       : -1;
+        case WM_NOTIFY:
+            if (notification_ &&
+                notification_->OnNotify(reinterpret_cast<NMHDR*>(lParam))) {
+                return 0;
+            }
+            break;
         case kAppBarMessage:
             if (wParam == ABN_POSCHANGED) {
                 Reposition();
@@ -1043,10 +1159,22 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             }
             if (wParam == kSweepTimerId) {
                 ReloadConfig();
+                if (notification_ && active_ && notification_->Update()) {
+                    LayoutNotificationArea();
+                    Redraw();
+                }
                 RefreshButtons();
             }
+            if (notification_ && active_) {
+                notification_->OnTimer(wParam);
+            }
             if (wParam == kEnforceTimerId && active_) {
-                native_taskbar::EnforceHidden();
+                if (!nativeHeld_) {
+                    native_taskbar::EnforceHidden();
+                }
+                if (notification_) {
+                    notification_->EnforceHost();
+                }
                 if (startupTicksLeft_ > 0 && --startupTicksLeft_ == 0) {
                     SetTimer(window_, kEnforceTimerId, kEnforceIntervalMs, nullptr);
                 }
@@ -1061,14 +1189,42 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             OnMouseMove(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
             return 0;
         case WM_MOUSELEAVE:
+            if (notification_) {
+                notification_->OnMouseLeave();
+            }
             SetOrbState(false, orbPressed_);
             SetButtonState(0, pressedButton_);
             return 0;
         case WM_LBUTTONDOWN:
+            if (InNotificationArea(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam))) {
+                if (flyout_) {
+                    flyout_->Dismiss();
+                }
+                SetCapture(window_);
+                notification_->OnMouseButton(message, GET_X_LPARAM(lParam),
+                                             GET_Y_LPARAM(lParam));
+                return 0;
+            }
             OnLeftDown(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
             return 0;
         case WM_LBUTTONUP:
+            if (InNotificationArea(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)) &&
+                pressedButton_ == 0 && !orbPressed_) {
+                ReleaseCapture();
+                notification_->OnMouseButton(message, GET_X_LPARAM(lParam),
+                                             GET_Y_LPARAM(lParam));
+                return 0;
+            }
             OnLeftUp(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
+            return 0;
+        case WM_RBUTTONDOWN:
+        case WM_LBUTTONDBLCLK:
+            if (InNotificationArea(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam))) {
+                notification_->OnMouseButton(message, GET_X_LPARAM(lParam),
+                                             GET_Y_LPARAM(lParam));
+            } else if (message == WM_LBUTTONDBLCLK) {
+                OnLeftDown(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
+            }
             return 0;
         case WM_MBUTTONUP:
             if (const std::uint64_t id =
@@ -1087,6 +1243,10 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
         case WM_RBUTTONUP: {
             const int x = GET_X_LPARAM(lParam);
             const int y = GET_Y_LPARAM(lParam);
+            if (InNotificationArea(x, y)) {
+                notification_->OnMouseButton(message, x, y);
+                return 0;
+            }
             if (flyout_) {
                 flyout_->Dismiss(ButtonAt(x, y));
             }
@@ -1110,6 +1270,9 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
         case WM_DESTROY:
             Deactivate();
             flyout_.reset();
+            if (notification_) {
+                notification_->Shutdown();
+            }
             // `list_` n'est pas libérée ici : ce message peut arriver pendant
             // qu'un appel COM de la liste pompe la file de messages.
             renderer_.Discard();
