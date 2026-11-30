@@ -587,22 +587,26 @@ void LabelAndStartupTests() {
 }
 
 void BackdropTests() {
-    Check(!Config{}.blur && Config{}.barOpacity == 0, "transparente par defaut");
+    // Valeurs par défaut choisies par l'utilisateur (30/11/2026).
+    Check(Config{}.blur && Config{}.barOpacity == 60 && Config{}.blurRadius == 4 &&
+              Config{}.iconSize == 28,
+          "fond par defaut");
+    const auto clear = ParseConfig("{\"backdrop\": \"clear\", \"barOpacity\": 0}");
+    Check(clear && !clear->blur && clear->barOpacity == 0, "barre transparente");
     const auto aero = ParseConfig("{\"backdrop\": \"blur\", \"barOpacity\": 100}");
     Check(aero && aero->blur && aero->barOpacity == 100, "verre Aero");
     const auto odd = ParseConfig("{\"backdrop\": \"autre\", \"barOpacity\": 250}");
-    Check(odd && !odd->blur && odd->barOpacity == 100, "valeurs inconnues ou hors bornes");
+    Check(odd && odd->blur && odd->barOpacity == 100, "valeurs inconnues ou hors bornes");
 }
 
 void WallpaperTests() {
-    Check(Config{}.blurRadius == 12, "flou par defaut");
     const auto sharp = ParseConfig("{\"blurRadius\": 0}");
     const auto huge = ParseConfig("{\"blurRadius\": 500}");
     const auto wrong = ParseConfig("{\"blurRadius\": \"fort\"}");
     Check(sharp && sharp->blurRadius == 0 && huge && huge->blurRadius == 64 && wrong &&
-              wrong->blurRadius == 12,
+              wrong->blurRadius == 4,
           "rayon du flou");
-    Check(DefaultConfigText().find("\"blurRadius\": 12") != std::string::npos,
+    Check(DefaultConfigText().find("\"blurRadius\": 4") != std::string::npos,
           "rayon dans la configuration par defaut");
 
     const Rect screen{0, 0, 1920, 1080};
