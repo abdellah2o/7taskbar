@@ -866,9 +866,9 @@ void BarWindow::UpdateFlyoutStyle() noexcept {
     } else {
         style.strength = static_cast<float>(config.barOpacity) / 100.0f;
         if (config.blur) {
+            style.computedBlur = true;
             style.wallpaper = wallpaper_;
             style.blurSigma = static_cast<float>(BlurSigma());
-            style.systemBlur = !wallpaper_;
         }
     }
     flyout_->SetStyle(style);
