@@ -5,8 +5,6 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 
-#include <atomic>
-
 #include "core/color.h"
 
 using Microsoft::WRL::ComPtr;
@@ -75,8 +73,6 @@ std::wstring WriteTime(const std::wstring& path) {
 }  // namespace
 
 IconPtr LoadOpenShellButton() noexcept {
-    // Identifiants à part de ceux des icônes, qui partagent le cache du rendu.
-    static std::atomic<std::uint64_t> nextId{0x8000000000000000ull};
     try {
         const std::wstring path = ButtonPath();
         if (path.empty()) {
@@ -109,7 +105,7 @@ IconPtr LoadOpenShellButton() noexcept {
                                          reinterpret_cast<BYTE*>(image->pixels.data())))) {
             return nullptr;
         }
-        image->id = nextId++;
+        image->id = NewIconId();
         return image;
     } catch (...) {
         return nullptr;

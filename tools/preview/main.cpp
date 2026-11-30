@@ -37,9 +37,9 @@ using namespace seventaskbar;
 
 namespace {
 
-IconPtr SolidIcon(std::uint32_t argb, std::uint64_t id) {
+IconPtr SolidIcon(std::uint32_t argb) {
     auto icon = std::make_shared<IconImage>();
-    icon->id = id;
+    icon->id = NewIconId();
     icon->width = icon->height = 64;
     icon->pixels.assign(64 * 64, 0u);
     for (int y = 0; y < 64; ++y) {
@@ -227,8 +227,8 @@ int Run(int argc, wchar_t** argv) {
         }
     }
     if (icons.empty()) {
-        icons = {SolidIcon(0xFFE8A317u, 1), SolidIcon(0xFF2E9E4Fu, 2),
-                 SolidIcon(0xFFC0392Bu, 3), SolidIcon(0xFF8A8A8Au, 4)};
+        icons = {SolidIcon(0xFFE8A317u), SolidIcon(0xFF2E9E4Fu),
+                 SolidIcon(0xFFC0392Bu), SolidIcon(0xFF8A8A8Au)};
     }
     return Render(argv[1], dpi, color, icons) ? 0 : 1;
 }

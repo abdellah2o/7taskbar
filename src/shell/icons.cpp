@@ -8,6 +8,7 @@
 #include <shobjidl.h>
 
 #include <algorithm>
+#include <atomic>
 #include <type_traits>
 
 #include "core/icon_color.h"
@@ -117,6 +118,14 @@ HICON QueryWindowIcon(HWND window) noexcept {
     return nullptr;
 }
 
+std::uint64_t NewIconId() noexcept {
+    // Plusieurs IconLoader coexistent (boutons, icônes hébergées) : un compteur
+    // par chargeur donnait les mêmes identifiants, et le cache du rendu affichait
+    // alors l'image de l'un à la place de l'autre.
+    static std::atomic<std::uint64_t> next{1};
+    return next.fetch_add(1, std::memory_order_relaxed);
+}
+
 IconLoader::IconLoader() noexcept {
     CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
                      IID_PPV_ARGS(&factory_));
@@ -143,7 +152,7 @@ IconPtr IconLoader::FromIcon(HICON icon) {
             reinterpret_cast<BYTE*>(image->pixels.data())))) {
         return nullptr;
     }
-    image->id = nextId_++;
+    image->id = NewIconId();
     image->glow = DominantColor(image->pixels);
     return image;
 }
@@ -193,7 +202,7 @@ IconPtr IconLoader::FromShellItem(const std::wstring& parsingName, int size) {
     // Windows renvoie ici de l'alpha direct ; Direct2D attend du prémultiplié
     // (sans conversion, les bords semi-transparents ressortent en liseré clair).
     PremultiplyIfStraight(image->pixels);
-    image->id = nextId_++;
+    image->id = NewIconId();
     image->glow = DominantColor(image->pixels);
     return image;
 }
