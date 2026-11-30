@@ -91,6 +91,8 @@ Json DefaultObject() {
     root["iconSize"] = defaults.iconSize;
     root["startZoneWidth"] = defaults.startZoneWidth;
     root["color"] = "auto";
+    root["backdrop"] = defaults.blur ? "blur" : "clear";
+    root["barOpacity"] = defaults.barOpacity;
     root["labels"] = defaults.labels;
     root["thumbnails"] = defaults.thumbnails;
     root["aeroPeek"] = defaults.aeroPeek;
@@ -113,6 +115,14 @@ std::optional<Config> ParseConfig(std::string_view utf8) noexcept {
         ReadInt(root, "barHeight", 30, 80, config.barHeight);
         ReadInt(root, "iconSize", 16, 48, config.iconSize);
         ReadInt(root, "startZoneWidth", 0, 200, config.startZoneWidth);
+        const auto backdrop = root.find("backdrop");
+        if (backdrop != root.end() && backdrop->is_string()) {
+            const std::string kind = backdrop->get<std::string>();
+            if (kind == "blur" || kind == "clear") {
+                config.blur = kind == "blur";
+            }
+        }
+        ReadInt(root, "barOpacity", 0, 100, config.barOpacity);
         ReadBool(root, "labels", config.labels);
         ReadBool(root, "thumbnails", config.thumbnails);
         ReadBool(root, "aeroPeek", config.aeroPeek);

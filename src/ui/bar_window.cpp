@@ -222,7 +222,7 @@ bool BarWindow::Activate() noexcept {
     SetTimer(window_, kSweepTimerId, kSweepIntervalMs, nullptr);
 
     RefreshColorization();
-    EnableBlurBehind(window_);  // sans flou, la teinte reste lisible
+    ApplyBackdrop();
     Reposition();
     ShowWindow(window_, SW_SHOWNOACTIVATE);
     ApplyNotificationConfig();
@@ -339,6 +339,7 @@ void BarWindow::Redraw() noexcept {
         BarVisual visual;
         visual.dpi = Dpi();
         visual.colorization = GlassColor();
+        visual.strength = static_cast<float>(config_->config().barOpacity) / 100.0f;
         visual.startZoneWidth = StartZoneWidth();
         visual.orb = orbPressed_ && orbHover_ ? OrbState::Pressed
                      : orbHover_              ? OrbState::Hover
@@ -596,6 +597,15 @@ void BarWindow::RefreshColorization() noexcept {
     UpdateFlyoutStyle();
 }
 
+void BarWindow::ApplyBackdrop() noexcept {
+    // Sans flou disponible, la barre reste simplement transparente.
+    if (config_->config().blur) {
+        EnableBlurBehind(window_);
+    } else {
+        DisableBlurBehind(window_);
+    }
+}
+
 std::uint32_t BarWindow::GlassColor() const noexcept {
     const std::optional<std::uint32_t>& chosen = config_->config().color;
     return chosen ? 0xFF000000u | *chosen : systemColor_;
@@ -656,6 +666,9 @@ void BarWindow::ApplyConfig(const Config& previous) noexcept {
             list_->SetPins(config.pins, IconSize());
         }
     } catch (...) {
+    }
+    if (config.blur != previous.blur) {
+        ApplyBackdrop();
     }
     UpdateFlyoutStyle();
     ApplyNotificationConfig();

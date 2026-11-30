@@ -5,6 +5,7 @@ namespace {
 
 // Déclarations non documentées, absentes du SDK.
 constexpr int kWcaAccentPolicy = 19;
+constexpr int kAccentDisabled = 0;
 constexpr int kAccentEnableBlurBehind = 3;
 
 struct AccentPolicy {
@@ -22,9 +23,7 @@ struct CompositionAttributeData {
 
 using SetWindowCompositionAttributeFn = BOOL(WINAPI*)(HWND, CompositionAttributeData*);
 
-}  // namespace
-
-bool EnableBlurBehind(HWND window) noexcept {
+bool SetAccent(HWND window, int state) noexcept {
     const HMODULE user32 = GetModuleHandleW(L"user32.dll");
     if (!user32) {
         return false;
@@ -34,9 +33,19 @@ bool EnableBlurBehind(HWND window) noexcept {
     if (!setAttribute) {
         return false;
     }
-    AccentPolicy accent{kAccentEnableBlurBehind, 0, 0, 0};
+    AccentPolicy accent{state, 0, 0, 0};
     CompositionAttributeData data{kWcaAccentPolicy, &accent, sizeof(accent)};
     return setAttribute(window, &data) != FALSE;
+}
+
+}  // namespace
+
+bool EnableBlurBehind(HWND window) noexcept {
+    return SetAccent(window, kAccentEnableBlurBehind);
+}
+
+bool DisableBlurBehind(HWND window) noexcept {
+    return SetAccent(window, kAccentDisabled);
 }
 
 }  // namespace seventaskbar

@@ -25,7 +25,7 @@ bool Renderer::Draw(HWND window, int width, int height, const BarVisual& visual,
         const float line = LineWidth(visual.dpi);
         const float barHeight = static_cast<float>(height);
         PaintBarBackground(context, static_cast<float>(width), barHeight, line,
-                           visual.colorization);
+                           visual.colorization, visual.strength);
         if (visual.startZoneWidth > 0) {
             DrawOrb(context,
                     D2D1::Point2F(static_cast<float>(visual.startZoneWidth) * 0.5f,

@@ -16,6 +16,9 @@ struct Config {
     int iconSize = 32;        // 16 à 48
     int startZoneWidth = 56;  // 0 à 200 ; 0 masque le bouton Démarrer
     std::optional<std::uint32_t> color;  // 0xRRGGBB ; absent : couleur de Windows
+    // Fond de la barre : flou derrière elle, ou transparence nette.
+    bool blur = false;     // "backdrop": "blur" ou "clear"
+    int barOpacity = 0;    // 0 à 100 : teinte, ombre et reflet ; 100 = verre Aero
     // Petites icônes (24 au plus) suivies du titre de la fenêtre.
     bool labels = false;
     bool thumbnails = true;  // miniatures au survol

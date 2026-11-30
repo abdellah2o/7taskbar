@@ -572,6 +572,14 @@ void LabelAndStartupTests() {
           "demarrage avec Windows");
 }
 
+void BackdropTests() {
+    Check(!Config{}.blur && Config{}.barOpacity == 0, "transparente par defaut");
+    const auto aero = ParseConfig("{\"backdrop\": \"blur\", \"barOpacity\": 100}");
+    Check(aero && aero->blur && aero->barOpacity == 100, "verre Aero");
+    const auto odd = ParseConfig("{\"backdrop\": \"autre\", \"barOpacity\": 250}");
+    Check(odd && !odd->blur && odd->barOpacity == 100, "valeurs inconnues ou hors bornes");
+}
+
 }  // namespace
 
 int main() {
@@ -595,5 +603,6 @@ int main() {
     RightZoneTests();
     TrayConfigTests();
     LabelAndStartupTests();
+    BackdropTests();
     return failures == 0 ? 0 : 1;
 }
