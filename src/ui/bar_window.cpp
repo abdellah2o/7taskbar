@@ -43,13 +43,11 @@ constexpr UINT kSweepIntervalMs = 1000;
 constexpr UINT_PTR kFrameTimerId = 3;
 // Tant qu'une fenêtre plein écran existe : suivi du premier plan.
 constexpr UINT_PTR kFullscreenTimerId = 4;
-// Fenêtre sous la barre : vérifiée toutes les 100 ms ; tant qu'il y en a une, ses
-// images sont reprises 30 fois par seconde au plus. Les minuteurs ne tombent que tous les
-// 15,6 ms environ : on se réveille souvent et on capture à chaque échéance.
+// Fenêtre sous la barre : détectée toutes les 100 ms ; tant qu'il y en a une, ses
+// images sont reprises à la fréquence de l'écran (FramePacer).
 constexpr UINT_PTR kBehindTimerId = 5;
 constexpr UINT kBehindIdleMs = 100;
-constexpr UINT kBehindFastMs = 15;
-constexpr double kBehindPeriodMs = 1000.0 / 30.0;
+constexpr UINT kBehindFrameMessage = WM_APP + 2;
 constexpr UINT kFullscreenIntervalMs = 100;
 constexpr UINT kFrameIntervalMs = 15;
 // Une pulsation d'une seconde reste fluide à 30 images par seconde.
@@ -397,6 +395,7 @@ void BarWindow::Deactivate() noexcept {
     KillTimer(window_, kFrameTimerId);
     KillTimer(window_, kFullscreenTimerId);
     KillTimer(window_, kBehindTimerId);
+    behindPacer_.Stop();
     capturer_.Stop();
     behind_.reset();
     animating_ = false;
@@ -904,26 +903,38 @@ bool BarWindow::RefreshBehind() noexcept {
     return true;
 }
 
+double BarWindow::RefreshRate() const noexcept {
+    // Fréquence de l'écran de la barre, réglée dans les paramètres d'affichage.
+    MONITORINFOEXW info{};
+    info.cbSize = sizeof(info);
+    DEVMODEW mode{};
+    mode.dmSize = sizeof(mode);
+    if (GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTOPRIMARY), &info) &&
+        EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &mode) &&
+        mode.dmDisplayFrequency > 1) {
+        return std::min(static_cast<double>(mode.dmDisplayFrequency), 500.0);
+    }
+    return 60.0;  // 0 ou 1 : « valeur par défaut du matériel »
+}
+
 void BarWindow::OnBehindTimer() noexcept {
-    const double now = std::chrono::duration<double, std::milli>(
-                           std::chrono::steady_clock::now().time_since_epoch())
-                           .count();
-    if (behindFast_) {
-        if (now < nextBehindCapture_) {
-            return;
-        }
-        // Échéance suivante ; après un retard (barre occupée), on repart d'ici.
-        nextBehindCapture_ += kBehindPeriodMs;
-        if (nextBehindCapture_ < now) {
-            nextBehindCapture_ = now + kBehindPeriodMs;
-        }
+    if (behindPacer_.running()) {
+        return;  // le rythme de l'écran s'en charge
     }
     const bool changed = RefreshBehind();
-    const bool fast = behind_ != nullptr;
-    if (fast != behindFast_) {
-        behindFast_ = fast;
-        nextBehindCapture_ = now + kBehindPeriodMs;
-        SetTimer(window_, kBehindTimerId, fast ? kBehindFastMs : kBehindIdleMs, nullptr);
+    if (behind_) {
+        behindPacer_.Start(window_, kBehindFrameMessage, RefreshRate());
+    }
+    if (changed) {
+        Redraw();
+    }
+}
+
+void BarWindow::OnBehindFrame() noexcept {
+    behindPacer_.Acknowledge();
+    const bool changed = RefreshBehind();
+    if (!behind_) {
+        behindPacer_.Stop();  // plus de fenêtre dessous : détection lente
     }
     if (changed) {
         Redraw();
@@ -1609,6 +1620,9 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
                 return 0;
             }
             break;
+        case kBehindFrameMessage:
+            OnBehindFrame();
+            return 0;
         case kAppBarMessage:
             if (wParam == ABN_POSCHANGED) {
                 Reposition();

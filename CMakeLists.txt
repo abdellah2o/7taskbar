@@ -66,6 +66,7 @@ add_executable(7taskbar WIN32
     src/ui/bar_window.cpp
     src/tray/tray_host.cpp
     src/ui/button_list.cpp
+    src/ui/frame_pacer.cpp
     src/ui/notification_area.cpp
     src/ui/overflow_window.cpp
     src/ui/peek_window.cpp
