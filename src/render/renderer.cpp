@@ -2,10 +2,13 @@
 
 #include <d2d1effects.h>
 
+#include <cmath>
+
 #include <unordered_set>
 #include <utility>
 
 #include "render/bar_background.h"
+#include "core/start_button.h"
 #include "render/metrics.h"
 
 using Microsoft::WRL::ComPtr;
@@ -104,7 +107,9 @@ bool Renderer::Draw(HWND window, int width, int height, const BarVisual& visual,
         const float barHeight = static_cast<float>(height);
         PaintBarBackground(context, static_cast<float>(width), barHeight, line,
                            visual.colorization, visual.strength);
-        if (visual.startZoneWidth > 0) {
+        if (visual.startZoneWidth > 0 && visual.startImage) {
+            PaintStartImage(context, visual, height);
+        } else if (visual.startZoneWidth > 0) {
             DrawOrb(context,
                     D2D1::Point2F(static_cast<float>(visual.startZoneWidth) * 0.5f,
                                   barHeight * 0.5f),
@@ -132,9 +137,38 @@ ID2D1Bitmap1* Renderer::IconBitmap(ID2D1DeviceContext* context, const IconImage&
     return iconCache_.emplace(icon.id, std::move(bitmap)).first->second.Get();
 }
 
+void Renderer::PaintStartImage(ID2D1DeviceContext* context, const BarVisual& visual,
+                               int barHeight) {
+    const IconImage& image = *visual.startImage;
+    ID2D1Bitmap1* bitmap = IconBitmap(context, image);
+    if (!bitmap) {
+        return;
+    }
+    const int state = visual.orb == OrbState::Pressed ? 2
+                      : visual.orb == OrbState::Hover ? 1
+                                                      : 0;
+    const Rect source = StartButtonFrame(static_cast<int>(image.width),
+                                         static_cast<int>(image.height), state);
+    const Size size = FitStartButton(source.right - source.left, source.bottom - source.top,
+                                     visual.startZoneWidth, barHeight);
+    // Centrée dans la zone, calée sur des pixels entiers pour rester nette.
+    const float left = std::floor(static_cast<float>(visual.startZoneWidth - size.width) * 0.5f);
+    const float top = std::floor(static_cast<float>(barHeight - size.height) * 0.5f);
+    const D2D1_RECT_F target = D2D1::RectF(left, top, left + static_cast<float>(size.width),
+                                           top + static_cast<float>(size.height));
+    const D2D1_RECT_F from = D2D1::RectF(
+        static_cast<float>(source.left), static_cast<float>(source.top),
+        static_cast<float>(source.right), static_cast<float>(source.bottom));
+    context->DrawBitmap(bitmap, target, 1.0f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+                        &from);
+}
+
 void Renderer::PaintButtons(ID2D1DeviceContext* context, const BarVisual& visual,
                             float line, GlowText& text) {
     std::unordered_set<std::uint64_t> used;
+    if (visual.startImage) {
+        used.insert(visual.startImage->id);
+    }
     for (const ButtonVisual& button : visual.buttons) {
         ID2D1Bitmap1* bitmap = nullptr;
         if (button.icon) {

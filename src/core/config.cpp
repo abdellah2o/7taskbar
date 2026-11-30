@@ -90,6 +90,7 @@ Json DefaultObject() {
     root["barHeight"] = defaults.barHeight;
     root["iconSize"] = defaults.iconSize;
     root["startZoneWidth"] = defaults.startZoneWidth;
+    root["startButton"] = defaults.openShellButton ? "auto" : "orb";
     root["color"] = "auto";
     root["backdrop"] = defaults.blur ? "blur" : "clear";
     root["barOpacity"] = defaults.barOpacity;
@@ -116,6 +117,13 @@ std::optional<Config> ParseConfig(std::string_view utf8) noexcept {
         ReadInt(root, "barHeight", 30, 80, config.barHeight);
         ReadInt(root, "iconSize", 16, 48, config.iconSize);
         ReadInt(root, "startZoneWidth", 0, 200, config.startZoneWidth);
+        const auto startButton = root.find("startButton");
+        if (startButton != root.end() && startButton->is_string()) {
+            const std::string kind = startButton->get<std::string>();
+            if (kind == "auto" || kind == "orb") {
+                config.openShellButton = kind == "auto";
+            }
+        }
         const auto backdrop = root.find("backdrop");
         if (backdrop != root.end() && backdrop->is_string()) {
             const std::string kind = backdrop->get<std::string>();

@@ -9,13 +9,6 @@
 
 namespace seventaskbar {
 
-struct Size {
-    int width = 0;
-    int height = 0;
-
-    friend constexpr bool operator==(const Size&, const Size&) = default;
-};
-
 // Dimensions en pixels.
 struct ThumbnailMetrics {
     int maxWidth = 200;     // image d'une miniature
