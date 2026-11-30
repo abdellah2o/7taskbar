@@ -94,7 +94,7 @@ void PaintCross(const Pen& pen) noexcept {
     pen.brush->SetColor(D2D1::ColorF(0.90f, 0.20f, 0.14f));
     const auto line = [&pen](float x1, float y1, float x2, float y2) {
         pen.context->DrawLine(pen.At(x1, y1, 0.0f), pen.At(x2, y2, 0.0f), pen.brush,
-                              2.0f * pen.u);
+                              1.6f * pen.u);
     };
     line(1.5f, 1.5f, 7.0f, 7.0f);
     line(7.0f, 1.5f, 1.5f, 7.0f);
@@ -111,7 +111,7 @@ void PaintVolume(const Pen& pen, const SystemStatus& status) noexcept {
     // Une à trois ondes selon le niveau.
     const int waves = status.volume == 0 ? 0 : 1 + std::min(2, status.volume * 3 / 101);
     for (int i = 0; i < waves; ++i) {
-        pen.Arc(0.0f, 0.0f, 2.8f + 2.4f * static_cast<float>(i), -45.0f, 45.0f, 1.2f);
+        pen.Arc(0.0f, 0.0f, 2.8f + 2.4f * static_cast<float>(i), -45.0f, 45.0f, 0.9f);
     }
 }
 
@@ -119,29 +119,29 @@ void PaintNetwork(const Pen& pen, NetworkKind kind) noexcept {
     if (kind == NetworkKind::Wireless) {
         for (int i = 0; i < 5; ++i) {
             const float x = -7.0f + 3.0f * static_cast<float>(i);
-            pen.Fill(x, 3.0f - 2.2f * static_cast<float>(i), x + 2.0f, 6.0f);
+            pen.Fill(x, 3.0f - 2.2f * static_cast<float>(i), x + 1.6f, 6.0f);
         }
         return;
     }
     // Écran sur pied, relié par un câble.
-    pen.Line(-6.5f, -5.5f, 4.5f, -5.5f, 1.4f);
-    pen.Line(-6.5f, 2.5f, 4.5f, 2.5f, 1.4f);
-    pen.Line(-6.0f, -5.5f, -6.0f, 2.5f, 1.4f);
-    pen.Line(4.0f, -5.5f, 4.0f, 2.5f, 1.4f);
-    pen.Fill(-2.0f, 2.5f, 0.0f, 5.0f);
-    pen.Fill(-4.5f, 5.0f, 2.5f, 6.5f);
-    pen.Line(6.5f, -1.0f, 6.5f, 6.0f, 1.4f);
-    pen.Fill(5.0f, -3.5f, 8.0f, -0.5f);
+    pen.Line(-6.5f, -5.5f, 4.5f, -5.5f, 1.0f);
+    pen.Line(-6.5f, 2.5f, 4.5f, 2.5f, 1.0f);
+    pen.Line(-6.0f, -5.5f, -6.0f, 2.5f, 1.0f);
+    pen.Line(4.0f, -5.5f, 4.0f, 2.5f, 1.0f);
+    pen.Fill(-1.75f, 2.5f, -0.25f, 5.0f);
+    pen.Fill(-4.5f, 5.0f, 2.5f, 6.1f);
+    pen.Line(6.5f, -1.0f, 6.5f, 6.0f, 1.0f);
+    pen.Fill(5.25f, -3.25f, 7.75f, -0.75f);
     if (kind == NetworkKind::None) {
         PaintCross(pen);
     }
 }
 
 void PaintBattery(const Pen& pen, const SystemStatus& status) noexcept {
-    pen.Line(-4.0f, -5.0f, 4.0f, -5.0f, 1.2f);
-    pen.Line(-4.0f, 7.0f, 4.0f, 7.0f, 1.2f);
-    pen.Line(-3.5f, -5.0f, -3.5f, 7.0f, 1.2f);
-    pen.Line(3.5f, -5.0f, 3.5f, 7.0f, 1.2f);
+    pen.Line(-4.0f, -5.0f, 4.0f, -5.0f, 0.9f);
+    pen.Line(-4.0f, 7.0f, 4.0f, 7.0f, 0.9f);
+    pen.Line(-3.5f, -5.0f, -3.5f, 7.0f, 0.9f);
+    pen.Line(3.5f, -5.0f, 3.5f, 7.0f, 0.9f);
     pen.Fill(-1.5f, -7.0f, 1.5f, -5.0f);
     const float level = static_cast<float>(std::clamp(status.battery, 0, 100)) / 100.0f;
     pen.Fill(-2.0f, 5.8f - 9.6f * level, 2.0f, 5.8f);
@@ -257,7 +257,7 @@ void PaintNotificationArea(ID2D1DeviceContext* context, const NotificationVisual
         switch (v.item.kind) {
             case ZoneKind::Arrow:
                 PaintWithHalo(context, u, [&pen] {
-                    const D2D1_POINT_2F up[] = {{0.0f, -2.8f}, {4.2f, 2.2f}, {-4.2f, 2.2f}};
+                    const D2D1_POINT_2F up[] = {{0.0f, -2.4f}, {3.7f, 2.0f}, {-3.7f, 2.0f}};
                     pen.Polygon(up, static_cast<UINT>(std::size(up)));
                 });
                 break;
