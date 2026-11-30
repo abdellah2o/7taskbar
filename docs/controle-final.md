@@ -2,10 +2,10 @@
 
 À faire à la main : ce sont les points que les essais automatiques n'ont pas couverts. Fermer TranslucentTB avant de commencer.
 
-En cas de problème : `Ctrl+Alt+Maj+Q` pour quitter, puis au besoin :
+En cas de problème : `Ctrl+Alt+Maj+Q` pour quitter, puis au besoin, depuis le dossier du projet :
 
 ```powershell
-& "C:\Users\aagam\Documents\GitHub\7taskbar\build\Release\7taskbar.exe" --restore
+& ".\build\Release\7taskbar.exe" --restore
 ```
 
 ## 1. Ressemblance avec Windows 7 (à l'œil)
