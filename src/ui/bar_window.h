@@ -16,6 +16,7 @@
 #include "render/renderer.h"
 #include "shell/config_store.h"
 #include "shell/wallpaper.h"
+#include "shell/window_capture.h"
 #include "ui/button_list.h"
 #include "ui/notification_area.h"
 #include "ui/thumbnail_flyout.h"
@@ -115,12 +116,16 @@ private:
     // que l'image, son réglage, la position de la barre ou le flou ont changé.
     // Renvoie true si le fond a changé.
     bool RefreshWallpaper() noexcept;
-    // Une fenêtre passe-t-elle sous la barre (bords visibles) ?
-    bool WindowBehindBar(const Rect& bar) const noexcept;
-    // Vraie transparence : tant qu'une fenêtre passe sous la barre, la bande est
-    // recapturée régulièrement (barre retirée des captures le temps de la
-    // sienne) ; sinon, le fond d'écran suffit. Renvoie true si le fond a changé.
+    // Fenêtres qui passent sous la barre (bords visibles), de la plus haute à la
+    // plus basse.
+    std::vector<HWND> WindowsBehindBar(const Rect& bar) const;
+    // Vraie transparence : tant que des fenêtres passent sous la barre, elles
+    // sont capturées une par une (WindowCapturer) et posées sur le fond d'écran ;
+    // sinon, le fond d'écran seul. Renvoie true si le fond a changé.
     bool RefreshBehind() noexcept;
+    // Cadence : vérification lente sans fenêtre dessous, 30 captures par seconde
+    // avec.
+    void OnBehindTimer() noexcept;
     int BlurSigma() const noexcept;
     // Relit l'image du bouton Démarrer d'Open-Shell si son réglage a changé.
     // Renvoie true si l'image affichée a pu changer.
@@ -139,6 +144,9 @@ private:
     std::shared_ptr<const WallpaperStrip> wallpaper_;
     // Capture de ce qu'il y a sous la barre, quand une fenêtre y passe.
     std::shared_ptr<const WallpaperStrip> behind_;
+    WindowCapturer capturer_;
+    bool behindFast_ = false;
+    double nextBehindCapture_ = 0.0;  // millisecondes, horloge monotone
     std::wstring wallpaperKey_;  // ce qui a servi à la dernière lecture
     IconPtr startImage_;
     // Couleur du menu d'Open-Shell, relue chaque seconde si "color": "openshell".
