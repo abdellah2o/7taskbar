@@ -1,0 +1,9 @@
+# Build
+/build/
+/out/
+.vs/
+CMakeUserPresets.json
+*.user
+
+# Captures de référence : usage local uniquement, ne jamais committer ni republier
+/docs/reference/

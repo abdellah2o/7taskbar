@@ -1,0 +1,36 @@
+cmake_minimum_required(VERSION 3.25)
+
+project(7taskbar VERSION 0.1.0 LANGUAGES CXX)
+
+if(NOT MSVC)
+    message(FATAL_ERROR "7taskbar se compile uniquement avec MSVC (Visual Studio 2022).")
+endif()
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+# Runtime statique : l'exécutable ne dépend pas du redistribuable Visual C++.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+option(SEVENTASKBAR_BUILD_TESTS "Compiler les tests" ON)
+
+add_library(project_options INTERFACE)
+target_compile_options(project_options INTERFACE /W4 /WX /permissive- /utf-8)
+target_compile_definitions(project_options INTERFACE
+    UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+
+# Logique pure, sans Win32 : c'est la partie couverte par les tests.
+add_library(taskbar_core STATIC
+    src/core/command_line.cpp)
+target_include_directories(taskbar_core PUBLIC src)
+target_link_libraries(taskbar_core PUBLIC project_options)
+
+add_executable(7taskbar WIN32
+    src/main.cpp
+    src/7taskbar.manifest)
+target_link_libraries(7taskbar PRIVATE taskbar_core shell32)
+
+if(SEVENTASKBAR_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
