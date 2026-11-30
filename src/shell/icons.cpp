@@ -190,6 +190,9 @@ IconPtr IconLoader::FromShellItem(const std::wstring& parsingName, int size) {
             pixel |= 0xFF000000u;
         }
     }
+    // Windows renvoie ici de l'alpha direct ; Direct2D attend du prémultiplié
+    // (sans conversion, les bords semi-transparents ressortent en liseré clair).
+    PremultiplyIfStraight(image->pixels);
     image->id = nextId_++;
     image->glow = DominantColor(image->pixels);
     return image;
