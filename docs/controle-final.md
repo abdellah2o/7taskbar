@@ -32,6 +32,7 @@ En cas de problème : `Ctrl+Alt+Maj+Q` pour quitter, puis au besoin :
 - [ ] Changer la couleur d'accentuation pendant que la barre tourne.
 
 ## 4. Système
+- [ ] Gestionnaire des tâches > « Fin de tâche » sur 7taskbar : la barre de Windows doit revenir normale en quelques secondes.
 - [ ] Activer « Démarrer avec Windows », fermer la session, la rouvrir : la barre doit apparaître.
 - [ ] Éteindre Windows avec la barre active, rallumer, **sans** lancer 7taskbar : la barre de Windows doit être normale. Sinon lancer `--restore` et le signaler.
 - [ ] Mise en veille puis reprise.

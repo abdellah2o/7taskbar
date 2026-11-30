@@ -8,7 +8,7 @@ La barre remplace la barre native sur l'écran principal : bouton Démarrer, bou
 
 ## Utiliser
 
-Lancer `build/Release/7taskbar.exe`. Pour quitter : clic droit sur la barre, ou **Ctrl+Alt+Maj+Q**. La barre de Windows est alors rétablie. Fermer TranslucentTB et les outils similaires avant.
+Lancer `build/Release/7taskbar.exe`. Garder `7taskbar-garde.exe` dans le même dossier : il rétablit la barre de Windows si 7taskbar est arrêté de force. Pour quitter : clic droit sur la barre, ou **Ctrl+Alt+Maj+Q**. La barre de Windows est alors rétablie. Fermer TranslucentTB et les outils similaires avant.
 
 Si la barre de Windows ne revient pas :
 

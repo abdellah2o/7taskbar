@@ -6,6 +6,10 @@ namespace seventaskbar {
 inline constexpr wchar_t kInstanceMutexName[] = L"Local\\7taskbar.SingleInstance";
 // Sérialise le masquage et la restauration entre les processus 7taskbar.
 inline constexpr wchar_t kStateMutexName[] = L"Local\\7taskbar.NativeTaskbarState";
+// Programme de surveillance, placé à côté de 7taskbar.exe.
+inline constexpr wchar_t kGuardExecutable[] = L"7taskbar-garde.exe";
+// Suivi de l'identifiant du processus surveillé : la surveillance est prête.
+inline constexpr wchar_t kGuardReadyEventPrefix[] = L"Local\\7taskbar.GuardReady.";
 inline constexpr wchar_t kBarWindowClass[] = L"7taskbar.Bar";
 inline constexpr wchar_t kFlyoutWindowClass[] = L"7taskbar.Thumbnails";
 inline constexpr wchar_t kPeekWindowClass[] = L"7taskbar.Peek";
