@@ -13,6 +13,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 option(SEVENTASKBAR_BUILD_TESTS "Compiler les tests" ON)
+option(SEVENTASKBAR_BUILD_TOOLS "Compiler les outils de développement" ON)
 
 add_library(project_options INTERFACE)
 target_compile_options(project_options INTERFACE /W4 /WX /permissive- /utf-8)
@@ -26,23 +27,35 @@ add_library(taskbar_core STATIC
 target_include_directories(taskbar_core PUBLIC src)
 target_link_libraries(taskbar_core PUBLIC project_options)
 
+# Dessin et icônes : partagés avec l'outil d'aperçu.
+add_library(taskbar_render STATIC
+    src/render/bar_background.cpp
+    src/render/buttons.cpp
+    src/render/orb.cpp
+    src/shell/accent.cpp
+    src/shell/icons.cpp)
+target_link_libraries(taskbar_render PUBLIC taskbar_core
+    user32 gdi32 shell32 ole32 propsys windowscodecs d3d11 dxgi d2d1
+    dwmapi runtimeobject)
+
 add_executable(7taskbar WIN32
     src/main.cpp
     src/appbar/appbar.cpp
     src/appbar/native_taskbar.cpp
     src/appbar/watchdog.cpp
-    src/render/buttons.cpp
     src/render/glass.cpp
-    src/render/orb.cpp
     src/render/renderer.cpp
-    src/shell/icons.cpp
     src/shell/window_actions.cpp
     src/shell/window_query.cpp
     src/ui/bar_window.cpp
     src/ui/task_list.cpp
     src/7taskbar.manifest)
-target_link_libraries(7taskbar PRIVATE taskbar_core
-    user32 gdi32 shell32 ole32 propsys windowscodecs dwmapi d3d11 dxgi d2d1 dcomp)
+target_link_libraries(7taskbar PRIVATE taskbar_render dcomp)
+
+if(SEVENTASKBAR_BUILD_TOOLS)
+    add_executable(render_preview tools/preview/main.cpp)
+    target_link_libraries(render_preview PRIVATE taskbar_render)
+endif()
 
 if(SEVENTASKBAR_BUILD_TESTS)
     enable_testing()
