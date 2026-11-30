@@ -96,6 +96,7 @@ private:
     void LayoutNotificationArea() noexcept;
     bool InNotificationArea(int x, int y) const noexcept;
     std::uint32_t GlassColor() const noexcept;
+    void ApplyBackdrop() noexcept;
 
     HWND window_ = nullptr;
     AppBar appBar_;

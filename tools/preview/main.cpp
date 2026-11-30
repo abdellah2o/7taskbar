@@ -135,7 +135,7 @@ bool Render(const wchar_t* output, int dpi, std::uint32_t color,
     }
     const float line = LineWidth(dpi);
     PaintBarBackground(context.Get(), static_cast<float>(width), static_cast<float>(height),
-                       line, color);
+                       line, color, 1.0f);
     DrawOrb(context.Get(),
             D2D1::Point2F(static_cast<float>(startZone) * 0.5f,
                           static_cast<float>(height) * 0.5f),

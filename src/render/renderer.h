@@ -21,6 +21,7 @@ namespace seventaskbar {
 struct BarVisual {
     int dpi = 96;
     std::uint32_t colorization = 0xFF3A6EA5u;
+    float strength = 1.0f;  // opacité du verre, 0 à 1
     int startZoneWidth = 0;  // pixels, zone du bouton Démarrer à gauche
     OrbState orb = OrbState::Normal;
     int iconSize = 0;  // pixels

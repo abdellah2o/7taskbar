@@ -37,7 +37,9 @@ Clic droit sur la barre pour importer vos épingles de Windows ou ouvrir [`confi
 | `iconSize` | 32 | taille des icônes (16 à 48) |
 | `labels` | `false` | petites icônes avec le titre des fenêtres |
 | `startZoneWidth` | 56 | zone du bouton Démarrer (0 le masque) |
-| `color` | `"auto"` | couleur de Windows, ou `"#RRGGBB"` |
+| `backdrop` | `"clear"` | `"clear"` : fond d'écran net à travers la barre ; `"blur"` : flou |
+| `barOpacity` | 0 | teinte, ombre et reflet (0 à 100) ; `"blur"` et 100 donnent le verre façon Aero |
+| `color` | `"auto"` | couleur de Windows, ou `"#RRGGBB"` ; visible seulement si `barOpacity` dépasse 0 |
 | `thumbnails` | `true` | miniatures au survol |
 | `aeroPeek` | `true` | aperçu d'une fenêtre ou du bureau |
 | `systemIcons` | `true` | indicateurs son, réseau, batterie |
