@@ -64,6 +64,11 @@ bool NotificationArea::Create(HINSTANCE instance, Host host) {
     tooltip_ = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr,
                                WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, 0, 0, 0, 0,
                                host_.window, nullptr, instance, nullptr);
+    // Une largeur maximale est nécessaire pour que les retours à la ligne
+    // des infobulles (nom du réseau, puis accès à Internet) soient appliqués.
+    if (tooltip_) {
+        SendMessageW(tooltip_, TTM_SETMAXTIPWIDTH, 0, 600);
+    }
     overflow_.Create(instance, [this](std::uint64_t key, UINT message, POINT anchor) {
         if (tray_) {
             tray_->SendMouse(key, message, anchor);
@@ -494,9 +499,15 @@ std::wstring NotificationArea::TooltipText(std::size_t index) const {
                 return L"Batterie : " + std::to_wstring(status_.battery) + L" %" +
                        (status_.charging ? L" (sur secteur)" : L"");
             }
-            return status_.network == NetworkKind::Wired      ? L"Réseau filaire"
-                   : status_.network == NetworkKind::Wireless ? L"Réseau sans fil"
-                                                              : L"Aucun réseau";
+            if (status_.network == NetworkKind::None) {
+                return L"Aucun réseau";
+            }
+            // Comme Windows 7 : le nom de la connexion, puis l'accès à Internet.
+            const std::wstring name =
+                !status_.networkName.empty() ? status_.networkName
+                : status_.network == NetworkKind::Wired ? L"Réseau filaire"
+                                                        : L"Réseau sans fil";
+            return name + (status_.internet ? L"\nAccès Internet" : L"\nPas d'accès Internet");
         }
     }
     return {};
