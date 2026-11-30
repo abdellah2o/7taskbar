@@ -18,6 +18,7 @@
 #include "shell/wallpaper.h"
 #include "shell/window_capture.h"
 #include "ui/button_list.h"
+#include "ui/frame_pacer.h"
 #include "ui/notification_area.h"
 #include "ui/thumbnail_flyout.h"
 
@@ -123,9 +124,11 @@ private:
     // sont capturées une par une (WindowCapturer) et posées sur le fond d'écran ;
     // sinon, le fond d'écran seul. Renvoie true si le fond a changé.
     bool RefreshBehind() noexcept;
-    // Cadence : vérification lente sans fenêtre dessous, 30 captures par seconde
-    // avec.
+    // Cadence : détection lente sans fenêtre dessous ; avec, une image par
+    // rafraîchissement de l'écran.
     void OnBehindTimer() noexcept;
+    void OnBehindFrame() noexcept;
+    double RefreshRate() const noexcept;
     int BlurSigma() const noexcept;
     // Relit l'image du bouton Démarrer d'Open-Shell si son réglage a changé.
     // Renvoie true si l'image affichée a pu changer.
@@ -145,8 +148,7 @@ private:
     // Capture de ce qu'il y a sous la barre, quand une fenêtre y passe.
     std::shared_ptr<const WallpaperStrip> behind_;
     WindowCapturer capturer_;
-    bool behindFast_ = false;
-    double nextBehindCapture_ = 0.0;  // millisecondes, horloge monotone
+    FramePacer behindPacer_;
     std::wstring wallpaperKey_;  // ce qui a servi à la dernière lecture
     IconPtr startImage_;
     // Couleur du menu d'Open-Shell, relue chaque seconde si "color": "openshell".
