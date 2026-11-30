@@ -7,7 +7,9 @@
 #include "core/animation.h"
 #include "core/color.h"
 #include "core/command_line.h"
+#include "core/config.h"
 #include "core/geometry.h"
+#include "core/groups.h"
 #include "core/icon_color.h"
 #include "core/layout.h"
 #include "core/restore_state.h"
@@ -133,15 +135,24 @@ void ClickTests() {
 }
 
 void LayoutTests() {
-    const auto two = LayoutButtons(70, 1920, 50, 2, 63, 3);
+    const auto two = LayoutButtons(70, 1920, 50, {1.0f, 1.0f}, 63, 3);
     Check(two.size() == 2 && two[0] == Rect{70, 0, 133, 50} &&
               two[1] == Rect{136, 0, 199, 50},
           "largeur preferee");
-    const auto many = LayoutButtons(0, 100, 50, 4, 63, 4);
+    const auto many = LayoutButtons(0, 100, 50, {1.0f, 1.0f, 1.0f, 1.0f}, 63, 4);
     Check(many.size() == 4 && many[0] == Rect{0, 0, 22, 50} && many[3].right <= 100,
           "boutons retrecis");
-    Check(LayoutButtons(0, 100, 50, 0, 63, 3).empty(), "aucun bouton");
-    Check(LayoutButtons(100, 100, 50, 2, 63, 3).empty(), "aucune place");
+    Check(LayoutButtons(0, 100, 50, {}, 63, 3).empty(), "aucun bouton");
+    Check(LayoutButtons(100, 100, 50, {1.0f, 1.0f}, 63, 3).empty(), "aucune place");
+    const auto opening = LayoutButtons(0, 1000, 50, {1.0f, 0.5f, 1.0f}, 60, 2);
+    Check(opening[1] == Rect{62, 0, 92, 50} && opening[2] == Rect{93, 0, 153, 50},
+          "bouton en cours d'apparition");
+    const auto gone = LayoutButtons(0, 1000, 50, {1.0f, 0.0f, 1.0f}, 60, 2);
+    Check(gone[2].left == 62, "bouton disparu : aucune place");
+
+    Check(DropIndex(two, 0) == 0 && DropIndex(two, 130) == 0 &&
+              DropIndex(two, 140) == 1 && DropIndex(two, 5000) == 1,
+          "emplacement de depot");
 
     Check(HitTest(two, 70, 0) == std::optional<std::size_t>{0}, "bord gauche inclus");
     Check(!HitTest(two, 133, 10), "bord droit exclu / espace");
@@ -200,6 +211,151 @@ void IconColorTests() {
     Check(same(DominantColor(speck), kNeutralGlow), "un pixel colore ne suffit pas");
 }
 
+std::vector<std::wstring> Describe(const std::vector<Button>& buttons) {
+    std::vector<std::wstring> result;
+    for (const Button& button : buttons) {
+        std::wstring text = button.pin ? L"*" + button.pin->name : button.app.path;
+        text += L":";
+        for (const WindowId id : button.windows) {
+            text += std::to_wstring(id) + L",";
+        }
+        result.push_back(text);
+    }
+    return result;
+}
+
+AppWindow Win(WindowId id, const wchar_t* path, const wchar_t* aumid = L"") {
+    return {id, {aumid, path}};
+}
+
+Pin MakePin(const wchar_t* name, const wchar_t* target, const wchar_t* aumid = L"") {
+    Pin pin;
+    pin.name = name;
+    pin.target = target;
+    pin.appUserModelId = aumid;
+    return pin;
+}
+
+void GroupTests() {
+    using List = std::vector<std::wstring>;
+    std::uint64_t next = 1;
+    std::vector<Button> buttons;
+
+    SyncButtons(buttons, {Win(1, L"a.exe"), Win(2, L"b.exe"), Win(3, L"A.EXE")}, next);
+    Check(Describe(buttons) == List{L"a.exe:1,3,", L"b.exe:2,"},
+          "regroupement par chemin, sans casse");
+
+    SyncButtons(buttons, {Win(3, L"a.exe"), Win(2, L"b.exe"), Win(4, L"c.exe")}, next);
+    Check(Describe(buttons) == List{L"a.exe:3,", L"b.exe:2,", L"c.exe:4,"},
+          "fermeture, ouverture, ordre conserve");
+    const std::uint64_t first = buttons[0].id;
+    SyncButtons(buttons, {Win(3, L"a.exe")}, next);
+    Check(buttons.size() == 1 && buttons[0].id == first, "identifiant stable");
+
+    buttons.clear();
+    SyncButtons(buttons, {Win(1, L"x.exe", L"App.One"), Win(2, L"y.exe", L"app.one"),
+                          Win(3, L"x.exe", L"App.Two"), Win(4, L"x.exe")},
+                next);
+    Check(buttons.size() == 3 && buttons[0].windows.size() == 2,
+          "AppUserModelID prioritaire sur le chemin");
+
+    buttons.clear();
+    SyncButtons(buttons, {Win(1, L""), Win(2, L"")}, next);
+    Check(buttons.size() == 2, "fenetres non identifiees separees");
+    DetachWindow(buttons, 2);
+    SyncButtons(buttons, {Win(1, L""), Win(2, L"z.exe")}, next);
+    Check(Describe(buttons) == List{L":1,", L"z.exe:2,"}, "identite connue plus tard");
+
+    Check(PinMatches(MakePin(L"p", L"c:\\a.exe", L"X"), {L"x", L"d:\\other.exe"}),
+          "epingle : meme identifiant");
+    Check(!PinMatches(MakePin(L"p", L"c:\\a.exe", L"X"), {L"Y", L"c:\\a.exe"}),
+          "epingle : identifiants differents");
+    Check(PinMatches(MakePin(L"p", L"c:\\a.exe", L"X"), {L"", L"C:\\A.exe"}),
+          "epingle avec identifiant, fenetre sans");
+    Check(PinMatches(MakePin(L"p", L"c:\\a.exe"), {L"Chrome", L"c:\\a.exe"}),
+          "epingle sans identifiant, fenetre avec");
+    Check(!PinMatches(MakePin(L"p", L"", L"X"), {L"", L""}), "rien a comparer");
+}
+
+void PinTests() {
+    using List = std::vector<std::wstring>;
+    std::uint64_t next = 1;
+    std::vector<Button> buttons;
+    const Pin a = MakePin(L"A", L"a.exe");
+    const Pin b = MakePin(L"B", L"b.exe");
+
+    ApplyPins(buttons, {a, b}, next);
+    Check(Describe(buttons) == List{L"*A:", L"*B:"}, "epingles au demarrage");
+
+    SyncButtons(buttons, {Win(1, L"c.exe"), Win(2, L"b.exe"), Win(3, L"b.exe")}, next);
+    Check(Describe(buttons) == List{L"*A:", L"*B:2,3,", L"c.exe:1,"},
+          "les fenetres rejoignent leur epingle");
+    SyncButtons(buttons, {Win(1, L"c.exe")}, next);
+    Check(Describe(buttons) == List{L"*A:", L"*B:", L"c.exe:1,"},
+          "une epingle reste apres fermeture");
+
+    ApplyPins(buttons, {b, a}, next);
+    Check(Describe(buttons) == List{L"*B:", L"*A:", L"c.exe:1,"},
+          "ordre des epingles modifie");
+    ApplyPins(buttons, {a, MakePin(L"C", L"c.exe")}, next);
+    Check(Describe(buttons) == List{L"*A:", L"*C:1,", L"c.exe:"} ||
+              Describe(buttons) == List{L"*A:", L"*C:1,"},
+          "epingle d'une appli deja ouverte, epingle retiree");
+    ApplyPins(buttons, {}, next);
+    Check(buttons.size() == 1 && !buttons[0].pin, "tout desepingle");
+
+    ApplyPins(buttons, {a, b}, next);
+    Check(PinsInOrder(buttons) == std::vector<Pin>{a, b}, "epingles dans l'ordre");
+    MoveItem(buttons, 1, 0);
+    Check(PinsInOrder(buttons) == std::vector<Pin>{b, a}, "apres deplacement");
+
+    std::vector<int> items{1, 2, 3, 4};
+    MoveItem(items, 0, 2);
+    Check(items == std::vector<int>{2, 3, 1, 4}, "deplacement vers la droite");
+    MoveItem(items, 3, 0);
+    Check(items == std::vector<int>{4, 2, 3, 1}, "deplacement vers la gauche");
+    MoveItem(items, 0, 9);
+    Check(items == std::vector<int>{4, 2, 3, 1}, "index hors limites ignore");
+
+    Check(Decay(100.0f, 0.0f, 50.0f) == 100.0f && Decay(100.0f, 50.0f, 50.0f) < 37.0f &&
+              Decay(-100.0f, 50.0f, 50.0f) > -37.0f && Decay(0.4f, 1.0f, 50.0f) == 0.0f,
+          "glissement amorti");
+}
+
+void ConfigTests() {
+    Check(ParseConfig("{}") == Config{}, "objet vide : defauts");
+    Check(!ParseConfig("") && !ParseConfig("[1]") && !ParseConfig("{\"barHeight\":"),
+          "JSON invalide rejete");
+
+    const auto full = ParseConfig(
+        "{ // commentaire\n \"barHeight\": 500, \"iconSize\": 24, \"startZoneWidth\": -3,"
+        " \"color\": \"#4b799D\", \"pins\": [ {\"name\":\"Bloc \xC3\xA9\","
+        " \"target\":\"C:\\\\a.exe\"}, {\"name\":\"vide\"}, 7 ] }");
+    Check(full && full->barHeight == 80 && full->iconSize == 24 &&
+              full->startZoneWidth == 0,
+          "nombres bornes");
+    Check(full && full->color == std::optional<std::uint32_t>{0x4B799Du}, "couleur");
+    Check(full && full->pins.size() == 1 && full->pins[0].name == L"Bloc \u00e9" &&
+              full->pins[0].target == L"C:\\a.exe",
+          "epingles, UTF-8, entrees invalides ecartees");
+
+    const auto wrong = ParseConfig(
+        "{\"barHeight\":\"haut\",\"color\":\"auto\",\"pins\":{}}");
+    Check(wrong == Config{}, "mauvais types ignores");
+    Check(!ParseConfig("{\"color\":\"#12345G\"}")->color, "couleur invalide");
+
+    const Pin pin = MakePin(L"\u00c9diteur", L"C:\\e.exe", L"Ed.It");
+    const auto written = ReplacePins("{\"perso\": 1, \"iconSize\": 20}", {pin});
+    Check(written && written->find("\"perso\": 1") != std::string::npos,
+          "cles inconnues conservees");
+    const auto reread = written ? ParseConfig(*written) : std::nullopt;
+    Check(reread && reread->iconSize == 20 && reread->pins == std::vector<Pin>{pin},
+          "aller-retour des epingles");
+    Check(!ReplacePins("{ casse", {pin}), "fichier invalide jamais ecrase");
+    Check(ParseConfig(*ReplacePins("", {})) == Config{}, "creation depuis rien");
+    Check(ParseConfig(DefaultConfigText()) == Config{}, "texte par defaut valide");
+}
+
 }  // namespace
 
 int main() {
@@ -213,5 +369,8 @@ int main() {
     LayoutTests();
     AnimationTests();
     IconColorTests();
+    GroupTests();
+    PinTests();
+    ConfigTests();
     return failures == 0 ? 0 : 1;
 }

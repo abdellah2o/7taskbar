@@ -30,6 +30,8 @@ struct WindowIdentity {
     bool packaged = false;  // application empaquetée (UWP, MSIX)
     std::wstring appUserModelId;
     std::wstring executablePath;
+    // Commande de relance indiquée par la fenêtre, le plus souvent vide.
+    std::wstring relaunchCommand;
 };
 
 WindowIdentity IdentifyWindow(HWND window);

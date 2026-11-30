@@ -142,7 +142,8 @@ bool Render(const wchar_t* output, int dpi, std::uint32_t color,
             static_cast<float>(height) * kOrbRadiusRatio, OrbState::Normal);
 
     const std::vector<Rect> rects = LayoutButtons(
-        startZone, width, height, static_cast<std::size_t>(count), buttonWidth, gap);
+        startZone, width, height,
+        std::vector<float>(static_cast<std::size_t>(count), 1.0f), buttonWidth, gap);
     for (std::size_t i = 0; i < rects.size(); ++i) {
         const Sample& sample = kSamples[i];
         ButtonVisual button;

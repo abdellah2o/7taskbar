@@ -23,8 +23,11 @@ target_compile_definitions(project_options INTERFACE
 # Logique pure, sans Win32 : c'est la partie couverte par les tests.
 add_library(taskbar_core STATIC
     src/core/command_line.cpp
+    src/core/config.cpp
     src/core/restore_state.cpp)
 target_include_directories(taskbar_core PUBLIC src)
+# Bibliothèques externes : traitées comme en-têtes système, hors avertissements.
+target_include_directories(taskbar_core SYSTEM PUBLIC third_party)
 target_link_libraries(taskbar_core PUBLIC project_options)
 
 # Dessin et icônes : partagés avec l'outil d'aperçu.
@@ -45,10 +48,13 @@ add_executable(7taskbar WIN32
     src/appbar/watchdog.cpp
     src/render/glass.cpp
     src/render/renderer.cpp
+    src/shell/apps.cpp
+    src/shell/config_store.cpp
     src/shell/window_actions.cpp
     src/shell/window_query.cpp
     src/ui/bar_window.cpp
-    src/ui/task_list.cpp
+    src/ui/button_list.cpp
+    src/ui/popup_menu.cpp
     src/7taskbar.manifest)
 target_link_libraries(7taskbar PRIVATE taskbar_render dcomp)
 

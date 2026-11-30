@@ -23,6 +23,13 @@ struct Fade {
     }
 };
 
+// Ramène un décalage vers zéro en douceur (glissement des boutons). La durée
+// `tauMs` est celle au bout de laquelle il reste environ 37 % du décalage.
+inline float Decay(float offset, float elapsedMs, float tauMs) noexcept {
+    const float next = offset * std::exp(-elapsedMs / tauMs);
+    return std::abs(next) < 0.5f ? 0.0f : next;
+}
+
 // Demande d'attention : quelques pulsations puis un orange fixe.
 inline constexpr float kAttentionPeriodMs = 1000.0f;
 inline constexpr int kAttentionPulses = 6;

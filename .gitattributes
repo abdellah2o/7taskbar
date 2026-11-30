@@ -1,1 +1,3 @@
 * text=auto
+# Copie exacte : l'empreinte doit rester vérifiable.
+third_party/nlohmann/* -text

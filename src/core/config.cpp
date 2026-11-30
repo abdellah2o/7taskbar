@@ -1,0 +1,147 @@
+#include "core/config.h"
+
+#include <algorithm>
+#include <filesystem>
+
+#include <nlohmann/json.hpp>
+
+namespace seventaskbar {
+namespace {
+
+// L'ordre des clés écrites par l'utilisateur est conservé.
+using Json = nlohmann::ordered_json;
+
+// Conversions UTF-8 <-> UTF-16 par la bibliothèque standard.
+std::wstring Widen(const std::string& utf8) {
+    return std::filesystem::path(std::u8string(utf8.begin(), utf8.end())).wstring();
+}
+
+std::string Narrow(const std::wstring& wide) {
+    const std::u8string utf8 = std::filesystem::path(wide).u8string();
+    return {utf8.begin(), utf8.end()};
+}
+
+Json ParseObject(std::string_view text) {
+    Json root = Json::parse(text.begin(), text.end(), nullptr, /*allow_exceptions=*/false,
+                            /*ignore_comments=*/true);
+    return root.is_object() ? root : Json(Json::value_t::discarded);
+}
+
+void ReadInt(const Json& object, const char* key, int low, int high, int& value) {
+    const auto found = object.find(key);
+    if (found != object.end() && found->is_number()) {
+        const double number = found->get<double>();
+        value = static_cast<int>(
+            std::clamp(number, static_cast<double>(low), static_cast<double>(high)));
+    }
+}
+
+std::wstring ReadString(const Json& object, const char* key) {
+    const auto found = object.find(key);
+    return found != object.end() && found->is_string() ? Widen(found->get<std::string>())
+                                                       : std::wstring();
+}
+
+// "#RRGGBB" ; tout le reste (dont "auto") laisse la couleur de Windows.
+std::optional<std::uint32_t> ParseColor(const std::string& text) noexcept {
+    if (text.size() != 7 || text.front() != '#') {
+        return std::nullopt;
+    }
+    std::uint32_t value = 0;
+    for (std::size_t i = 1; i < text.size(); ++i) {
+        const char c = text[i];
+        const int digit = c >= '0' && c <= '9'   ? c - '0'
+                          : c >= 'a' && c <= 'f' ? c - 'a' + 10
+                          : c >= 'A' && c <= 'F' ? c - 'A' + 10
+                                                 : -1;
+        if (digit < 0) {
+            return std::nullopt;
+        }
+        value = value * 16 + static_cast<std::uint32_t>(digit);
+    }
+    return value;
+}
+
+Json PinToJson(const Pin& pin) {
+    Json object = Json::object();
+    const auto add = [&object](const char* key, const std::wstring& value) {
+        if (!value.empty()) {
+            object[key] = Narrow(value);
+        }
+    };
+    add("name", pin.name);
+    add("target", pin.target);
+    add("arguments", pin.arguments);
+    add("appUserModelId", pin.appUserModelId);
+    add("shortcut", pin.shortcut);
+    return object;
+}
+
+Json DefaultObject() {
+    const Config defaults;
+    Json root = Json::object();
+    root["barHeight"] = defaults.barHeight;
+    root["iconSize"] = defaults.iconSize;
+    root["startZoneWidth"] = defaults.startZoneWidth;
+    root["color"] = "auto";
+    root["pins"] = Json::array();
+    return root;
+}
+
+}  // namespace
+
+std::optional<Config> ParseConfig(std::string_view utf8) noexcept {
+    try {
+        const Json root = ParseObject(utf8);
+        if (root.is_discarded()) {
+            return std::nullopt;
+        }
+        Config config;
+        ReadInt(root, "barHeight", 30, 80, config.barHeight);
+        ReadInt(root, "iconSize", 16, 48, config.iconSize);
+        ReadInt(root, "startZoneWidth", 0, 200, config.startZoneWidth);
+        const auto color = root.find("color");
+        if (color != root.end() && color->is_string()) {
+            config.color = ParseColor(color->get<std::string>());
+        }
+        const auto pins = root.find("pins");
+        if (pins != root.end() && pins->is_array()) {
+            for (const Json& item : *pins) {
+                if (!item.is_object()) {
+                    continue;
+                }
+                Pin pin{ReadString(item, "name"), ReadString(item, "target"),
+                        ReadString(item, "arguments"), ReadString(item, "appUserModelId"),
+                        ReadString(item, "shortcut")};
+                if (pin.launchable()) {
+                    config.pins.push_back(std::move(pin));
+                }
+            }
+        }
+        return config;
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
+std::optional<std::string> ReplacePins(std::string_view existing,
+                                       const std::vector<Pin>& pins) noexcept {
+    try {
+        Json root = existing.empty() ? DefaultObject() : ParseObject(existing);
+        if (root.is_discarded()) {
+            return std::nullopt;
+        }
+        Json array = Json::array();
+        for (const Pin& pin : pins) {
+            array.push_back(PinToJson(pin));
+        }
+        root["pins"] = std::move(array);
+        return root.dump(2) + "\n";
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
+std::string DefaultConfigText() { return DefaultObject().dump(2) + "\n"; }
+
+}  // namespace seventaskbar
