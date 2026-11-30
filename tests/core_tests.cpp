@@ -46,6 +46,9 @@ void CommandLineTests() {
     const std::array<std::wstring_view, 1> restore{L"--restore"};
     Check(ParseCommandLine(restore).command == Command::Restore, "--restore");
 
+    const std::array<std::wstring_view, 1> settings{L"--settings"};
+    Check(ParseCommandLine(settings).command == Command::Settings, "--settings");
+
     const std::array<std::wstring_view, 1> unknown{L"--inconnu"};
     Check(ParseCommandLine(unknown).command == Command::Invalid, "argument inconnu");
 
@@ -683,6 +686,38 @@ void WallpaperTests() {
 
 }
 
+void SettingsTests() {
+    // Réglages réécrits ; épingles, clés inconnues et ordre gardés.
+    const std::string_view existing =
+        "{\"inconnue\": 7, \"backdrop\": \"clear\", \"pins\": "
+        "[{\"name\": \"Bloc\", \"target\": \"C:\\\\notepad.exe\"}]}";
+    Config settings;
+    settings.barHeight = 52;
+    settings.blur = true;
+    settings.blurRadius = 9;
+    settings.color = 0x2F8FFBu;
+    settings.labels = true;
+    const std::optional<std::string> text = ReplaceSettings(existing, settings);
+    const std::optional<Config> back = text ? ParseConfig(*text) : std::nullopt;
+    Check(back && back->barHeight == 52 && back->blur && back->blurRadius == 9 &&
+              back->color == 0x2F8FFBu && back->labels && back->pins.size() == 1 &&
+              back->pins[0].name == L"Bloc",
+          "reglages reecrits, epingles gardees");
+    Check(text && text->find("\"inconnue\": 7") != std::string::npos &&
+              text->find("\"inconnue\"") < text->find("\"backdrop\""),
+          "cle inconnue et ordre gardes");
+    Check(!ReplaceSettings("pas du json", settings), "fichier invalide non ecrase");
+
+    Config openShell;
+    openShell.openShellColor = true;
+    Check(ColorSetting(openShell) == "openshell" && ColorSetting(Config{}) == "auto" &&
+              ColorSetting(settings) == "#2F8FFB",
+          "valeur de color");
+    // Aller-retour complet des valeurs par défaut.
+    const std::optional<std::string> defaults = ReplaceSettings("", Config{});
+    Check(defaults && ParseConfig(*defaults) == Config{}, "aller-retour par defaut");
+}
+
 void ExampleConfigTests() {
     std::ifstream file(SEVENTASKBAR_EXAMPLE_CONFIG, std::ios::binary);
     std::string text{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
@@ -744,6 +779,7 @@ int main() {
     WallpaperTests();
     FullscreenTests();
     StartButtonTests();
+    SettingsTests();
     ExampleConfigTests();
     return failures == 0 ? 0 : 1;
 }

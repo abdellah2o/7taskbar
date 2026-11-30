@@ -13,6 +13,7 @@
 #include "core/command_line.h"
 #include "shell/startup.h"
 #include "ui/bar_window.h"
+#include "ui/settings_window.h"
 #include "win/handles.h"
 
 namespace {
@@ -110,6 +111,10 @@ int RunBar(HINSTANCE instance) noexcept {
 
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+        // Tab, Entrée et Échap dans la fenêtre des paramètres.
+        if (seventaskbar::SettingsWindow::PreTranslate(&message)) {
+            continue;
+        }
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }
@@ -134,6 +139,18 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR, _In
                 return seventaskbar::startup::SetEnabled(true) ? kExitOk : kExitError;
             case Command::DisableStartup:
                 return seventaskbar::startup::SetEnabled(false) ? kExitOk : kExitError;
+            case Command::Settings: {
+                // Dans la barre déjà lancée : ce processus lui cède le premier plan.
+                const HWND bar = FindWindowW(seventaskbar::kBarWindowClass, nullptr);
+                if (!bar) {
+                    MessageBoxW(nullptr, L"7taskbar n'est pas lancé.", L"7taskbar",
+                                MB_ICONINFORMATION | MB_OK);
+                    return kExitError;
+                }
+                AllowSetForegroundWindow(ASFW_ANY);
+                return PostMessageW(bar, seventaskbar::kShowSettingsMessage, 0, 0) ? kExitOk
+                                                                                    : kExitError;
+            }
             case Command::Invalid:
                 break;
         }

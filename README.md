@@ -11,6 +11,7 @@ Depuis M7 :
 - **Open-Shell** : la barre peut reprendre l'image du bouton Démarrer personnalisé d'Open-Shell et la couleur de son menu ([détails](docs/m1.md#image-du-bouton-démarrer-reprise-dopen-shell-30112026)) ;
 - **jeux en plein écran** : la barre reste cachée pendant la partie et revient avec la touche Windows ou à la fermeture du jeu ([détails](docs/m7.md#correctif--barre-invisible-avec-la-touche-windows-dans-un-jeu-plein-écran-30112026)) ;
 - correctifs : « Afficher le bureau » ne cache plus la barre, icônes des applications empaquetées sans liseré, nom de la connexion dans l'infobulle du réseau, indicateurs plus fins avec une ombre diffuse ;
+- **fenêtre Paramètres** : régler la barre sans éditeur de texte ([détails](docs/m7.md#fenêtre-paramètres-01122026)) ;
 - mémoire divisée par deux environ (45 Mo au démarrage, voir [flou.md](docs/flou.md#mémoire)).
 
 ## Utiliser
@@ -23,7 +24,7 @@ Si la barre de Windows ne revient pas :
 .\build\Release\7taskbar.exe --restore
 ```
 
-Clic droit sur la barre pour importer vos épingles de Windows ou ouvrir [`config.json`](docs/m4.md#configjson).
+Clic droit sur la barre → **Paramètres…** pour régler la barre sans éditeur de texte (ou `7taskbar.exe --settings`). Le même menu importe vos épingles de Windows ou ouvre [`config.json`](docs/m4.md#configjson).
 
 ## Commandes
 
@@ -33,8 +34,12 @@ Clic droit sur la barre pour importer vos épingles de Windows ou ouvrir [`confi
 | `7taskbar.exe --restore` | ferme la barre et rétablit celle de Windows |
 | `7taskbar.exe --enable-startup` | lance 7taskbar à l'ouverture de session |
 | `7taskbar.exe --disable-startup` | retire ce démarrage |
+| `7taskbar.exe --settings` | ouvre les paramètres de la barre lancée |
 
 ## config.json
+
+### La fenêtre Paramètres
+Clic droit sur la barre → **Paramètres…**, ou `7taskbar.exe --settings` : toutes les clés ci-dessous sauf les épingles, avec des listes déroulantes pour les choix fermés (fond, bouton Démarrer, couleur), des curseurs pour les nombres, des cases à cocher pour les options et le sélecteur de couleur de Windows pour une couleur personnalisée. Les réglages sans effet dans l'état choisi sont grisés (intensité du flou en mode net, par exemple). **Appliquer** ou **OK** enregistre et applique tout de suite ; les épingles, les clés inconnues et l'ordre du fichier sont gardés (les commentaires sont perdus, comme pour tout enregistrement par 7taskbar).
 
 ### Où il se trouve
 `%APPDATA%\7taskbar\config.json` (collez ce chemin dans l'Explorateur). Le fichier est créé au premier épinglage ou par le clic droit sur la barre → « Ouvrir config.json ». Il est relu automatiquement environ une seconde après chaque enregistrement : inutile de relancer 7taskbar.
@@ -156,7 +161,7 @@ L'exécutable est produit dans `build/Release/7taskbar.exe`.
 | M5 | Miniatures, Aero Peek | fait ([note](docs/m5.md)) |
 | M6 | Horloge, « Afficher le bureau », zone de notification | fait ([note](docs/m6.md), [étude](docs/tray-research.md)) |
 | M7 | Multi-moniteurs, DPI, démarrage, performances | fait, DPI et écrans non essayés ([note](docs/m7.md)) |
-| Après M7 | Fond réglable et vraie transparence, Open-Shell (bouton, couleur), jeux plein écran, correctifs, mémoire | fait ([flou](docs/flou.md), [Open-Shell](docs/m1.md), [plein écran](docs/m7.md), [zone de notification](docs/m6.md)) |
+| Après M7 | Fond réglable et vraie transparence, Open-Shell (bouton, couleur), jeux plein écran, fenêtre Paramètres, correctifs, mémoire | fait ([flou](docs/flou.md), [Open-Shell](docs/m1.md), [plein écran](docs/m7.md), [zone de notification](docs/m6.md)) |
 
 ## Originalité
 

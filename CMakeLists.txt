@@ -72,8 +72,9 @@ add_executable(7taskbar WIN32
     src/ui/peek_window.cpp
     src/ui/thumbnail_flyout.cpp
     src/ui/popup_menu.cpp
+    src/ui/settings_window.cpp
     src/7taskbar.manifest)
-target_link_libraries(7taskbar PRIVATE taskbar_render comctl32 iphlpapi oleaut32)
+target_link_libraries(7taskbar PRIVATE taskbar_render comctl32 comdlg32 iphlpapi oleaut32)
 
 # Surveillance : programme séparé, à côté de 7taskbar.exe, qui restaure la barre
 # native si 7taskbar est arrêté de force.
