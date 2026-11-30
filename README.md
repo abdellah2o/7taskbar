@@ -6,6 +6,13 @@ Une AppBar Win32 en C++20 qui vise à remplacer la barre des tâches de Windows 
 
 La barre remplace la barre native sur l'écran principal : bouton Démarrer, boutons regroupés par application, épingles, menus, glisser-déposer, miniatures avec aperçu, horloge, « Afficher le bureau » et indicateurs son, réseau et batterie. Les icônes des applications ne sont dans la barre qu'avec une [option expérimentale](docs/m6.md#hébergement-expérimental) ; sinon la flèche fait remonter la barre de Windows.
 
+Depuis M7 :
+- **fond réglable** : flou calculé par 7taskbar, d'intensité réglable, sur le fond d'écran et sur les fenêtres que l'on fait passer sous la barre, à la fréquence de l'écran ; ou vraie transparence nette ; le panneau des miniatures prend le même fond ([détails](docs/flou.md)) ;
+- **Open-Shell** : la barre peut reprendre l'image du bouton Démarrer personnalisé d'Open-Shell et la couleur de son menu ([détails](docs/m1.md#image-du-bouton-démarrer-reprise-dopen-shell-30112026)) ;
+- **jeux en plein écran** : la barre reste cachée pendant la partie et revient avec la touche Windows ou à la fermeture du jeu ([détails](docs/m7.md#correctif--barre-invisible-avec-la-touche-windows-dans-un-jeu-plein-écran-30112026)) ;
+- correctifs : « Afficher le bureau » ne cache plus la barre, icônes des applications empaquetées sans liseré, nom de la connexion dans l'infobulle du réseau, indicateurs plus fins avec une ombre diffuse ;
+- mémoire divisée par deux environ (45 Mo au démarrage, voir [flou.md](docs/flou.md#mémoire)).
+
 ## Utiliser
 
 Lancer `build/Release/7taskbar.exe`. Garder `7taskbar-garde.exe` dans le même dossier : il rétablit la barre de Windows si 7taskbar est arrêté de force. Pour quitter : clic droit sur la barre, ou **Ctrl+Alt+Maj+Q**. La barre de Windows est alors rétablie. Fermer TranslucentTB et les outils similaires avant.
@@ -75,10 +82,10 @@ Le dépôt contient [config.example.json](config.example.json) : toutes les clé
 
 | Clé | Défaut | Valeurs | Effet |
 |---|---|---|---|
-| `backdrop` | `"blur"` | `"blur"`, `"clear"` | `"blur"` : le fond d'écran est flouté derrière la barre. `"clear"` : le fond d'écran (ou la fenêtre derrière) se voit net. |
-| `blurRadius` | `4` | 0 à 64 | Intensité du flou de `"blur"` : 0 = net, 4 = léger, 12 = marqué, 32 et plus = très flou. Le flou est calculé sur l'image du fond d'écran ([détails et limites](docs/flou.md)). |
+| `backdrop` | `"blur"` | `"blur"`, `"clear"` | `"blur"` : ce qu'il y a derrière la barre est flouté, fond d'écran comme fenêtres que l'on fait passer dessous. `"clear"` : vraie transparence, ce qu'il y a derrière se voit net, en direct. Le panneau des miniatures prend le même fond. |
+| `blurRadius` | `4` | 0 à 64 | Intensité du flou de `"blur"` : 0 = net, 4 = léger, 12 = marqué, 32 et plus = très flou. Le flou est calculé par 7taskbar ; les fenêtres sous la barre sont reprises à la fréquence de l'écran ([détails, coût et limites](docs/flou.md)). |
 | `barOpacity` | `60` | 0 à 100 | Dose du verre dessiné par-dessus : teinte de couleur, assombrissement et reflet. 0 = aucun (seuls les liserés du haut restent), 100 = verre façon Aero. |
-| `color` | `"auto"` | `"auto"`, `"openshell"`, `"#RRGGBB"` | Teinte du verre. `"auto"` : couleur d'accentuation de Windows. `"openshell"` : la barre prend l'aspect du menu Démarrer d'Open-Shell, verre **opaque** dans la couleur choisie dans Open-Shell (« Menu glass color »), assombrie comme le menu ; `backdrop`, `blurRadius` et `barOpacity` sont alors ignorés. Si Open-Shell n'a pas de couleur personnalisée, couleur de Windows ; un changement dans Open-Shell est suivi en une seconde environ. `"#RRGGBB"` : couleur au choix, par exemple `"#2E6BC4"`. Visible seulement si `barOpacity` dépasse 0. |
+| `color` | `"auto"` | `"auto"`, `"openshell"`, `"#RRGGBB"` | Teinte du verre. `"auto"` : couleur d'accentuation de Windows. `"openshell"` : la barre prend l'aspect du menu Démarrer d'Open-Shell, verre **opaque** dans la couleur choisie dans Open-Shell (« Menu glass color »), assombrie comme le menu ; `backdrop`, `blurRadius` et `barOpacity` sont alors ignorés, pour la barre comme pour le panneau des miniatures. Si Open-Shell n'a pas de couleur personnalisée, couleur de Windows ; un changement dans Open-Shell est suivi en une seconde environ. `"#RRGGBB"` : couleur au choix, par exemple `"#2E6BC4"`. Visible seulement si `barOpacity` dépasse 0. |
 
 Exemples :
 - Barre totalement transparente : `"backdrop": "clear", "barOpacity": 0`.
@@ -149,10 +156,11 @@ L'exécutable est produit dans `build/Release/7taskbar.exe`.
 | M5 | Miniatures, Aero Peek | fait ([note](docs/m5.md)) |
 | M6 | Horloge, « Afficher le bureau », zone de notification | fait ([note](docs/m6.md), [étude](docs/tray-research.md)) |
 | M7 | Multi-moniteurs, DPI, démarrage, performances | fait, DPI et écrans non essayés ([note](docs/m7.md)) |
+| Après M7 | Fond réglable et vraie transparence, Open-Shell (bouton, couleur), jeux plein écran, correctifs, mémoire | fait ([flou](docs/flou.md), [Open-Shell](docs/m1.md), [plein écran](docs/m7.md), [zone de notification](docs/m6.md)) |
 
 ## Originalité
 
-Le code et les visuels sont originaux : tout est dessiné par code. Aucune image, icône, aucun son ni aucune ressource de Windows n'est extrait, copié ou embarqué. Les icônes des applications sont demandées à Windows à l'exécution. Le projet n'est ni affilié à Microsoft ni approuvé par Microsoft.
+Le code et les visuels sont originaux : tout est dessiné par code. Aucune image, icône, aucun son ni aucune ressource de Windows n'est extrait, copié ou embarqué. Les icônes des applications sont demandées à Windows à l'exécution. Avec `"startButton": "auto"`, l'image du bouton Démarrer est celle que l'utilisateur a choisie dans Open-Shell, lue à l'exécution : le projet n'en contient ni n'en distribue aucune. Le projet n'est ni affilié à Microsoft ni approuvé par Microsoft.
 
 ## Licence
 
