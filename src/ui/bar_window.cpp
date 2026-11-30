@@ -249,6 +249,24 @@ void BarWindow::StartEnforcing() noexcept {
     SetTimer(window_, kEnforceTimerId, kStartupEnforceIntervalMs, nullptr);
 }
 
+void BarWindow::KeepOnTop() noexcept {
+    if (!active_ || fullScreenAppOpen_ || !IsWindowVisible(window_)) {
+        return;
+    }
+    // Seules les fenêtres au-dessus de la barre sont parcourues : elles sont peu
+    // nombreuses tant qu'elle est à sa place.
+    int guard = 0;
+    for (HWND above = GetWindow(window_, GW_HWNDPREV); above && guard < 512;
+         above = GetWindow(above, GW_HWNDPREV), ++guard) {
+        if (IsWindowVisible(above) &&
+            (GetWindowLongPtrW(above, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0) {
+            SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            return;
+        }
+    }
+}
+
 void BarWindow::Deactivate() noexcept {
     if (!active_) {
         return;
@@ -506,6 +524,7 @@ void BarWindow::OnShellHook(WPARAM code, HWND target) noexcept {
             if (notification_) {
                 notification_->OnForegroundChanged(GetForegroundWindow());
             }
+            KeepOnTop();
             RefreshButtons();
             break;
         case HSHELL_REDRAW:
@@ -1298,6 +1317,7 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
                 OnFrame();
             }
             if (wParam == kSweepTimerId) {
+                KeepOnTop();
                 ReloadConfig();
                 // Diaporama et changements sans notification.
                 if (RefreshWallpaper()) {
