@@ -369,7 +369,12 @@ void BarWindow::Redraw() noexcept {
         visual.colorization = GlassColor();
         visual.strength = static_cast<float>(config_->config().barOpacity) / 100.0f;
         RECT window{};
-        if (config_->config().blur && wallpaper_ && GetWindowRect(window_, &window)) {
+        if (config_->config().openShellColor) {
+            // Comme le menu d'Open-Shell : opaque ; seuls les liserés du verre
+            // habituel sont gardés.
+            visual.menuGlass = GlassColor();
+            visual.strength = 0.0f;
+        } else if (config_->config().blur && wallpaper_ && GetWindowRect(window_, &window)) {
             visual.wallpaper = &*wallpaper_;
             visual.barLeft = window.left;
             visual.barTop = window.top;
@@ -646,7 +651,7 @@ void BarWindow::RefreshColorization() noexcept {
 void BarWindow::ApplyBackdrop() noexcept {
     // Flou calculé sur le fond d'écran ; s'il est illisible, flou de Windows ;
     // sans flou disponible, la barre reste simplement transparente.
-    if (config_->config().blur && !wallpaper_) {
+    if (config_->config().blur && !config_->config().openShellColor && !wallpaper_) {
         EnableBlurBehind(window_);
     } else {
         DisableBlurBehind(window_);
@@ -686,7 +691,8 @@ bool BarWindow::RefreshWallpaper() noexcept {
         return false;
     }
     const bool had = wallpaper_.has_value();
-    if (!config_->config().blur) {
+    // Le verre façon Open-Shell est opaque : pas de fond d'écran à lire.
+    if (!config_->config().blur || config_->config().openShellColor) {
         wallpaperKey_.clear();
         wallpaper_.reset();
         return had;
@@ -801,7 +807,8 @@ void BarWindow::ApplyConfig(const Config& previous) noexcept {
         RefreshStartImage();
     }
     RefreshOpenShellColor();
-    if (config.blur != previous.blur || config.blurRadius != previous.blurRadius) {
+    if (config.blur != previous.blur || config.blurRadius != previous.blurRadius ||
+        config.openShellColor != previous.openShellColor) {
         RefreshWallpaper();
         ApplyBackdrop();
     }

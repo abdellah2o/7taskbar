@@ -13,4 +13,12 @@ namespace seventaskbar {
 void PaintBarBackground(ID2D1DeviceContext* context, float width, float height, float line,
                         std::uint32_t colorization, float strength) noexcept;
 
+// Verre opaque façon menu d'Open-Shell (mode "color": "openshell") : la
+// couleur assombrie avec un dégradé vertical, plus clair en haut et en bas,
+// puis un reflet léger. Les liserés sont ajoutés par PaintBarBackground.
+// Mesure sur le menu d'Open-Shell (thème Windows 7, Windows 11) : opaque, sa
+// couleur vaut en moyenne environ 0,4 fois la couleur choisie.
+void PaintMenuGlass(ID2D1DeviceContext* context, float width, float height,
+                    std::uint32_t color) noexcept;
+
 }  // namespace seventaskbar

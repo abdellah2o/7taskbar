@@ -13,8 +13,38 @@ namespace {
 constexpr float kTintOpacity = 0.45f;
 // Part des liserés conservée quand le reste du verre est invisible.
 constexpr float kMinimumEdge = 0.4f;
+// Verre façon menu d'Open-Shell : assombrissement en haut, au milieu, en bas.
+constexpr float kMenuTop = 0.50f;
+constexpr float kMenuMiddle = 0.36f;
+constexpr float kMenuBottom = 0.42f;
 
 }  // namespace
+
+void PaintMenuGlass(ID2D1DeviceContext* context, float width, float height,
+                    std::uint32_t color) noexcept {
+    const auto shade = [color](float factor) {
+        const std::uint32_t c = ScaleColor(color, factor);
+        return D2D1::ColorF(static_cast<float>((c >> 16) & 0xFFu) / 255.0f,
+                            static_cast<float>((c >> 8) & 0xFFu) / 255.0f,
+                            static_cast<float>(c & 0xFFu) / 255.0f, 1.0f);
+    };
+    const D2D1_RECT_F bar = D2D1::RectF(0.0f, 0.0f, width, height);
+    const D2D1_GRADIENT_STOP body[] = {
+        {0.0f, shade(kMenuTop)},
+        {0.5f, shade(kMenuMiddle)},
+        {1.0f, shade(kMenuBottom)},
+    };
+    if (const auto gradient = VerticalGradient(context, 0.0f, height, body)) {
+        context->FillRectangle(bar, gradient.Get());
+    }
+    const D2D1_GRADIENT_STOP sheen[] = {
+        {0.0f, D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.10f)},
+        {1.0f, D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.02f)},
+    };
+    if (const auto gradient = VerticalGradient(context, 0.0f, height * 0.5f, sheen)) {
+        context->FillRectangle(D2D1::RectF(0.0f, 0.0f, width, height * 0.5f), gradient.Get());
+    }
+}
 
 void PaintBarBackground(ID2D1DeviceContext* context, float width, float height, float line,
                         std::uint32_t colorization, float strength) noexcept {

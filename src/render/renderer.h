@@ -6,6 +6,7 @@
 #include <wrl/client.h>
 
 #include <cstdint>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -23,6 +24,9 @@ struct BarVisual {
     int dpi = 96;
     std::uint32_t colorization = 0xFF3A6EA5u;
     float strength = 1.0f;  // opacité du verre, 0 à 1
+    // Mode "color": "openshell" : verre opaque façon menu d'Open-Shell, dans
+    // cette couleur (0xAARRGGBB) ; le fond d'écran n'est alors pas dessiné.
+    std::optional<std::uint32_t> menuGlass;
     // Flou calculé : la zone du fond d'écran lue autour de la barre, la position
     // de la barre sur l'écran et l'écart type en pixels (0 = net). Sans image,
     // le fond reste transparent.

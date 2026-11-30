@@ -27,4 +27,14 @@ constexpr std::uint32_t ColorRefToArgb(std::uint32_t colorRef) noexcept {
            ((colorRef >> 16) & 0xFFu);
 }
 
+// Assombrit une couleur 0xAARRGGBB (facteur de 0 à 1), alpha conservé.
+constexpr std::uint32_t ScaleColor(std::uint32_t argb, float factor) noexcept {
+    const auto channel = [argb, factor](int shift) {
+        const float value = static_cast<float>((argb >> shift) & 0xFFu) * factor + 0.5f;
+        return static_cast<std::uint32_t>(value < 0.0f ? 0.0f : value > 255.0f ? 255.0f : value)
+               << shift;
+    };
+    return (argb & 0xFF000000u) | channel(16) | channel(8) | channel(0);
+}
+
 }  // namespace seventaskbar
