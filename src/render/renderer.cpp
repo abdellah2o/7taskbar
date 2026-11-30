@@ -1,6 +1,8 @@
 #include "render/renderer.h"
 
 #include <iterator>
+#include <unordered_set>
+#include <utility>
 
 #include "core/color.h"
 
@@ -16,6 +18,7 @@ constexpr float kOrbRadiusRatio = 0.38f;
 }  // namespace
 
 void Renderer::Discard() noexcept {
+    iconCache_.clear();
     targetBitmap_.Reset();
     context_.Reset();
     d2dDevice_.Reset();
@@ -109,7 +112,7 @@ bool Renderer::Resize(int width, int height) noexcept {
     return CreateTargetBitmap();
 }
 
-bool Renderer::Draw(HWND window, int width, int height, const BarVisual& visual) noexcept {
+bool Renderer::Draw(HWND window, int width, int height, const BarVisual& visual) {
     if (width <= 0 || height <= 0) {
         return false;
     }
@@ -136,6 +139,7 @@ bool Renderer::Draw(HWND window, int width, int height, const BarVisual& visual)
                                       barHeight * 0.5f),
                         barHeight * kOrbRadiusRatio, visual.orb);
             }
+            PaintButtons(visual, line < 1.0f ? 1.0f : line);
             if (SUCCEEDED(context_->EndDraw()) && SUCCEEDED(swapChain_->Present(1, 0))) {
                 return true;
             }
@@ -143,6 +147,38 @@ bool Renderer::Draw(HWND window, int width, int height, const BarVisual& visual)
         Discard();
     }
     return false;
+}
+
+ID2D1Bitmap1* Renderer::IconBitmap(const IconImage& icon) {
+    const auto cached = iconCache_.find(icon.id);
+    if (cached != iconCache_.end()) {
+        return cached->second.Get();
+    }
+    const D2D1_BITMAP_PROPERTIES1 properties = D2D1::BitmapProperties1(
+        D2D1_BITMAP_OPTIONS_NONE,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+    ComPtr<ID2D1Bitmap1> bitmap;
+    if (FAILED(context_->CreateBitmap(D2D1::SizeU(icon.width, icon.height),
+                                      icon.pixels.data(), icon.width * 4, properties,
+                                      &bitmap))) {
+        return nullptr;
+    }
+    return iconCache_.emplace(icon.id, std::move(bitmap)).first->second.Get();
+}
+
+void Renderer::PaintButtons(const BarVisual& visual, float line) {
+    std::unordered_set<std::uint64_t> used;
+    for (const ButtonVisual& button : visual.buttons) {
+        ID2D1Bitmap1* bitmap = nullptr;
+        if (button.icon) {
+            bitmap = IconBitmap(*button.icon);
+            used.insert(button.icon->id);
+        }
+        DrawTaskButton(context_.Get(), button, bitmap, visual.iconSize, line);
+    }
+    // Libère les icônes des boutons disparus.
+    std::erase_if(iconCache_,
+                  [&used](const auto& entry) { return !used.contains(entry.first); });
 }
 
 void Renderer::FillVerticalGradient(const D2D1_RECT_F& rect, const D2D1_GRADIENT_STOP* stops,

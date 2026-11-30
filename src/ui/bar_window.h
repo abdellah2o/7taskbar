@@ -2,10 +2,14 @@
 
 #include <windows.h>
 
+#include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <vector>
 
 #include "appbar/appbar.h"
 #include "render/renderer.h"
+#include "ui/task_list.h"
 
 namespace seventaskbar {
 
@@ -36,13 +40,28 @@ private:
     bool IsInStartZone(int x, int y) const noexcept;
     void SetOrbState(bool hover, bool pressed) noexcept;
 
+    int Dpi() const noexcept;
+    int IconSize() const noexcept;
+    std::vector<Rect> ButtonRects() const;
+    // Fenêtre du bouton sous le point, ou nullptr.
+    HWND TaskAt(int x, int y) const noexcept;
+    // Relit les fenêtres du système et redessine si quelque chose a changé.
+    void RefreshTasks() noexcept;
+    void OnShellHook(WPARAM code, HWND target) noexcept;
+    void SetButtonState(HWND hover, HWND pressed) noexcept;
+
     HWND window_ = nullptr;
     AppBar appBar_;
     Renderer renderer_;
     UINT taskbarCreatedMessage_ = 0;
+    UINT shellHookMessage_ = 0;
+    std::unique_ptr<TaskList> tasks_;
+    HWND hoverTask_ = nullptr;
+    HWND pressedTask_ = nullptr;
     std::uint32_t colorization_ = 0xFF3A6EA5u;
     bool active_ = false;
     bool positioning_ = false;
+    bool refreshing_ = false;
     bool fullScreenAppOpen_ = false;
     int startupTicksLeft_ = 0;
     bool orbHover_ = false;

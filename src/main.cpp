@@ -1,5 +1,6 @@
 #include <windows.h>
 
+#include <objbase.h>
 #include <shellapi.h>
 
 #include <memory>
@@ -68,6 +69,20 @@ int RunBar(HINSTANCE instance) noexcept {
     }
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         return kExitOk;
+    }
+
+    // Nécessaire aux icônes et aux bureaux virtuels ; libéré après la barre.
+    const struct ComApartment {
+        const HRESULT result = CoInitializeEx(
+            nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        ~ComApartment() {
+            if (SUCCEEDED(result)) {
+                CoUninitialize();
+            }
+        }
+    } com;
+    if (FAILED(com.result)) {
+        return kExitError;
     }
 
     seventaskbar::BarWindow bar;

@@ -1,0 +1,50 @@
+#pragma once
+
+#include <windows.h>
+
+#include <wincodec.h>
+#include <wrl/client.h>
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace seventaskbar {
+
+// Icône en pixels BGRA à alpha prémultiplié, indépendante du périphérique.
+struct IconImage {
+    std::uint64_t id = 0;  // unique, sert de clé au cache du rendu
+    unsigned width = 0;
+    unsigned height = 0;
+    std::vector<std::uint32_t> pixels;
+};
+
+using IconPtr = std::shared_ptr<const IconImage>;
+
+// Où l'icône d'une fenêtre doit être cherchée. COM doit être initialisé.
+struct WindowIdentity {
+    bool packaged = false;  // application empaquetée (UWP, MSIX)
+    std::wstring appUserModelId;
+    std::wstring executablePath;
+};
+
+WindowIdentity IdentifyWindow(HWND window);
+
+// Icône fournie par la fenêtre ou sa classe, ou nullptr.
+HICON QueryWindowIcon(HWND window) noexcept;
+
+class IconLoader {
+public:
+    IconLoader() noexcept;
+
+    IconPtr FromIcon(HICON icon);
+    // `parsingName` : chemin, ou shell:AppsFolder\<AUMID>.
+    IconPtr FromShellItem(const std::wstring& parsingName, int size);
+
+private:
+    Microsoft::WRL::ComPtr<IWICImagingFactory> factory_;
+    std::uint64_t nextId_ = 1;
+};
+
+}  // namespace seventaskbar

@@ -2,11 +2,14 @@
 #include <cstdio>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 #include "core/color.h"
 #include "core/command_line.h"
 #include "core/geometry.h"
+#include "core/layout.h"
 #include "core/restore_state.h"
+#include "core/tasks.h"
 
 using namespace seventaskbar;
 
@@ -83,6 +86,67 @@ void ColorTests() {
           "teinte depuis ARGB");
 }
 
+void EligibilityTests() {
+    WindowTraits normal;
+    normal.visible = true;
+    Check(IsTaskbarWindow(normal), "fenetre ordinaire");
+
+    const auto with = [&normal](bool WindowTraits::* field, bool value) {
+        WindowTraits w = normal;
+        w.*field = value;
+        return w;
+    };
+    Check(!IsTaskbarWindow(with(&WindowTraits::visible, false)), "invisible");
+    Check(!IsTaskbarWindow(with(&WindowTraits::cloaked, true)), "cloaked");
+    Check(!IsTaskbarWindow(with(&WindowTraits::onCurrentDesktop, false)),
+          "autre bureau virtuel");
+    Check(!IsTaskbarWindow(with(&WindowTraits::toolWindow, true)), "fenetre outil");
+    Check(!IsTaskbarWindow(with(&WindowTraits::hasOwner, true)), "avec proprietaire");
+    Check(!IsTaskbarWindow(with(&WindowTraits::noActivate, true)), "non activable");
+
+    WindowTraits owned = with(&WindowTraits::hasOwner, true);
+    owned.appWindow = true;
+    Check(IsTaskbarWindow(owned), "proprietaire mais WS_EX_APPWINDOW");
+    owned.toolWindow = true;
+    Check(!IsTaskbarWindow(owned), "fenetre outil exclue malgre WS_EX_APPWINDOW");
+}
+
+void SyncOrderTests() {
+    using List = std::vector<int>;
+    Check(SyncOrder(List{}, List{1, 2}) == List{1, 2}, "premiers boutons");
+    Check(SyncOrder(List{1, 2, 3}, List{3, 2, 1}) == List{1, 2, 3},
+          "l'ordre Z ne deplace pas les boutons");
+    Check(SyncOrder(List{1, 2, 3}, List{4, 3, 1}) == List{1, 3, 4},
+          "fermeture et ouverture");
+    Check(SyncOrder(List{1}, List{2, 2}) == List{2}, "doublon ignore");
+}
+
+void ClickTests() {
+    Check(DecideClick(false, false, true) == ClickAction::Activate, "activer");
+    Check(DecideClick(true, false, true) == ClickAction::Minimize, "reduire l'active");
+    Check(DecideClick(true, false, false) == ClickAction::Activate, "non reductible");
+    Check(DecideClick(false, true, true) == ClickAction::Restore, "restaurer");
+    Check(DecideClick(true, true, true) == ClickAction::Restore,
+          "reduite mais au premier plan");
+}
+
+void LayoutTests() {
+    const auto two = LayoutButtons(70, 1920, 50, 2, 63, 3);
+    Check(two.size() == 2 && two[0] == Rect{70, 0, 133, 50} &&
+              two[1] == Rect{136, 0, 199, 50},
+          "largeur preferee");
+    const auto many = LayoutButtons(0, 100, 50, 4, 63, 4);
+    Check(many.size() == 4 && many[0] == Rect{0, 0, 22, 50} && many[3].right <= 100,
+          "boutons retrecis");
+    Check(LayoutButtons(0, 100, 50, 0, 63, 3).empty(), "aucun bouton");
+    Check(LayoutButtons(100, 100, 50, 2, 63, 3).empty(), "aucune place");
+
+    Check(HitTest(two, 70, 0) == std::optional<std::size_t>{0}, "bord gauche inclus");
+    Check(!HitTest(two, 133, 10), "bord droit exclu / espace");
+    Check(HitTest(two, 198, 49) == std::optional<std::size_t>{1}, "second bouton");
+    Check(!HitTest(two, 80, 50), "sous la barre");
+}
+
 }  // namespace
 
 int main() {
@@ -90,5 +154,9 @@ int main() {
     GeometryTests();
     RestoreStateTests();
     ColorTests();
+    EligibilityTests();
+    SyncOrderTests();
+    ClickTests();
+    LayoutTests();
     return failures == 0 ? 0 : 1;
 }

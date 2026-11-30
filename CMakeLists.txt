@@ -31,13 +31,18 @@ add_executable(7taskbar WIN32
     src/appbar/appbar.cpp
     src/appbar/native_taskbar.cpp
     src/appbar/watchdog.cpp
+    src/render/buttons.cpp
     src/render/glass.cpp
     src/render/orb.cpp
     src/render/renderer.cpp
+    src/shell/icons.cpp
+    src/shell/window_actions.cpp
+    src/shell/window_query.cpp
     src/ui/bar_window.cpp
+    src/ui/task_list.cpp
     src/7taskbar.manifest)
 target_link_libraries(7taskbar PRIVATE taskbar_core
-    user32 shell32 ole32 dwmapi d3d11 dxgi d2d1 dcomp)
+    user32 gdi32 shell32 ole32 propsys windowscodecs dwmapi d3d11 dxgi d2d1 dcomp)
 
 if(SEVENTASKBAR_BUILD_TESTS)
     enable_testing()
