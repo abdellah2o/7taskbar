@@ -115,6 +115,12 @@ private:
     // que l'image, son réglage, la position de la barre ou le flou ont changé.
     // Renvoie true si le fond a changé.
     bool RefreshWallpaper() noexcept;
+    // Une fenêtre passe-t-elle sous la barre (bords visibles) ?
+    bool WindowBehindBar(const Rect& bar) const noexcept;
+    // Vraie transparence : tant qu'une fenêtre passe sous la barre, la bande est
+    // recapturée régulièrement (barre retirée des captures le temps de la
+    // sienne) ; sinon, le fond d'écran suffit. Renvoie true si le fond a changé.
+    bool RefreshBehind() noexcept;
     int BlurSigma() const noexcept;
     // Relit l'image du bouton Démarrer d'Open-Shell si son réglage a changé.
     // Renvoie true si l'image affichée a pu changer.
@@ -131,6 +137,8 @@ private:
     std::unique_ptr<NotificationArea> notification_;
     // Fond d'écran de tout l'écran, partagé avec le panneau des miniatures.
     std::shared_ptr<const WallpaperStrip> wallpaper_;
+    // Capture de ce qu'il y a sous la barre, quand une fenêtre y passe.
+    std::shared_ptr<const WallpaperStrip> behind_;
     std::wstring wallpaperKey_;  // ce qui a servi à la dernière lecture
     IconPtr startImage_;
     // Couleur du menu d'Open-Shell, relue chaque seconde si "color": "openshell".

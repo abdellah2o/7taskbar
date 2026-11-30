@@ -2,6 +2,7 @@
 
 #include <windowsx.h>
 
+#include <dwmapi.h>
 #include <shellapi.h>
 
 #include <algorithm>
@@ -13,11 +14,13 @@
 #include "appbar/native_taskbar.h"
 #include "core/geometry.h"
 #include "core/layout.h"
+#include "core/wallpaper_layout.h"
 #include "render/glass.h"
 #include "render/metrics.h"
 #include "shell/accent.h"
 #include "shell/apps.h"
 #include "shell/openshell_button.h"
+#include "shell/screen_capture.h"
 #include "shell/startup.h"
 #include "shell/window_actions.h"
 #include "ui/popup_menu.h"
@@ -40,6 +43,9 @@ constexpr UINT kSweepIntervalMs = 1000;
 constexpr UINT_PTR kFrameTimerId = 3;
 // Tant qu'une fenêtre plein écran existe : suivi du premier plan.
 constexpr UINT_PTR kFullscreenTimerId = 4;
+// Fenêtre sous la barre : vérification et capture, une dizaine de fois par seconde.
+constexpr UINT_PTR kBehindTimerId = 5;
+constexpr UINT kBehindIntervalMs = 100;
 constexpr UINT kFullscreenIntervalMs = 100;
 constexpr UINT kFrameIntervalMs = 15;
 // Une pulsation d'une seconde reste fluide à 30 images par seconde.
@@ -229,6 +235,7 @@ bool BarWindow::Activate() noexcept {
     shellHookMessage_ = RegisterWindowMessageW(L"SHELLHOOK");
     RegisterShellHookWindow(window_);
     SetTimer(window_, kSweepTimerId, kSweepIntervalMs, nullptr);
+    SetTimer(window_, kBehindTimerId, kBehindIntervalMs, nullptr);
 
     RefreshOpenShellColor();
     RefreshColorization();
@@ -385,6 +392,7 @@ void BarWindow::Deactivate() noexcept {
     KillTimer(window_, kSweepTimerId);
     KillTimer(window_, kFrameTimerId);
     KillTimer(window_, kFullscreenTimerId);
+    KillTimer(window_, kBehindTimerId);
     animating_ = false;
     DeregisterShellHookWindow(window_);
     UnregisterHotKey(window_, kQuitHotKeyId);
@@ -469,7 +477,7 @@ void BarWindow::Redraw() noexcept {
             visual.menuGlass = GlassColor();
             visual.strength = 0.0f;
         } else if (config_->config().blur && wallpaper_ && GetWindowRect(window_, &window)) {
-            visual.wallpaper = wallpaper_.get();
+            visual.wallpaper = behind_ ? behind_.get() : wallpaper_.get();
             visual.barLeft = window.left;
             visual.barTop = window.top;
             visual.blurSigma = static_cast<float>(BlurSigma());
@@ -774,6 +782,94 @@ bool BarWindow::RefreshStartImage() noexcept {
     }
     startImageKey_ = std::move(key);
     startImage_ = LoadOpenShellButton();
+    return true;
+}
+
+bool BarWindow::WindowBehindBar(const Rect& bar) const noexcept {
+    struct Search {
+        Rect bar;
+        DWORD self;
+        bool found;
+    } search{bar, GetCurrentProcessId(), false};
+    EnumWindows(
+        [](HWND window, LPARAM parameter) -> BOOL {
+            auto& s = *reinterpret_cast<Search*>(parameter);
+            if (!IsWindowVisible(window) || IsIconic(window)) {
+                return TRUE;
+            }
+            DWORD process = 0;
+            GetWindowThreadProcessId(window, &process);
+            const LONG_PTR style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+            BOOL cloaked = FALSE;
+            DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked));
+            if (process == s.self || cloaked || (style & WS_EX_TRANSPARENT) != 0) {
+                return TRUE;
+            }
+            wchar_t name[32] = {};
+            GetClassNameW(window, name, static_cast<int>(std::size(name)));
+            if (lstrcmpW(name, L"Progman") == 0 || lstrcmpW(name, L"WorkerW") == 0) {
+                return TRUE;
+            }
+            // Bords visibles : le rectangle d'une fenêtre agrandie déborde de ses
+            // bordures invisibles sous la barre.
+            RECT rect{};
+            if (FAILED(DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &rect,
+                                             sizeof(rect))) &&
+                !GetWindowRect(window, &rect)) {
+                return TRUE;
+            }
+            const Rect visible{rect.left, rect.top, rect.right, rect.bottom};
+            if (Intersect(visible, s.bar).right > Intersect(visible, s.bar).left) {
+                s.found = true;
+                return FALSE;
+            }
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&search));
+    return search.found;
+}
+
+bool BarWindow::RefreshBehind() noexcept {
+    const Config* config = config_ ? &config_->config() : nullptr;
+    RECT window{};
+    const bool wanted = active_ && config && config->blur && !config->openShellColor &&
+                        !belowFullscreen_ && wallpaper_ && GetWindowRect(window_, &window);
+    const Rect bar{window.left, window.top, window.right, window.bottom};
+    if (!wanted || !WindowBehindBar(bar)) {
+        const bool had = behind_ != nullptr;
+        behind_.reset();
+        return had;
+    }
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (!GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTOPRIMARY), &info)) {
+        return false;
+    }
+    // La barre et, au-dessus, de quoi nourrir le flou.
+    const int margin = 3 * BlurSigma();
+    const Rect area = Intersect({bar.left, bar.top - margin, bar.right, bar.bottom},
+                                {info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right,
+                                 info.rcMonitor.bottom});
+    // Retirée des captures le temps que le compositeur ait redessiné l'écran sans
+    // elle, puis remise : elle reste dans les captures de l'utilisateur.
+    if (!SetWindowDisplayAffinity(window_, WDA_EXCLUDEFROMCAPTURE)) {
+        return false;
+    }
+    DwmFlush();
+    std::optional<WallpaperStrip> strip = CaptureScreen(area);
+    SetWindowDisplayAffinity(window_, WDA_NONE);
+    if (!strip) {
+        return false;
+    }
+    // Rien n'a bougé derrière : on garde l'image (et son flou déjà calculé).
+    if (behind_ && behind_->area == strip->area && behind_->pixels == strip->pixels) {
+        return false;
+    }
+    try {
+        behind_ = std::make_shared<const WallpaperStrip>(std::move(*strip));
+    } catch (...) {
+        return false;
+    }
     return true;
 }
 
@@ -1500,6 +1596,9 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             }
             if (wParam == kFullscreenTimerId) {
                 UpdateFullscreenLayer();
+            }
+            if (wParam == kBehindTimerId && RefreshBehind()) {
+                Redraw();
             }
             if (wParam == kSweepTimerId) {
                 UpdateFullscreenLayer();  // plein écran que Windows n'a pas signalé
