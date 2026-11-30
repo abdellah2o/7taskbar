@@ -212,6 +212,34 @@ bool ButtonList::RefreshIcon(HWND window, int iconSize) {
     return false;
 }
 
+bool ButtonList::RefreshTitles() {
+    bool changed = false;
+    for (BarButton& button : buttons_) {
+        if (button.closing) {
+            continue;
+        }
+        std::wstring title;
+        if (!button.model.windows.empty()) {
+            // La fenêtre active du groupe, sinon la première.
+            WindowId shown = button.model.windows.front();
+            if (std::find(button.model.windows.begin(), button.model.windows.end(),
+                          ToWindowId(activeWindow_)) != button.model.windows.end()) {
+                shown = ToWindowId(activeWindow_);
+            }
+            // Sans message envoyé : une application bloquée ne bloque pas.
+            wchar_t text[200] = {};
+            const int length = InternalGetWindowText(ToWindow(shown), text,
+                                                     static_cast<int>(std::size(text)));
+            title.assign(text, static_cast<std::size_t>(std::max(0, length)));
+        }
+        if (title != button.title) {
+            button.title = std::move(title);
+            changed = true;
+        }
+    }
+    return changed;
+}
+
 void ButtonList::ReloadIcons(int iconSize) {
     for (BarButton& button : buttons_) {
         button.icon.reset();
@@ -327,25 +355,27 @@ void ButtonList::SetHover(std::uint64_t id) noexcept {
 
 void ButtonList::Move(std::size_t from, std::size_t to) { MoveItem(buttons_, from, to); }
 
-bool ButtonList::Animate(float elapsedMs, std::chrono::steady_clock::time_point now) {
-    bool animating = false;
+FrameNeed ButtonList::Animate(float elapsedMs,
+                              std::chrono::steady_clock::time_point now) {
+    bool smooth = false;
+    bool pulsing = false;
     for (BarButton& button : buttons_) {
         button.hover.Step(elapsedMs, kHoverFadeInMs, kHoverFadeOutMs);
         button.presence.Step(elapsedMs, kOpenMs, kCloseMs);
         button.slide = Decay(button.slide, elapsedMs, kSlideTauMs);
-        animating = animating || button.hover.moving() || button.presence.moving() ||
-                    button.slide != 0.0f;
+        smooth = smooth || button.hover.moving() || button.presence.moving() ||
+                 button.slide != 0.0f;
         if (button.attentionSince) {
             const std::chrono::duration<float, std::milli> since =
                 now - *button.attentionSince;
             // Une image de plus à la fin, pour figer l'orange à son maximum.
-            animating = animating || since.count() < kAttentionDurationMs + 50.0f;
+            pulsing = pulsing || since.count() < kAttentionDurationMs + 50.0f;
         }
     }
     std::erase_if(buttons_, [](const BarButton& b) {
         return b.closing && b.presence.value <= 0.0f;
     });
-    return animating;
+    return smooth ? FrameNeed::Smooth : pulsing ? FrameNeed::Slow : FrameNeed::None;
 }
 
 }  // namespace seventaskbar

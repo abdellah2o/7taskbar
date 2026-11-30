@@ -1,6 +1,7 @@
 #include "render/flyout_paint.h"
 
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 
 #include "core/geometry.h"
@@ -129,6 +130,7 @@ bool GlowText::Prepare(int dpi) noexcept {
             format_->SetTrimming(&trimming, ellipsis.Get());
         }
         formatDpi_ = dpi;
+        cache_.clear();
     }
     return true;
 }
@@ -153,14 +155,66 @@ void GlowText::Draw(ID2D1DeviceContext* context, const std::wstring& text,
     }
     format_->SetTextAlignment(align == TextAlign::Center ? DWRITE_TEXT_ALIGNMENT_CENTER
                                                          : DWRITE_TEXT_ALIGNMENT_LEADING);
+    const float margin = std::ceil(LineWidth(dpi) * 2.0f);
+    const auto width = static_cast<UINT32>(std::max(1.0f, std::ceil(box.right - box.left)));
+    const auto height = static_cast<UINT32>(std::max(1.0f, std::ceil(box.bottom - box.top)));
+    try {
+        ComPtr<ID2D1Device> device;
+        context->GetDevice(&device);
+        if (device != cacheDevice_) {
+            cache_.clear();
+            cacheDevice_ = device;
+        }
+        ComPtr<ID2D1Bitmap> bitmap;
+        for (const Cached& entry : cache_) {
+            if (entry.width == width && entry.height == height && entry.align == align &&
+                entry.text == text) {
+                bitmap = entry.bitmap;
+                break;
+            }
+        }
+        if (!bitmap) {
+            ComPtr<ID2D1BitmapRenderTarget> offscreen;
+            const D2D1_SIZE_F size =
+                D2D1::SizeF(static_cast<float>(width) + 2.0f * margin,
+                            static_cast<float>(height) + 2.0f * margin);
+            if (FAILED(context->CreateCompatibleRenderTarget(size, &offscreen))) {
+                return;
+            }
+            offscreen->BeginDraw();
+            offscreen->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
+            Render(offscreen.Get(), text,
+                   D2D1::RectF(margin, margin, margin + static_cast<float>(width),
+                               margin + static_cast<float>(height)),
+                   dpi);
+            if (FAILED(offscreen->EndDraw()) || FAILED(offscreen->GetBitmap(&bitmap))) {
+                return;
+            }
+            if (cache_.size() >= 48) {
+                cache_.clear();
+            }
+            cache_.push_back({text, width, height, align, bitmap});
+        }
+        // Position entière : le texte reste net.
+        const float x = std::floor(box.left) - margin;
+        const float y = std::floor(box.top) - margin;
+        const D2D1_SIZE_F size = bitmap->GetSize();
+        context->DrawBitmap(bitmap.Get(),
+                            D2D1::RectF(x, y, x + size.width, y + size.height));
+    } catch (...) {
+    }
+}
+
+void GlowText::Render(ID2D1RenderTarget* target, const std::wstring& text,
+                      const D2D1_RECT_F& box, int dpi) noexcept {
     ComPtr<ID2D1SolidColorBrush> brush;
-    if (FAILED(context->CreateSolidColorBrush(Black(0.16f), &brush))) {
+    if (FAILED(target->CreateSolidColorBrush(Black(0.16f), &brush))) {
         return;
     }
     const UINT32 length = static_cast<UINT32>(text.size());
     const float line = LineWidth(dpi);
     // Lueur sombre : le texte répété tout autour, à faible opacité.
-    context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+    target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     for (int ring = 1; ring <= 2; ++ring) {
         const float d = line * static_cast<float>(ring);
         for (int dx = -1; dx <= 1; ++dx) {
@@ -171,15 +225,15 @@ void GlowText::Draw(ID2D1DeviceContext* context, const std::wstring& text,
                         box.top + static_cast<float>(dy) * d,
                         box.right + static_cast<float>(dx) * d,
                         box.bottom + static_cast<float>(dy) * d);
-                    context->DrawText(text.c_str(), length, format_.Get(), shifted,
-                                      brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                    target->DrawText(text.c_str(), length, format_.Get(), shifted,
+                                     brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
                 }
             }
         }
     }
     brush->SetColor(White(1.0f));
-    context->DrawText(text.c_str(), length, format_.Get(), box, brush.Get(),
-                      D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    target->DrawText(text.c_str(), length, format_.Get(), box, brush.Get(),
+                     D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
 void PaintFlyout(ID2D1DeviceContext* context, const FlyoutVisual& visual, float width,

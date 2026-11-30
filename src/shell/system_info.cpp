@@ -81,19 +81,33 @@ SystemStatusReader::SystemStatusReader() noexcept {
                      IID_PPV_ARGS(&audio_));
 }
 
+bool SystemStatusReader::ReadVolume(float& level, BOOL& muted) noexcept {
+    if (!volume_) {
+        ComPtr<IMMDevice> device;
+        if (!audio_ ||
+            FAILED(audio_->GetDefaultAudioEndpoint(eRender, eConsole, &device)) ||
+            FAILED(device->Activate(
+                __uuidof(IAudioEndpointVolume), CLSCTX_INPROC_SERVER, nullptr,
+                reinterpret_cast<void**>(volume_.GetAddressOf())))) {
+            return false;
+        }
+    }
+    if (FAILED(volume_->GetMasterVolumeLevelScalar(&level)) ||
+        FAILED(volume_->GetMute(&muted))) {
+        volume_.Reset();  // périphérique retiré : nouvel essai au prochain passage
+        return false;
+    }
+    return true;
+}
+
 SystemStatus SystemStatusReader::Read() noexcept {
     SystemStatus status;
-    // La sortie par défaut peut changer : elle est redemandée à chaque lecture.
-    ComPtr<IMMDevice> device;
-    ComPtr<IAudioEndpointVolume> volume;
+    if (reads_ % 5 == 0) {
+        volume_.Reset();
+    }
     float level = 0.0f;
     BOOL muted = FALSE;
-    if (audio_ && SUCCEEDED(audio_->GetDefaultAudioEndpoint(eRender, eConsole, &device)) &&
-        SUCCEEDED(device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_INPROC_SERVER,
-                                   nullptr,
-                                   reinterpret_cast<void**>(volume.GetAddressOf()))) &&
-        SUCCEEDED(volume->GetMasterVolumeLevelScalar(&level)) &&
-        SUCCEEDED(volume->GetMute(&muted))) {
+    if (ReadVolume(level, muted)) {
         status.hasAudio = true;
         status.muted = muted != FALSE;
         status.volume = static_cast<int>(std::lround(level * 100.0f));

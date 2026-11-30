@@ -66,7 +66,10 @@ public:
     bool OnNotify(NMHDR* header) noexcept;
     // Une autre fenêtre est passée au premier plan.
     void OnForegroundChanged(HWND foreground) noexcept;
+    // Garde l'hôte devant la barre de Windows ; l'arrête si elle a disparu.
     void EnforceHost() noexcept;
+    // L'Explorateur a redémarré : relance l'hébergement s'il est demandé.
+    void RestartHost() noexcept;
 
     // Diagnostic en lecture seule pour les essais.
     LRESULT Query(UINT message, std::size_t index) const noexcept;

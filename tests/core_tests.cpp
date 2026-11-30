@@ -550,6 +550,27 @@ void TrayConfigTests() {
           "options de la zone de notification");
 }
 
+void LabelAndStartupTests() {
+    const std::vector<ButtonSize> sizes{{1.0f, 200, 50}, {1.0f, 50, 50}, {1.0f, 200, 50}};
+    const auto wide = LayoutButtons(0, 1000, 50, sizes, 0);
+    Check(wide[0].right == 200 && wide[1] == Rect{200, 0, 250, 50} && wide[2].right == 450,
+          "libelles a leur largeur");
+    const auto squeezed = LayoutButtons(0, 300, 50, sizes, 0);
+    Check(squeezed[0].right == 125 && squeezed[1].right - squeezed[1].left == 50 &&
+              squeezed[2].right == 300,
+          "les libelles retrecissent d'abord");
+    const auto tiny = LayoutButtons(0, 90, 50, sizes, 0);
+    Check(tiny[0].right == 30 && tiny[2].right == 90, "puis tout retrecit");
+
+    Check(ParseConfig("{\"labels\": true}")->labels && !Config{}.labels,
+          "option des libelles");
+    const std::array<std::wstring_view, 1> on{L"--enable-startup"};
+    const std::array<std::wstring_view, 1> off{L"--disable-startup"};
+    Check(ParseCommandLine(on).command == Command::EnableStartup &&
+              ParseCommandLine(off).command == Command::DisableStartup,
+          "demarrage avec Windows");
+}
+
 }  // namespace
 
 int main() {
@@ -572,5 +593,6 @@ int main() {
     TrayProtocolTests();
     RightZoneTests();
     TrayConfigTests();
+    LabelAndStartupTests();
     return failures == 0 ? 0 : 1;
 }

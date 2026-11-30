@@ -43,4 +43,11 @@ bool Restore() noexcept;
 
 bool HasSavedState() noexcept;
 
+// Réapplique le réglage d'origine de la dernière restauration réussie. Windows
+// n'enregistre pas ce réglage tout de suite : après un plantage de l'Explorateur,
+// il peut revenir au masquage automatique alors que tout avait été restauré.
+// Réservé à --restore, demandé par l'utilisateur. Sans effet si un état est
+// encore en attente ou si aucune restauration n'a eu lieu.
+bool ReapplyLastRestored() noexcept;
+
 }  // namespace seventaskbar::native_taskbar

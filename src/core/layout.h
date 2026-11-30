@@ -11,38 +11,69 @@
 
 namespace seventaskbar {
 
-// Place les boutons entre `left` et `right`, sur toute la hauteur. `presence`
-// vaut 1 par bouton, moins pendant qu'il apparaît ou disparaît : il occupe alors
-// cette fraction de sa largeur. Si tout ne tient pas à la largeur préférée, les
-// boutons rétrécissent tous d'autant. Les valeurs sont en pixels.
+struct ButtonSize {
+    float presence = 1.0f;  // moins de 1 pendant l'apparition ou la disparition
+    int preferred = 0;      // largeur souhaitée
+    int minimum = 0;        // en dessous, ne rétrécit qu'en dernier recours
+};
+
+// Place les boutons entre `left` et `right`, sur toute la hauteur. Un bouton
+// occupe la fraction `presence` de sa largeur. Si tout ne tient pas, ceux qui
+// sont plus larges que leur minimum (les libellés) rétrécissent d'abord ; au-delà,
+// tous rétrécissent dans la même proportion. Les valeurs sont en pixels.
 inline std::vector<Rect> LayoutButtons(int left, int right, int height,
-                                       const std::vector<float>& presence,
-                                       int preferredWidth, int gap) {
+                                       const std::vector<ButtonSize>& sizes, int gap) {
     std::vector<Rect> buttons;
-    if (presence.empty() || right <= left) {
+    if (sizes.empty() || right <= left) {
         return buttons;
     }
     float total = 0.0f;
-    for (const float p : presence) {
-        total += p;
+    float preferred = 0.0f;
+    float minimum = 0.0f;
+    for (const ButtonSize& s : sizes) {
+        total += s.presence;
+        preferred += s.presence * static_cast<float>(s.preferred);
+        minimum += s.presence * static_cast<float>(std::min(s.minimum, s.preferred));
     }
-    float width = static_cast<float>(preferredWidth);
-    if (total > 0.0f) {
-        const float gaps = static_cast<float>(gap) * std::max(0.0f, total - 1.0f);
-        width = std::min(
-            width, std::floor((static_cast<float>(right - left) - gaps) / total));
+    const float gaps = static_cast<float>(gap) * std::max(0.0f, total - 1.0f);
+    const float available = static_cast<float>(right - left) - gaps;
+    // Part du surplus au-delà du minimum que l'on peut garder, puis échelle.
+    float keep = 1.0f;
+    float scale = 1.0f;
+    if (preferred > available) {
+        if (minimum <= available && preferred > minimum) {
+            keep = (available - minimum) / (preferred - minimum);
+        } else {
+            keep = 0.0f;
+            scale = minimum > 0.0f ? std::max(0.0f, available / minimum) : 0.0f;
+        }
     }
-    width = std::max(1.0f, width);
 
-    buttons.reserve(presence.size());
+    buttons.reserve(sizes.size());
     float x = static_cast<float>(left);
-    for (const float p : presence) {
-        const float next = x + width * p;
+    for (const ButtonSize& s : sizes) {
+        const float low = static_cast<float>(std::min(s.minimum, s.preferred));
+        const float width = std::max(
+            1.0f,
+            std::floor((low + (static_cast<float>(s.preferred) - low) * keep) * scale));
+        const float next = x + width * s.presence;
         buttons.push_back({static_cast<int>(std::lround(x)), 0,
                            static_cast<int>(std::lround(next)), height});
-        x = next + static_cast<float>(gap) * p;
+        x = next + static_cast<float>(gap) * s.presence;
     }
     return buttons;
+}
+
+// Tous les boutons à la même largeur.
+inline std::vector<Rect> LayoutButtons(int left, int right, int height,
+                                       const std::vector<float>& presence,
+                                       int preferredWidth, int gap) {
+    std::vector<ButtonSize> sizes;
+    sizes.reserve(presence.size());
+    for (const float p : presence) {
+        sizes.push_back({p, preferredWidth, preferredWidth});
+    }
+    return LayoutButtons(left, right, height, sizes, gap);
 }
 
 // Index du rectangle contenant le point (bords droit et bas exclus).

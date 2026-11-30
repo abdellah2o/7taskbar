@@ -37,6 +37,22 @@ std::filesystem::path StatePath() {
     return std::filesystem::path(folder.get()) / L"7taskbar" / L"native-taskbar.state";
 }
 
+// Contrôle peu coûteux, fait plusieurs fois par seconde : le contenu a été
+// vérifié à l'écriture.
+bool StateFileExists() noexcept {
+    try {
+        static const std::filesystem::path path = StatePath();
+        return !path.empty() &&
+               GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+    } catch (...) {
+        return false;
+    }
+}
+
+std::filesystem::path LastRestoredPath(const std::filesystem::path& statePath) {
+    return statePath.parent_path() / L"native-taskbar.last";
+}
+
 std::optional<RestoreState> ReadState(const std::filesystem::path& path) {
     const HANDLE raw = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
                                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -155,6 +171,26 @@ bool HasSavedState() noexcept {
     }
 }
 
+bool ReapplyLastRestored() noexcept {
+    try {
+        const MutexLock lock(kStateMutexName, kStateLockTimeoutMs);
+        const std::filesystem::path path = StatePath();
+        if (!lock.owned() || !FindNative() || path.empty() || ReadState(path)) {
+            return false;
+        }
+        const std::optional<RestoreState> last = ReadState(LastRestoredPath(path));
+        if (!last) {
+            return true;  // 7taskbar n'a jamais rien modifié
+        }
+        if (QueryAppBarState() != last->appBarState) {
+            ApplyAppBarState(last->appBarState);
+        }
+        return QueryAppBarState() == last->appBarState;
+    } catch (...) {
+        return false;
+    }
+}
+
 bool Hide() noexcept {
     try {
         const MutexLock lock(kStateMutexName, kStateLockTimeoutMs);
@@ -181,7 +217,7 @@ bool Hide() noexcept {
 
 void EnforceHidden() noexcept {
     const MutexLock lock(kStateMutexName, 0);
-    if (!lock.owned() || !HasSavedState()) {
+    if (!lock.owned() || !StateFileExists()) {
         return;
     }
     const UINT state = QueryAppBarState();
@@ -213,9 +249,9 @@ bool Restore() noexcept {
         if (QueryAppBarState() != saved->appBarState) {
             return false;
         }
-        std::error_code error;
-        std::filesystem::remove(path, error);
-        return !error;
+        // L'état est conservé sous un autre nom pour ReapplyLastRestored.
+        return MoveFileExW(path.c_str(), LastRestoredPath(path).c_str(),
+                           MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
     } catch (...) {
         return false;
     }

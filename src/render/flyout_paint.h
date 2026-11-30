@@ -39,6 +39,19 @@ public:
 
 private:
     bool Prepare(int dpi) noexcept;
+    void Render(ID2D1RenderTarget* target, const std::wstring& text, const D2D1_RECT_F& box,
+                int dpi) noexcept;
+
+    // Lignes déjà dessinées avec leur lueur.
+    struct Cached {
+        std::wstring text;
+        UINT32 width = 0;
+        UINT32 height = 0;
+        TextAlign align = TextAlign::Left;
+        Microsoft::WRL::ComPtr<ID2D1Bitmap> bitmap;
+    };
+    std::vector<Cached> cache_;
+    Microsoft::WRL::ComPtr<ID2D1Device> cacheDevice_;
 
     Microsoft::WRL::ComPtr<IDWriteFactory> factory_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> format_;

@@ -11,6 +11,7 @@
 #include "appbar/native_taskbar.h"
 #include "appbar/watchdog.h"
 #include "core/command_line.h"
+#include "shell/startup.h"
 #include "ui/bar_window.h"
 #include "win/handles.h"
 
@@ -25,6 +26,9 @@ constexpr int kExitError = 1;
 constexpr int kExitBadArguments = 2;
 
 constexpr DWORD kCloseTimeoutMs = 5000;
+// À l'ouverture de session, la barre de Windows peut ne pas exister encore.
+constexpr int kShellWaitAttempts = 240;
+constexpr DWORD kShellWaitDelayMs = 250;
 
 struct LocalMemoryFreer {
     void operator()(void* memory) const noexcept { LocalFree(memory); }
@@ -85,6 +89,12 @@ int RunBar(HINSTANCE instance) noexcept {
         return kExitError;
     }
 
+    for (int attempt = 0;
+         attempt < kShellWaitAttempts && !seventaskbar::native_taskbar::FindNative();
+         ++attempt) {
+        Sleep(kShellWaitDelayMs);
+    }
+
     seventaskbar::BarWindow bar;
     if (!bar.Create(instance)) {
         return kExitError;
@@ -114,9 +124,16 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR, _In
         switch (commandLine.command) {
             case Command::Run:
                 return RunBar(instance);
-            case Command::Restore:
+            case Command::Restore: {
                 StopRunningInstance();
-                return seventaskbar::native_taskbar::Restore() ? kExitOk : kExitError;
+                namespace native = seventaskbar::native_taskbar;
+                return native::Restore() && native::ReapplyLastRestored() ? kExitOk
+                                                                          : kExitError;
+            }
+            case Command::EnableStartup:
+                return seventaskbar::startup::SetEnabled(true) ? kExitOk : kExitError;
+            case Command::DisableStartup:
+                return seventaskbar::startup::SetEnabled(false) ? kExitOk : kExitError;
             case Command::Watchdog:
                 return seventaskbar::watchdog::Run(commandLine.parentHandle,
                                                    commandLine.readyHandle);

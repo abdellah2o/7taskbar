@@ -33,7 +33,7 @@ bool Renderer::Draw(HWND window, int width, int height, const BarVisual& visual,
                     barHeight * kOrbRadiusRatio, visual.orb);
         }
         PaintNotificationArea(context, visual.notification, visual.dpi, text);
-        PaintButtons(context, visual, line);
+        PaintButtons(context, visual, line, text);
     });
 }
 
@@ -55,7 +55,7 @@ ID2D1Bitmap1* Renderer::IconBitmap(ID2D1DeviceContext* context, const IconImage&
 }
 
 void Renderer::PaintButtons(ID2D1DeviceContext* context, const BarVisual& visual,
-                            float line) {
+                            float line, GlowText& text) {
     std::unordered_set<std::uint64_t> used;
     for (const ButtonVisual& button : visual.buttons) {
         ID2D1Bitmap1* bitmap = nullptr;
@@ -63,7 +63,7 @@ void Renderer::PaintButtons(ID2D1DeviceContext* context, const BarVisual& visual
             bitmap = IconBitmap(context, *button.icon);
             used.insert(button.icon->id);
         }
-        DrawTaskButton(context, button, bitmap, visual.iconSize, line);
+        DrawTaskButton(context, button, bitmap, visual.iconSize, line, &text, visual.dpi);
     }
     // Icônes hébergées de la zone de notification : 16 unités.
     const float trayIconSize = static_cast<float>((16 * visual.dpi + 48) / 96);

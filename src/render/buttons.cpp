@@ -94,15 +94,16 @@ void DrawAttention(ID2D1DeviceContext* context, const D2D1_RECT_F& frame, float 
                    float level) noexcept {
     const D2D1_ROUNDED_RECT shape = Rounded(Inset(frame, line), line * 2.0f);
     const D2D1_GRADIENT_STOP orange[] = {
-        {0.0f, D2D1::ColorF(1.0f, 0.78f, 0.42f, 0.85f * level)},
-        {0.5f, D2D1::ColorF(0.93f, 0.47f, 0.07f, 0.80f * level)},
-        {1.0f, D2D1::ColorF(1.0f, 0.62f, 0.12f, 0.90f * level)},
+        {0.0f, D2D1::ColorF(1.0f, 0.78f, 0.42f, 0.85f)},
+        {0.5f, D2D1::ColorF(0.93f, 0.47f, 0.07f, 0.80f)},
+        {1.0f, D2D1::ColorF(1.0f, 0.62f, 0.12f, 0.90f)},
     };
     if (const auto brush = VerticalGradient(context, frame.top, frame.bottom, orange)) {
+        brush->SetOpacity(level);
         context->FillRoundedRectangle(shape, brush.Get());
     }
     const D2D1_GRADIENT_STOP core[] = {
-        {0.0f, D2D1::ColorF(1.0f, 0.93f, 0.62f, 0.75f * level)},
+        {0.0f, D2D1::ColorF(1.0f, 0.93f, 0.62f, 0.75f)},
         {1.0f, D2D1::ColorF(1.0f, 0.75f, 0.25f, 0.0f)},
     };
     const float width = frame.right - frame.left;
@@ -110,6 +111,7 @@ void DrawAttention(ID2D1DeviceContext* context, const D2D1_RECT_F& frame, float 
     if (const auto brush = RadialGradient(
             context, D2D1::Point2F(frame.left + width * 0.5f, frame.bottom), width * 0.6f,
             height * 0.75f, core)) {
+        brush->SetOpacity(level);
         context->FillRoundedRectangle(shape, brush.Get());
     }
 }
@@ -124,54 +126,64 @@ void DrawHalo(ID2D1DeviceContext* context, const D2D1_RECT_F& frame, float line,
 
     // Voile coloré sur tout le bouton.
     const D2D1_GRADIENT_STOP wash[] = {
-        {0.0f, Tinted(color, 0.10f * strength)},
-        {1.0f, Tinted(color, 0.30f * strength)},
+        {0.0f, Tinted(color, 0.10f)},
+        {1.0f, Tinted(color, 0.30f)},
     };
     if (const auto brush = VerticalGradient(context, frame.top, frame.bottom, wash)) {
+        brush->SetOpacity(strength);
         context->FillRoundedRectangle(shape, brush.Get());
     }
     // Lumière colorée, centrée près du bas.
     const D2D1_GRADIENT_STOP glow[] = {
-        {0.0f, Tinted(color, 0.95f * strength)},
-        {0.45f, Tinted(color, 0.55f * strength)},
+        {0.0f, Tinted(color, 0.95f)},
+        {0.45f, Tinted(color, 0.55f)},
         {1.0f, Tinted(color, 0.0f)},
     };
     const D2D1_POINT_2F focus = D2D1::Point2F(x, frame.bottom - height * 0.12f);
     if (const auto brush =
             RadialGradient(context, focus, width * 0.85f, height * 0.95f, glow)) {
+        brush->SetOpacity(strength);
         context->FillRoundedRectangle(shape, brush.Get());
     }
     // Cœur presque blanc.
     const D2D1_GRADIENT_STOP core[] = {
-        {0.0f, White(0.65f * strength)},
+        {0.0f, White(0.65f)},
         {1.0f, White(0.0f)},
     };
     if (const auto brush =
             RadialGradient(context, focus, width * 0.38f, height * 0.40f, core)) {
+        brush->SetOpacity(strength);
         context->FillRoundedRectangle(shape, brush.Get());
     }
 }
 
-void DrawIcon(ID2D1DeviceContext* context, const ButtonVisual& button,
-              const D2D1_RECT_F& frame, ID2D1Bitmap1* icon, int iconSize,
-              float line) noexcept {
+// Renvoie l'abscisse du bord droit de l'icône.
+float DrawIcon(ID2D1DeviceContext* context, const ButtonVisual& button,
+               const D2D1_RECT_F& frame, ID2D1Bitmap1* icon, int iconSize,
+               float line) noexcept {
     // L'icône rétrécit avec le bouton ; enfoncée, elle descend d'un filet.
     const float size = std::min(static_cast<float>(iconSize),
                                 std::max(1.0f, frame.right - frame.left - line * 4.0f));
     const float shift = button.pressed ? line : 0.0f;
-    const float x = std::floor((frame.left + frame.right - size) * 0.5f) + shift;
+    // Avec un libellé, l'icône est à gauche ; sinon centrée.
+    const float x = (button.label.empty()
+                         ? std::floor((frame.left + frame.right - size) * 0.5f)
+                         : frame.left + line * 6.0f) +
+                    shift;
     const float y = std::floor((static_cast<float>(button.bounds.top + button.bounds.bottom) -
                                 size) *
                                0.5f) +
                     shift;
     context->DrawBitmap(icon, D2D1::RectF(x, y, x + size, y + size), 1.0f,
                         D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+    return x + size;
 }
 
 }  // namespace
 
 void DrawTaskButton(ID2D1DeviceContext* context, const ButtonVisual& button,
-                    ID2D1Bitmap1* icon, int iconSize, float line) noexcept {
+                    ID2D1Bitmap1* icon, int iconSize, float line, GlowText* text,
+                    int dpi) noexcept {
     D2D1_RECT_F frame = D2D1::RectF(static_cast<float>(button.bounds.left),
                                     static_cast<float>(button.bounds.top) + line,
                                     static_cast<float>(button.bounds.right),
@@ -216,8 +228,17 @@ void DrawTaskButton(ID2D1DeviceContext* context, const ButtonVisual& button,
                        opacity * (button.active || button.hover > 0.5f ? 1.0f : 0.75f));
     }
 
+    float textLeft = frame.left + line * 6.0f;
     if (icon) {
-        DrawIcon(context, button, frame, icon, iconSize, line);
+        textLeft = DrawIcon(context, button, frame, icon, iconSize, line) + line * 5.0f;
+    }
+    const float textRight = frame.right - line * 6.0f;
+    if (text && !button.label.empty() && textRight - textLeft > line * 12.0f) {
+        const float shift = button.pressed ? line : 0.0f;
+        text->Draw(context, button.label,
+                   D2D1::RectF(textLeft, frame.top + shift, textRight,
+                               frame.bottom + shift),
+                   dpi);
     }
 }
 

@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "app_ids.h"
+#include "appbar/native_taskbar.h"
 #include "core/geometry.h"
 
 namespace seventaskbar {
@@ -132,8 +133,23 @@ void NotificationArea::RefreshHostIcons() noexcept {
 }
 
 void NotificationArea::EnforceHost() noexcept {
-    if (tray_) {
-        tray_->Place(BarRect());
+    if (!tray_) {
+        return;
+    }
+    if (!native_taskbar::FindNative()) {
+        StopHost();
+        if (host_.redraw) {
+            host_.redraw();
+        }
+        return;
+    }
+    tray_->Place(BarRect());
+}
+
+void NotificationArea::RestartHost() noexcept {
+    StopHost();
+    if (wantHost_) {
+        StartHost();
     }
 }
 

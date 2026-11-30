@@ -10,6 +10,8 @@ enum class Command {
     Run,       // lancement normal
     Restore,   // --restore : rétablir la barre native puis quitter
     Watchdog,  // --watchdog <processus> <évènement> : usage interne
+    EnableStartup,   // --enable-startup : lancer avec Windows, puis quitter
+    DisableStartup,  // --disable-startup
     Invalid,   // argument inconnu
 };
 

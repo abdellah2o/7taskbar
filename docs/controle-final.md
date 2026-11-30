@@ -1,0 +1,49 @@
+# Contrôle final
+
+À faire à la main : ce sont les points que les essais automatiques n'ont pas couverts. Fermer TranslucentTB avant de commencer.
+
+En cas de problème : `Ctrl+Alt+Maj+Q` pour quitter, puis au besoin :
+
+```powershell
+& ".\build\Release\7taskbar.exe" --restore
+```
+
+## 1. Ressemblance avec Windows 7 (à l'œil)
+- [ ] Barre, orbe, boutons, bouton actif, effet de pile.
+- [ ] Halo : couleur et déplacement avec la souris.
+- [ ] Animations : ouverture et fermeture d'un bouton, glisser-déposer, miniatures.
+- [ ] Délais des miniatures et de l'aperçu (valeurs estimées).
+
+## 2. Usage réel
+- [ ] Une journée d'utilisation avec vos applications habituelles.
+- [ ] Une application lancée en administrateur : bouton, clic, réduction, miniature.
+- [ ] Une application du Store : miniature et aperçu.
+- [ ] Un dialogue modal (« Enregistrer sous ») : clic sur le bouton de l'application.
+- [ ] Une application qui ne répond plus : la barre doit rester réactive.
+- [ ] Une application qui clignote (message reçu).
+- [ ] Un second bureau virtuel : seules ses fenêtres ont un bouton.
+- [ ] Une application web installée (Chrome ou Edge) : bouton distinct, épinglage.
+- [ ] Vidéo et jeu en plein écran : la barre passe derrière.
+
+## 3. Affichage
+- [ ] Changer l'échelle (125 % → 150 % → 125 %) : taille de la barre, netteté des icônes et du texte, miniatures.
+- [ ] Changer la résolution.
+- [ ] Brancher un second écran si possible : barre sur le principal, rien sur l'autre ; changer d'écran principal.
+- [ ] Changer la couleur d'accentuation pendant que la barre tourne.
+
+## 4. Système
+- [ ] Activer « Démarrer avec Windows », fermer la session, la rouvrir : la barre doit apparaître.
+- [ ] Éteindre Windows avec la barre active, rallumer, **sans** lancer 7taskbar : la barre de Windows doit être normale. Sinon lancer `--restore` et le signaler.
+- [ ] Mise en veille puis reprise.
+- [ ] Couper le son, débrancher le réseau, passer sur batterie : indicateurs et infobulles.
+- [ ] Brancher un casque : le volume affiché doit suivre en quelques secondes.
+
+## 5. Menus et réglages
+- [ ] « Ouvrir config.json » et « Quitter 7taskbar » dans le menu.
+- [ ] Maj+clic sur un bouton (nouvelle instance) ; « Réduire » et « Restaurer ».
+- [ ] Assez de fenêtres d'une même application pour obtenir la liste au lieu des miniatures.
+
+## 6. Icônes hébergées (expérimental, `"experimentalTrayHost": true`)
+- [ ] Vos applications habituelles : icônes présentes, clic gauche, menu au clic droit.
+- [ ] Des notifications arrivent toujours.
+- [ ] Après désactivation, la zone de notification de Windows est complète.

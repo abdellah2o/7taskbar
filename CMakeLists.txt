@@ -35,6 +35,7 @@ add_library(taskbar_render STATIC
     src/render/bar_background.cpp
     src/render/buttons.cpp
     src/render/flyout_paint.cpp
+    src/render/gradients.cpp
     src/render/notification_paint.cpp
     src/render/orb.cpp
     src/render/surface.cpp
@@ -53,6 +54,7 @@ add_executable(7taskbar WIN32
     src/render/renderer.cpp
     src/shell/apps.cpp
     src/shell/config_store.cpp
+    src/shell/startup.cpp
     src/shell/system_info.cpp
     src/shell/window_actions.cpp
     src/shell/window_query.cpp

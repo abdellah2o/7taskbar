@@ -35,7 +35,8 @@ public:
     void Discard() noexcept;
 
 private:
-    void PaintButtons(ID2D1DeviceContext* context, const BarVisual& visual, float line);
+    void PaintButtons(ID2D1DeviceContext* context, const BarVisual& visual, float line,
+                      GlowText& text);
     // Bitmap Direct2D d'une icône, créé au premier usage.
     ID2D1Bitmap1* IconBitmap(ID2D1DeviceContext* context, const IconImage& icon);
 

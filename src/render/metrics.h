@@ -12,6 +12,9 @@ inline constexpr int kStartZoneWidthDip = 56;
 inline constexpr int kButtonWidthDip = 56;
 inline constexpr int kButtonGapDip = 1;
 inline constexpr int kIconSizeDip = 32;
+// Mode libellés.
+inline constexpr int kLabelIconSizeDip = 24;
+inline constexpr int kLabelButtonWidthDip = 160;
 // Rayon de l'orbe rapporté à la hauteur : laisse la place au halo de survol.
 inline constexpr float kOrbRadiusRatio = 0.38f;
 

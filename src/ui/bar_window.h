@@ -112,6 +112,7 @@ private:
     std::uint64_t pressedButton_ = 0;
     std::chrono::steady_clock::time_point lastFrame_{};
     int cursorX_ = 0;
+    int iconPixels_ = 0;  // taille à laquelle les icônes ont été chargées
     int startupTicksLeft_ = 0;
     bool active_ = false;
     bool positioning_ = false;
@@ -119,6 +120,7 @@ private:
     int ownBroadcasts_ = 0;    // TaskbarCreated que nous avons nous-mêmes envoyés
     bool listBusy_ = false;  // une opération sur la liste est en cours
     bool animating_ = false;
+    bool slowFrames_ = false;
     bool fullScreenAppOpen_ = false;
     bool orbHover_ = false;
     bool orbPressed_ = false;
