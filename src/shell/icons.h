@@ -25,6 +25,11 @@ struct IconImage {
 
 using IconPtr = std::shared_ptr<const IconImage>;
 
+// Identifiant d'image nouveau, unique dans tout le processus. Toute source
+// d'IconImage (boutons, icônes hébergées, bouton Démarrer) doit l'utiliser : le
+// cache du rendu est commun, deux images de même identifiant s'y confondraient.
+std::uint64_t NewIconId() noexcept;
+
 // Où l'icône d'une fenêtre doit être cherchée. COM doit être initialisé.
 struct WindowIdentity {
     bool packaged = false;  // application empaquetée (UWP, MSIX)
@@ -49,7 +54,6 @@ public:
 
 private:
     Microsoft::WRL::ComPtr<IWICImagingFactory> factory_;
-    std::uint64_t nextId_ = 1;
 };
 
 }  // namespace seventaskbar
