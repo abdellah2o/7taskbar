@@ -1,0 +1,17 @@
+{
+  "barHeight": 40,
+  "iconSize": 28,
+  "startZoneWidth": 56,
+  "startButton": "auto",
+  "color": "auto",
+  "backdrop": "blur",
+  "barOpacity": 60,
+  "blurRadius": 4,
+  "labels": false,
+  "thumbnails": true,
+  "aeroPeek": true,
+  "systemIcons": true,
+  "experimentalTrayHost": false,
+  "trayVisibleIcons": 4,
+  "pins": []
+}
