@@ -10,8 +10,10 @@
 
 #include "app_ids.h"
 #include "core/layout.h"
+#include "core/wallpaper_layout.h"
 #include "render/glass.h"
 #include "render/metrics.h"
+#include "shell/screen_capture.h"
 #include "shell/window_actions.h"
 
 namespace seventaskbar {
@@ -80,20 +82,25 @@ bool ThumbnailFlyout::Create(HINSTANCE instance, SourceProvider provider) noexce
     const BOOL disabled = TRUE;
     DwmSetWindowAttribute(window_, DWMWA_TRANSITIONS_FORCEDISABLED, &disabled,
                           sizeof(disabled));
+    // Le panneau peut-il être retiré des captures ? Il ne l'est que pendant la
+    // sienne (CaptureBehind) : il reste visible dans celles de l'utilisateur.
+    excludedFromCapture_ = SetWindowDisplayAffinity(window_, WDA_EXCLUDEFROMCAPTURE) != FALSE;
+    SetWindowDisplayAffinity(window_, WDA_NONE);
     peek_.Create(instance);  // sans lui, les miniatures restent utilisables
     return true;
 }
 
 void ThumbnailFlyout::SetStyle(const FlyoutStyle& style) noexcept {
-    const bool blurChanged = style.systemBlur != style_.systemBlur || !styled_;
     try {
         style_ = style;
     } catch (...) {
         return;
     }
-    if (window_ && blurChanged) {
+    const bool systemBlur = style_.computedBlur && !excludedFromCapture_ && !style_.wallpaper;
+    if (window_ && (systemBlur != systemBlur_ || !styled_)) {
         styled_ = true;
-        if (style_.systemBlur) {
+        systemBlur_ = systemBlur;
+        if (systemBlur) {
             EnableBlurBehind(window_);
         } else {
             DisableBlurBehind(window_);
@@ -170,6 +177,36 @@ void ThumbnailFlyout::OnIntentChanged() noexcept {
     }
 }
 
+void ThumbnailFlyout::CaptureBehind(const Rect& screen, int slide) noexcept {
+    behind_.reset();
+    if (!excludedFromCapture_ || !style_.computedBlur || style_.menuGlass) {
+        return;
+    }
+    // La zone du panneau, sa course de glissement et de quoi nourrir le flou,
+    // sans descendre sur la barre.
+    const int margin = 3 * static_cast<int>(std::ceil(style_.blurSigma));
+    const Rect& panel = layout_.panel;
+    const Rect area = Intersect({panel.left - margin, panel.top - margin, panel.right + margin,
+                                 std::min(panel.bottom + slide + margin, source_.barTop)},
+                                screen);
+    // Déjà affiché (passage d'un bouton à l'autre) : retiré des captures le
+    // temps que le compositeur ait redessiné l'écran sans lui.
+    const bool shown = IsWindowVisible(window_) != FALSE;
+    if (shown) {
+        SetWindowDisplayAffinity(window_, WDA_EXCLUDEFROMCAPTURE);
+        DwmFlush();
+    }
+    try {
+        if (std::optional<WallpaperStrip> strip = CaptureScreen(area)) {
+            behind_ = std::make_shared<const WallpaperStrip>(std::move(*strip));
+        }
+    } catch (...) {
+    }
+    if (shown) {
+        SetWindowDisplayAffinity(window_, WDA_NONE);
+    }
+}
+
 bool ThumbnailFlyout::Open(std::uint64_t button) noexcept {
     if (busy_) {
         return false;
@@ -215,6 +252,7 @@ bool ThumbnailFlyout::Open(std::uint64_t button) noexcept {
                     const int slide = static_cast<int>(std::lround(
                         (1.0f - opening_) * static_cast<float>(ScaleDip(kOpenSlideDip, dpi))));
                     const Rect& panel = layout_.panel;
+                    CaptureBehind(screen, ScaleDip(kOpenSlideDip, dpi));
                     SetWindowPos(window_, HWND_TOPMOST, panel.left, panel.top + slide,
                                  panel.right - panel.left, panel.bottom - panel.top,
                                  SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -235,6 +273,7 @@ bool ThumbnailFlyout::Open(std::uint64_t button) noexcept {
 }
 
 void ThumbnailFlyout::Close() noexcept {
+    behind_.reset();
     peekIntent_.Dismiss();
     UpdatePeek();
     if (window_) {
@@ -325,10 +364,12 @@ void ThumbnailFlyout::Redraw() noexcept {
         RECT screen{};
         GetWindowRect(window_, &screen);  // position réelle, glissement compris
         surface_.Draw(window_, width, height, [&](ID2D1DeviceContext* context) {
-            if (!style_.menuGlass && style_.wallpaper) {
-                visual.backdrop = backdrop_.Get(context, surface_.generation(),
-                                                style_.wallpaper.get(), style_.blurSigma,
-                                                screen.left, screen.top, width, height);
+            const WallpaperStrip* behind =
+                behind_ ? behind_.get() : style_.wallpaper.get();
+            if (!style_.menuGlass && style_.computedBlur && behind) {
+                visual.backdrop = backdrop_.Get(context, surface_.generation(), behind,
+                                                style_.blurSigma, screen.left, screen.top,
+                                                width, height);
             }
             PaintFlyout(context, visual, static_cast<float>(width),
                         static_cast<float>(height), text_);

@@ -37,9 +37,12 @@ struct FlyoutStyle {
     // Fond identique à celui de la barre.
     float strength = 1.0f;  // barOpacity, 0 à 1
     std::optional<std::uint32_t> menuGlass;  // mode "openshell"
-    std::shared_ptr<const WallpaperStrip> wallpaper;  // flou calculé
+    // Flou calculé ("backdrop": "blur") : ce qu'il y a derrière le panneau,
+    // capturé à l'ouverture ; à défaut, le fond d'écran ; en dernier recours,
+    // le flou de Windows.
+    bool computedBlur = false;
+    std::shared_ptr<const WallpaperStrip> wallpaper;
     float blurSigma = 0.0f;  // pixels
-    bool systemBlur = false;  // flou de Windows, en secours
 };
 
 // La fenêtre de verre des miniatures et son aperçu. La barre lui indique le
@@ -81,6 +84,9 @@ private:
 
     void OnIntentChanged() noexcept;
     bool Open(std::uint64_t button) noexcept;
+    // Capture ce qu'il y a derrière le panneau (`screen` : l'écran ; `slide` :
+    // course du glissement d'ouverture, en pixels).
+    void CaptureBehind(const Rect& screen, int slide) noexcept;
     void Close() noexcept;
     void ArmTimers() noexcept;
     void OnDeadline() noexcept;
@@ -99,6 +105,11 @@ private:
     SourceProvider provider_;
     FlyoutStyle style_;
     bool styled_ = false;  // SetStyle déjà appelé (flou du système appliqué)
+    bool systemBlur_ = false;
+    // Le panneau peut être retiré des captures : on peut capturer ce qu'il y a
+    // derrière lui même quand il est déjà affiché.
+    bool excludedFromCapture_ = false;
+    std::shared_ptr<const WallpaperStrip> behind_;  // capture à l'ouverture
     CompositionSurface surface_;
     BackdropCache backdrop_;
     GlowText text_;
