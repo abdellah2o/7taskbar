@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "core/animation.h"
@@ -98,6 +99,11 @@ private:
     void OnLeftUp(int x, int y) noexcept;
     void UpdateDrag(int x) noexcept;
     void EndDrag() noexcept;
+    // Abscisse de chaque bouton, puis glissement de ceux qui ont changé de place
+    // (sauf `skip`). Lèvent une exception si la mémoire manque.
+    std::vector<std::pair<std::uint64_t, int>> ButtonLefts() const;
+    void SlideFrom(const std::vector<std::pair<std::uint64_t, int>>& before,
+                   std::uint64_t skip);
 
     void ClickButton(std::uint64_t id, bool newInstance) noexcept;
     void LaunchNewInstance(std::uint64_t id) noexcept;

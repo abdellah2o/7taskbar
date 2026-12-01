@@ -352,6 +352,41 @@ void PinTests() {
     MoveItem(buttons, 1, 0);
     Check(PinsInOrder(buttons) == std::vector<Pin>{b, a}, "apres deplacement");
 
+    // Épingles d'abord.
+    {
+        std::vector<Button> mixed;
+        ApplyPinsFirst(mixed, {a}, next);
+        SyncButtons(mixed, {Win(1, L"c.exe"), Win(2, L"d.exe")}, next);
+        Check(Describe(mixed) == List{L"*A:", L"c.exe:1,", L"d.exe:2,"},
+              "ordre de depart");
+        // Épingler d. : il devient la dernière épingle.
+        mixed[2].pin = MakePin(L"D", L"d.exe");
+        Check(PinnedFirst(mixed), "epinglage : ordre change");
+        Check(Describe(mixed) == List{L"*A:", L"*D:2,", L"c.exe:1,"},
+              "nouvelle epingle en derniere place des epingles");
+        Check(!PinnedFirst(mixed), "deja range : rien ne change");
+        // Désépingler D, toujours ouvert : il
+        // devient le premier des autres.
+        mixed[1].pin.reset();
+        PinnedFirst(mixed);
+        Check(Describe(mixed) == List{L"*A:", L"d.exe:2,", L"c.exe:1,"},
+              "desepingle ouvert : premier des autres");
+        // Une épingle ajoutée par le fichier sur une appli ouverte placée loin :
+        // elle rejoint les épingles.
+        std::vector<Button> late;
+        SyncButtons(late, {Win(1, L"c.exe"), Win(2, L"b.exe")}, next);
+        ApplyPinsFirst(late, {a, b}, next);
+        Check(Describe(late) == List{L"*A:", L"*B:2,", L"c.exe:1,"},
+              "fichier : epingles devant");
+        Check((SameKindRange({true, true, false, false, false}, 1) ==
+               std::pair<std::size_t, std::size_t>{0, 1}) &&
+                  (SameKindRange({true, true, false, false, false}, 3) ==
+                   std::pair<std::size_t, std::size_t>{2, 4}) &&
+                  (SameKindRange({false, false}, 0) ==
+                   std::pair<std::size_t, std::size_t>{0, 1}),
+              "glisser : zone de la meme sorte");
+    }
+
     std::vector<int> items{1, 2, 3, 4};
     MoveItem(items, 0, 2);
     Check(items == std::vector<int>{2, 3, 1, 4}, "deplacement vers la droite");
