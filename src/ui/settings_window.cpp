@@ -7,6 +7,7 @@
 
 #include "core/geometry.h"
 #include "render/app_icon.h"
+#include "shell/startup.h"
 
 namespace seventaskbar {
 namespace {
@@ -31,6 +32,7 @@ enum Control : int {
     kSystemIcons,
     kTrayHost,
     kTrayVisible,
+    kStartup,
     kApply,
     kValueOffset = 100,  // étiquette de valeur d'un curseur : id + 100
 };
@@ -211,6 +213,11 @@ void SettingsWindow::CreateControls() noexcept {
     slider(L"Icônes visibles", kTrayVisible, 0, 20);
     y += kMargin;
 
+    // Hors de config.json : l'entrée de démarrage de Windows elle-même.
+    group(L"Démarrage", 1);
+    check(L"Lancer 7taskbar à l'ouverture de session Windows", kStartup);
+    y += kMargin;
+
     // OK, Annuler, Appliquer, alignés à droite.
     const int right = kMargin + groupWidth;
     make(WC_BUTTONW, L"OK", WS_TABSTOP | BS_DEFPUSHBUTTON,
@@ -261,6 +268,7 @@ void SettingsWindow::Load(const Config& config) noexcept {
     setCheck(kAeroPeek, config.aeroPeek);
     setCheck(kSystemIcons, config.systemIcons);
     setCheck(kTrayHost, config.experimentalTrayHost);
+    setCheck(kStartup, startup::IsEnabled());
     loading_ = false;
     UpdateStates();
     SetDirty(false);
@@ -333,7 +341,9 @@ bool SettingsWindow::ApplyNow() noexcept {
     bool applied = false;
     try {
         const Config config = Read();
-        applied = apply_ && apply_(config);
+        // config.json n'est réécrit que si l'un de ses réglages a changé (pas
+        // pour la seule case du démarrage, qui vit dans le registre).
+        applied = config == base_ || (apply_ && apply_(config));
         if (applied) {
             base_ = config;
         }
@@ -343,6 +353,17 @@ bool SettingsWindow::ApplyNow() noexcept {
         MessageBoxW(window_,
                     L"Les paramètres n'ont pas été enregistrés : config.json est invalide ou "
                     L"ne peut pas être écrit.",
+                    L"7taskbar", MB_ICONWARNING | MB_OK);
+        return false;
+    }
+    // Démarrage avec Windows : seulement s'il change, la case reflétant l'état réel.
+    const bool wanted = SendMessageW(Item(kStartup), BM_GETCHECK, 0, 0) == BST_CHECKED;
+    if (wanted != startup::IsEnabled() &&
+        (!startup::SetEnabled(wanted) || startup::IsEnabled() != wanted)) {
+        SendMessageW(Item(kStartup), BM_SETCHECK,
+                     startup::IsEnabled() ? BST_CHECKED : BST_UNCHECKED, 0);
+        MessageBoxW(window_,
+                    L"Le lancement à l'ouverture de session n'a pas pu être modifié.",
                     L"7taskbar", MB_ICONWARNING | MB_OK);
         return false;
     }

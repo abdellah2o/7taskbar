@@ -22,6 +22,7 @@
 #include "core/layout.h"
 #include "core/restore_state.h"
 #include "core/start_button.h"
+#include "core/startup_approved.h"
 #include "core/right_zone.h"
 #include "core/tasks.h"
 #include "core/thumbnail_layout.h"
@@ -693,6 +694,18 @@ void TrayConfigTests() {
 }
 
 void LabelAndStartupTests() {
+    // Choix du Gestionnaire des tâches pour le démarrage.
+    const std::uint8_t enabled[12] = {0x02};
+    const std::uint8_t enabledToo[12] = {0x06};
+    const std::uint8_t disabled[12] = {0x03, 0, 0, 0, 0x10, 0x20, 0x30, 0x40};
+    const std::uint8_t disabledToo[12] = {0x07};
+    Check(StartupApprovedAllows(nullptr, 0), "demarrage : sans valeur, actif");
+    Check(StartupApprovedAllows(enabled, 12) && StartupApprovedAllows(enabledToo, 12),
+          "demarrage : actif (02, 06)");
+    Check(!StartupApprovedAllows(disabled, 12) && !StartupApprovedAllows(disabledToo, 12),
+          "demarrage : desactive (03, 07)");
+    Check(StartupApprovedAllows(disabled, 0), "demarrage : valeur vide, actif");
+
     const std::vector<ButtonSize> sizes{{1.0f, 200, 50}, {1.0f, 50, 50}, {1.0f, 200, 50}};
     const auto wide = LayoutButtons(0, 1000, 50, sizes, 0);
     Check(wide[0].right == 200 && wide[1] == Rect{200, 0, 250, 50} && wide[2].right == 450,

@@ -24,7 +24,7 @@ Si la barre de Windows ne revient pas :
 .\build\Release\7taskbar.exe --restore
 ```
 
-Clic droit sur la barre → **Paramètres…** pour régler la barre sans éditeur de texte (ou `7taskbar.exe --settings`). Le même menu importe vos épingles de Windows ou ouvre [`config.json`](docs/m4.md#configjson).
+Clic droit sur la barre → **Paramètres…** pour régler la barre sans éditeur de texte (ou `7taskbar.exe --settings`). La case **Lancer 7taskbar à l'ouverture de session Windows** (groupe Démarrage) active ou retire le lancement automatique, même s'il a été désactivé dans le Gestionnaire des tâches. Le même menu importe vos épingles de Windows ou ouvre [`config.json`](docs/m4.md#configjson).
 
 ## Commandes
 
