@@ -19,8 +19,19 @@ using Microsoft::WRL::ComPtr;
 namespace seventaskbar {
 namespace {
 
-constexpr UINT_PTR kCloseTimerId = 1;
-constexpr UINT kCloseDelayMs = 700;
+// Surveillance des clics hors du panneau, tant qu'il est ouvert. Pas de hook
+// global : l'état des boutons de la souris est relu régulièrement.
+constexpr UINT_PTR kWatchTimerId = 1;
+constexpr UINT kWatchIntervalMs = 40;
+
+bool MouseButtonsDown() noexcept {
+    for (const int button : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON}) {
+        if (GetAsyncKeyState(button) & 0x8000) {
+            return true;
+        }
+    }
+    return false;
+}
 
 }  // namespace
 
@@ -75,6 +86,7 @@ void OverflowWindow::Show(const std::vector<TrayHost::Icon>& icons, const RECT& 
     colorization_ = colorization;
     hover_ = -1;
     pressed_ = false;
+    anchor_ = anchor;
     // Centré sur la flèche, juste au-dessus de la barre, sans sortir de l'écran.
     MONITORINFO monitor{sizeof(monitor)};
     GetMonitorInfoW(MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST), &monitor);
@@ -86,15 +98,15 @@ void OverflowWindow::Show(const std::vector<TrayHost::Icon>& icons, const RECT& 
     visible_ = true;
     SetWindowPos(window_, HWND_TOPMOST, origin.x, origin.y, layout_.width, layout_.height,
                  SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    // Fermeture automatique si la souris ne vient jamais.
-    SetTimer(window_, kCloseTimerId, kCloseDelayMs * 4, nullptr);
+    buttonsDown_ = MouseButtonsDown();  // le clic qui vient d'ouvrir le panneau
+    SetTimer(window_, kWatchTimerId, kWatchIntervalMs, nullptr);
     Redraw();
 }
 
 void OverflowWindow::Hide() noexcept {
     if (visible_) {
         visible_ = false;
-        KillTimer(window_, kCloseTimerId);
+        KillTimer(window_, kWatchTimerId);
         ShowWindow(window_, SW_HIDE);
         surface_.Discard();
         icons_.clear();
@@ -165,13 +177,25 @@ LRESULT OverflowWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam
     switch (message) {
         case WM_MOUSEACTIVATE:
             return MA_NOACTIVATE;
-        case WM_TIMER:
-            Hide();
+        case WM_TIMER: {
+            // Un bouton vient d'être enfoncé hors du panneau et de la flèche.
+            const bool down = MouseButtonsDown();
+            if (down && !buttonsDown_) {
+                POINT cursor{};
+                RECT panel{};
+                GetCursorPos(&cursor);
+                GetWindowRect(window_, &panel);
+                if (!PtInRect(&panel, cursor) && !PtInRect(&anchor_, cursor)) {
+                    Hide();
+                    return 0;
+                }
+            }
+            buttonsDown_ = down;
             return 0;
+        }
         case WM_MOUSELEAVE:
             hover_ = -1;
             pressed_ = false;
-            SetTimer(window_, kCloseTimerId, kCloseDelayMs, nullptr);
             Redraw();
             return 0;
         case WM_MOUSEMOVE:
@@ -183,7 +207,6 @@ LRESULT OverflowWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam
             const int x = GET_X_LPARAM(lParam);
             const int y = GET_Y_LPARAM(lParam);
             if (message == WM_MOUSEMOVE) {
-                KillTimer(window_, kCloseTimerId);
                 TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window_, 0};
                 TrackMouseEvent(&track);
             }
