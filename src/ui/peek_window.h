@@ -44,6 +44,8 @@ private:
     DwmThumbnail desktop_;
     DwmThumbnail target_;
     Rect desktopRect_;
+    Rect desktopSource_;  // zone de travail, en coordonnées de la fenêtre du bureau
+    bool hasDesktopSource_ = false;
     Rect targetRect_;
     std::vector<Rect> outlines_;
     ULONGLONG shownAt_ = 0;

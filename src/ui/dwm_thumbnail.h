@@ -41,7 +41,10 @@ public:
         return {size.cx, size.cy};
     }
 
-    void Show(const Rect& destination, float opacity) const noexcept {
+    // `source` : partie de la fenêtre source à montrer (coordonnées de la
+    // fenêtre source) ; sans elle, toute la fenêtre, étirée sur `destination`.
+    void Show(const Rect& destination, float opacity,
+              const Rect* source = nullptr) const noexcept {
         if (!handle_) {
             return;
         }
@@ -49,6 +52,10 @@ public:
         properties.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY;
         properties.rcDestination = {destination.left, destination.top, destination.right,
                                     destination.bottom};
+        if (source) {
+            properties.dwFlags |= DWM_TNP_RECTSOURCE;
+            properties.rcSource = {source->left, source->top, source->right, source->bottom};
+        }
         properties.fVisible = TRUE;
         properties.opacity = static_cast<BYTE>(opacity * 255.0f);
         DwmUpdateThumbnailProperties(handle_, &properties);
