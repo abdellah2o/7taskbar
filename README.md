@@ -4,7 +4,7 @@ Une AppBar Win32 en C++20 qui vise à remplacer la barre des tâches de Windows 
 
 **État : les jalons M0 à M7 sont développés.** Le contrôle manuel final reste à faire : voir [la liste](docs/controle-final.md). Essayé sur une seule machine (Windows 11 build 26300, un écran à 125 %).
 
-La barre remplace la barre native sur l'écran principal : bouton Démarrer, boutons regroupés par application, épingles, menus, glisser-déposer, miniatures avec aperçu, horloge, « Afficher le bureau » et indicateurs son, réseau et batterie. Les icônes des applications ne sont dans la barre qu'avec une [option expérimentale](docs/m6.md#hébergement-expérimental) ; sinon la flèche fait remonter la barre de Windows.
+La barre remplace la barre native sur l'écran principal : bouton Démarrer, boutons regroupés par application, épingles, menus, glisser-déposer, miniatures avec aperçu, horloge, « Afficher le bureau » et indicateurs son, réseau et batterie. Les icônes des applications ne sont dans la barre qu'avec une [option expérimentale](docs/m6.md#hébergement-expérimental) : celles que Windows affiche sont dans la barre, les autres dans le panneau de la flèche. Ce panneau a toujours une icône qui fait remonter la barre de Windows.
 
 Depuis M7 :
 - **fond réglable** : flou calculé par 7taskbar, d'intensité réglable, sur le fond d'écran et sur les fenêtres que l'on fait passer sous la barre, à la fréquence de l'écran ; ou vraie transparence nette ; le panneau des miniatures prend le même fond ([détails](docs/flou.md)) ;
@@ -61,7 +61,6 @@ Le dépôt contient [config.example.json](config.example.json) : toutes les clé
   "aeroPeek": true,
   "systemIcons": true,
   "experimentalTrayHost": false,
-  "trayVisibleIcons": 4,
   "pins": []
 }
 ```
@@ -103,8 +102,7 @@ Exemples :
 | `thumbnails` | `true` | `true`, `false` | Miniatures des fenêtres au survol d'un bouton d'application ouverte ; un clic sur une miniature active la fenêtre. |
 | `aeroPeek` | `true` | `true`, `false` | Au survol d'une miniature, seule sa fenêtre reste visible, les autres s'effacent. Au survol du bouton « Afficher le bureau » (tout à droite), toutes les fenêtres s'effacent. Ne joue sur les miniatures que si `thumbnails` est activé. |
 | `systemIcons` | `true` | `true`, `false` | Indicateurs son, réseau et batterie dans la zone de notification. L'horloge, la flèche et « Afficher le bureau » restent dans tous les cas. |
-| `experimentalTrayHost` | `false` | `true`, `false` | Expérimental : affiche les icônes de notification des applications dans la barre. Laisser à `false` ([recherche](docs/tray-research.md)). |
-| `trayVisibleIcons` | `4` | 0 à 20 | Avec `experimentalTrayHost` : nombre d'icônes d'applications visibles, les autres sont derrière la flèche. |
+| `experimentalTrayHost` | `false` | `true`, `false` | Expérimental : affiche les icônes de notification des applications ([recherche](docs/tray-research.md)). Celles que Windows affiche dans sa barre (Paramètres > Personnalisation > Barre des tâches > autres icônes) vont dans la barre, les autres dans le panneau de la flèche. L'ancienne clé `trayVisibleIcons` est ignorée. |
 
 ### Épingles (`pins`)
 Liste des applications épinglées, dans l'ordre de la barre. Elle est remplie par la barre elle-même (clic droit sur un bouton → épingler, glisser-déposer, ou clic droit sur la barre → importer les épingles de Windows) ; on peut aussi l'écrire à la main. Chaque épingle a un nom et au moins une façon de lancer l'application :

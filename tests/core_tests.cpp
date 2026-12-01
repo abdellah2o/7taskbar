@@ -20,6 +20,8 @@
 #include "core/icon_color.h"
 #include "core/jump_menu_layout.h"
 #include "core/layout.h"
+#include "core/notify_settings.h"
+#include "core/overflow_layout.h"
 #include "core/restore_state.h"
 #include "core/start_button.h"
 #include "core/startup_approved.h"
@@ -214,6 +216,15 @@ void AnimationTests() {
 }
 
 void IconColorTests() {
+    // Icônes blanches de Windows 11 : contour sombre sur fond clair.
+    const std::vector<std::uint32_t> white(16, 0xFFFFFFFFu);
+    const std::vector<std::uint32_t> halfWhite(16, 0x80808080u);  // blanc à demi opaque
+    const std::vector<std::uint32_t> colored{0xFFE04020u, 0xFF2060C0u, 0x00000000u};
+    const std::vector<std::uint32_t> faint(16, 0x40404040u);  // trop transparent
+    Check(MostlyLight(white) && MostlyLight(halfWhite), "icone blanche reconnue");
+    Check(!MostlyLight(colored), "icone en couleur : pas de contour");
+    Check(!MostlyLight(faint) && !MostlyLight({}), "rien d'opaque : pas de contour");
+
     const auto same = [](const Rgba& a, const Rgba& b) {
         return a.r == b.r && a.g == b.g && a.b == b.b;
     };
@@ -433,6 +444,37 @@ void ConfigTests() {
     Check(!ReplacePins("{ casse", {pin}), "fichier invalide jamais ecrase");
     Check(ParseConfig(*ReplacePins("", {})) == Config{}, "creation depuis rien");
     Check(ParseConfig(DefaultConfigText()) == Config{}, "texte par defaut valide");
+}
+
+void OverflowTests() {
+    Check(OverflowColumns(0) == 0 && OverflowColumns(1) == 1 && OverflowColumns(2) == 2 &&
+              OverflowColumns(4) == 2 && OverflowColumns(7) == 3 && OverflowColumns(30) == 5,
+          "panneau : colonnes");
+    // Sans icône : seulement la bande du bas, deux cases de large.
+    const OverflowLayout empty = LayoutOverflow(0, 96);
+    Check(empty.width == 108 && empty.height == 52 && empty.cells.empty(),
+          "panneau vide : taille");
+    Check(empty.strip == Rect{8, 8, 100, 44} && empty.nativeCell == Rect{34, 12, 74, 40},
+          "panneau vide : bande et icone");
+    // Deux icônes côte à côte, la bande en dessous.
+    const OverflowLayout two = LayoutOverflow(2, 96);
+    Check(two.width == 108 && two.height == 104, "panneau : taille");
+    Check(two.cells.size() == 2 && two.cells[0] == Rect{14, 14, 54, 54} &&
+              two.cells[1] == Rect{54, 14, 94, 54},
+          "panneau : grille");
+    Check(two.strip == Rect{8, 60, 100, 96} && two.panel == Rect{8, 8, 100, 96},
+          "panneau : bande du bas");
+    // Une seule icône : centrée sur deux cases de large.
+    Check(LayoutOverflow(1, 96).cells[0] == Rect{34, 14, 74, 54}, "panneau : icone centree");
+    const OverflowLayout seven = LayoutOverflow(7, 96);
+    Check(seven.cells[6] == Rect{14, 94, 54, 134} && seven.width == 2 * 8 + 2 * 6 + 3 * 40,
+          "panneau : trois colonnes");
+    Check(LayoutOverflow(2, 120).width == 2 * 10 + 2 * 8 + 2 * 50, "panneau : 125 %");
+    Check(OverflowHitTest(two, 20, 20) == 0 && OverflowHitTest(two, 60, 20) == 1,
+          "panneau : icone sous le point");
+    Check(OverflowHitTest(two, 60, 70) == kOverflowNativeHit, "panneau : icone de la bande");
+    Check(OverflowHitTest(two, 4, 4) == -1 && OverflowHitTest(two, 12, 70) == -1,
+          "panneau : ailleurs");
 }
 
 void JumpMenuTests() {
@@ -682,15 +724,44 @@ void RightZoneTests() {
 
 void TrayConfigTests() {
     const Config defaults;
-    Check(defaults.systemIcons && !defaults.experimentalTrayHost &&
-              defaults.trayVisibleIcons == 4,
+    Check(defaults.systemIcons && !defaults.experimentalTrayHost,
           "hebergement desactive par defaut");
+    // L'ancienne clé trayVisibleIcons est ignorée (c'est Windows qui décide).
     const auto set = ParseConfig(
         "{\"experimentalTrayHost\": true, \"systemIcons\": false, "
         "\"trayVisibleIcons\": 99}");
-    Check(set && set->experimentalTrayHost && !set->systemIcons &&
-              set->trayVisibleIcons == 20,
+    Check(set && set->experimentalTrayHost && !set->systemIcons,
           "options de la zone de notification");
+
+    // Réglages de Windows 11 pour les icônes.
+    const auto guid = ParseGuidBytes(L"{7820AE81-23E3-4229-82C1-E41CB67D5B9C}");
+    Check(guid && *guid == GuidBytes{0x81, 0xAE, 0x20, 0x78, 0xE3, 0x23, 0x29, 0x42, 0x82,
+                                     0xC1, 0xE4, 0x1C, 0xB6, 0x7D, 0x5B, 0x9C},
+          "guid : octets en memoire");
+    Check(ParseGuidBytes(L"{7820ae81-23e3-4229-82c1-e41cb67d5b9c}") == guid,
+          "guid : minuscules");
+    Check(!ParseGuidBytes(L"7820AE81-23E3-4229-82C1-E41CB67D5B9C") &&
+              !ParseGuidBytes(L"{7820AE81-23E3-4229-82C1-E41CB67D5B9X}") &&
+              !ParseGuidBytes(L"{7820AE81+23E3-4229-82C1-E41CB67D5B9C}"),
+          "guid : formats refuses");
+    const std::vector<NotifySetting> settings{
+        {L"C:\\Apps\\OneDrive.exe", 0x1F5u, std::nullopt, true},
+        {L"C:\\Apps\\Steam.exe", 1u, std::nullopt, false},
+        {L"C:\\Apps\\Discord.exe", std::nullopt, guid, true},
+    };
+    Check(IsPromotedIcon(settings, L"c:/apps/onedrive.EXE", 0x1F5u, nullptr),
+          "icone affichee par Windows (UID, casse et barres)");
+    Check(!IsPromotedIcon(settings, L"C:\\Apps\\OneDrive.exe", 2u, nullptr),
+          "autre UID du meme programme : masquee");
+    Check(!IsPromotedIcon(settings, L"C:\\Apps\\Steam.exe", 1u, nullptr),
+          "IsPromoted a 0 : masquee");
+    Check(IsPromotedIcon(settings, L"C:\\Apps\\Discord.exe", 0u, &*guid),
+          "icone a GUID affichee");
+    const GuidBytes other{};
+    Check(!IsPromotedIcon(settings, L"C:\\Apps\\Discord.exe", 0u, &other),
+          "autre GUID : masquee");
+    Check(!IsPromotedIcon(settings, L"C:\\Apps\\Inconnu.exe", 0u, nullptr),
+          "sans reglage : masquee");
 }
 
 void LabelAndStartupTests() {
@@ -889,6 +960,7 @@ int main() {
     GroupTests();
     PinTests();
     ConfigTests();
+    OverflowTests();
     JumpMenuTests();
     HostWatchTests();
     HoverIntentTests();

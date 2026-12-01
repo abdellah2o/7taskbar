@@ -1,5 +1,7 @@
 #include "render/jump_menu_paint.h"
 
+#include <d2d1effects.h>
+
 #include <algorithm>
 
 #include "render/flyout_paint.h"
@@ -180,13 +182,15 @@ void PaintGlyph(ID2D1DeviceContext* context, const JumpMenuItemVisual& item,
 }
 
 // Entrée survolée : pastille bleu clair à bord bleu et filet intérieur blanc.
-void PaintHover(ID2D1DeviceContext* context, const D2D1_RECT_F& row, float line) noexcept {
+void PaintHover(ID2D1DeviceContext* context, const D2D1_RECT_F& row, float line,
+                bool pressed = false) noexcept {
     const D2D1_RECT_F shape = Inset(row, line * 0.5f);
     const float radius = line * 3.0f;
+    const float d = pressed ? 0.06f : 0.0f;
     const D2D1_GRADIENT_STOP fill[] = {
-        {0.0f, Rgb(0.95f, 0.98f, 1.0f)},
-        {0.5f, Rgb(0.88f, 0.94f, 0.99f)},
-        {1.0f, Rgb(0.80f, 0.89f, 0.98f)},
+        {0.0f, Rgb(0.95f - d, 0.98f - d, 1.0f - d)},
+        {0.5f, Rgb(0.88f - d, 0.94f - d, 0.99f - d)},
+        {1.0f, Rgb(0.80f - d, 0.89f - d, 0.98f - d)},
     };
     ComPtr<ID2D1SolidColorBrush> brush;
     if (FAILED(context->CreateSolidColorBrush(Rgb(0.49f, 0.66f, 0.87f), &brush))) {
@@ -273,26 +277,7 @@ void PaintJumpMenu(ID2D1DeviceContext* context, const JumpMenuVisual& visual, fl
                            nullptr);
     }
 
-    // Cadre : le verre des autres panneaux (miniatures, icônes masquées).
-    FlyoutVisual frame;
-    frame.dpi = visual.dpi;
-    frame.colorization = visual.colorization;
-    GlowText unused;
-    PaintFlyout(context, frame, width, height, unused);
-
-    // Panneau clair.
-    const D2D1_RECT_F panel = ToF(visual.panel);
-    const D2D1_GRADIENT_STOP light[] = {
-        {0.0f, Rgb(1.0f, 1.0f, 1.0f)},
-        {1.0f, Rgb(0.94f, 0.95f, 0.97f)},
-    };
-    ComPtr<ID2D1SolidColorBrush> border;
-    if (SUCCEEDED(context->CreateSolidColorBrush(Rgb(0.36f, 0.44f, 0.55f, 0.9f), &border))) {
-        if (const auto fill = VerticalGradient(context, panel.top, panel.bottom, light)) {
-            FillRounded(context, Inset(panel, line * 0.5f), line * 3.0f, fill.Get(),
-                        border.Get(), line);
-        }
-    }
+    PaintJumpFrame(context, visual.dpi, visual.colorization, visual.panel, width, height);
 
     for (const JumpMenuItemVisual& item : visual.items) {
         if (item.hover) {
@@ -306,6 +291,136 @@ void PaintJumpMenu(ID2D1DeviceContext* context, const JumpMenuVisual& visual, fl
         context->PopLayer();
     }
     context->SetTransform(previous);
+}
+
+void PaintJumpFrame(ID2D1DeviceContext* context, int dpi, std::uint32_t colorization,
+                    const Rect& panelRect, float width, float height) noexcept {
+    const float line = LineWidth(dpi);
+    // Cadre : le verre des autres panneaux (miniatures).
+    FlyoutVisual frame;
+    frame.dpi = dpi;
+    frame.colorization = colorization;
+    GlowText unused;
+    PaintFlyout(context, frame, width, height, unused);
+
+    // Panneau clair.
+    const D2D1_RECT_F panel = ToF(panelRect);
+    const D2D1_GRADIENT_STOP light[] = {
+        {0.0f, Rgb(1.0f, 1.0f, 1.0f)},
+        {1.0f, Rgb(0.94f, 0.95f, 0.97f)},
+    };
+    ComPtr<ID2D1SolidColorBrush> border;
+    if (SUCCEEDED(context->CreateSolidColorBrush(Rgb(0.36f, 0.44f, 0.55f, 0.9f), &border))) {
+        if (const auto fill = VerticalGradient(context, panel.top, panel.bottom, light)) {
+            FillRounded(context, Inset(panel, line * 0.5f), line * 3.0f, fill.Get(),
+                        border.Get(), line);
+        }
+    }
+}
+
+void PaintJumpHover(ID2D1DeviceContext* context, const Rect& box, int dpi,
+                    bool pressed) noexcept {
+    PaintHover(context, ToF(box), LineWidth(dpi), pressed);
+}
+
+void PaintOverflowStrip(ID2D1DeviceContext* context, const Rect& stripRect,
+                        const Rect& panelRect, int dpi) noexcept {
+    const float line = LineWidth(dpi);
+    const D2D1_RECT_F panel = Inset(ToF(panelRect), line);
+    D2D1_RECT_F strip = ToF(stripRect);
+    strip.left = panel.left;
+    strip.right = panel.right;
+    strip.bottom = panel.bottom;
+    const D2D1_GRADIENT_STOP fill[] = {
+        {0.0f, Rgb(0.93f, 0.95f, 0.98f)},
+        {1.0f, Rgb(0.86f, 0.90f, 0.96f)},
+    };
+    if (const auto gradient = VerticalGradient(context, strip.top, strip.bottom, fill)) {
+        // Coins du bas arrondis comme le panneau : rectangle arrondi rogné en haut.
+        context->PushAxisAlignedClip(strip, D2D1_ANTIALIAS_MODE_ALIASED);
+        FillRounded(context,
+                    D2D1::RectF(strip.left, strip.top - line * 6.0f, strip.right,
+                                strip.bottom),
+                    line * 2.5f, gradient.Get(), nullptr, line);
+        context->PopAxisAlignedClip();
+    }
+    ComPtr<ID2D1SolidColorBrush> brush;
+    if (SUCCEEDED(context->CreateSolidColorBrush(Rgb(0.78f, 0.83f, 0.90f), &brush))) {
+        context->FillRectangle(D2D1::RectF(strip.left, strip.top, strip.right,
+                                           strip.top + line),
+                               brush.Get());
+    }
+}
+
+void PaintPanelIcon(ID2D1DeviceContext* context, ID2D1Bitmap* icon, const D2D1_RECT_F& box,
+                    int dpi, bool light) noexcept {
+    if (!icon) {
+        return;
+    }
+    const auto draw = [&] {
+        context->DrawBitmap(icon, box, 1.0f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+    };
+    if (!light) {
+        draw();
+        return;
+    }
+    // Silhouette floutée en noir sous l'icône, deux fois pour un contour dense.
+    ComPtr<ID2D1CommandList> shape;
+    ComPtr<ID2D1Image> previous;
+    ComPtr<ID2D1Effect> shadow;
+    if (FAILED(context->CreateCommandList(&shape)) ||
+        FAILED(context->CreateEffect(CLSID_D2D1Shadow, &shadow))) {
+        draw();
+        return;
+    }
+    context->GetTarget(&previous);
+    context->SetTarget(shape.Get());
+    draw();
+    context->SetTarget(previous.Get());
+    if (FAILED(shape->Close())) {
+        return;
+    }
+    shadow->SetInput(0, shape.Get());
+    shadow->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION,
+                     0.9f * static_cast<float>(dpi) / 96.0f);
+    shadow->SetValue(D2D1_SHADOW_PROP_COLOR, D2D1::Vector4F(0.0f, 0.0f, 0.0f, 0.9f));
+    context->DrawImage(shadow.Get());
+    context->DrawImage(shadow.Get());
+    context->DrawImage(shape.Get());
+}
+
+void PaintNativeBarGlyph(ID2D1DeviceContext* context, const Rect& boxRect,
+                         int dpi) noexcept {
+    const float line = LineWidth(dpi);
+    const D2D1_RECT_F box = ToF(boxRect);
+    const Grid g{box, (box.right - box.left) / 16.0f};
+    // Barre miniature : bande sombre bleutée, reflet en haut, trois icônes.
+    const D2D1_RECT_F bar = g.R(0.5f, 9.5f, 15.5f, 15.0f);
+    const D2D1_GRADIENT_STOP glass[] = {
+        {0.0f, Rgb(0.45f, 0.60f, 0.78f)},
+        {0.45f, Rgb(0.20f, 0.33f, 0.52f)},
+        {1.0f, Rgb(0.12f, 0.22f, 0.38f)},
+    };
+    ComPtr<ID2D1SolidColorBrush> brush;
+    if (FAILED(context->CreateSolidColorBrush(Rgb(0.08f, 0.14f, 0.26f), &brush))) {
+        return;
+    }
+    if (const auto fill = VerticalGradient(context, bar.top, bar.bottom, glass)) {
+        FillRounded(context, bar, g.unit * 1.0f, fill.Get(), brush.Get(), line);
+    }
+    const D2D1_COLOR_F tiles[] = {Rgb(0.95f, 0.75f, 0.25f), Rgb(0.45f, 0.80f, 0.95f),
+                                  Rgb(0.95f, 0.95f, 0.97f)};
+    for (int i = 0; i < 3; ++i) {
+        brush->SetColor(tiles[i]);
+        const float x = 3.0f + static_cast<float>(i) * 3.4f;
+        context->FillRectangle(g.R(x, 11.2f, x + 2.2f, 13.4f), brush.Get());
+    }
+    // Flèche vers le haut, au-dessus de la barre.
+    brush->SetColor(Rgb(0.18f, 0.42f, 0.78f));
+    const float stroke = std::max(line * 1.3f, g.unit * 1.6f);
+    context->DrawLine(g.P(8.0f, 7.6f), g.P(8.0f, 1.8f), brush.Get(), stroke);
+    context->DrawLine(g.P(8.0f, 1.4f), g.P(5.0f, 4.6f), brush.Get(), stroke);
+    context->DrawLine(g.P(8.0f, 1.4f), g.P(11.0f, 4.6f), brush.Get(), stroke);
 }
 
 }  // namespace seventaskbar

@@ -100,7 +100,9 @@ void WriteSettings(Json& root, const Config& c) {
     root["aeroPeek"] = c.aeroPeek;
     root["systemIcons"] = c.systemIcons;
     root["experimentalTrayHost"] = c.experimentalTrayHost;
-    root["trayVisibleIcons"] = c.trayVisibleIcons;
+    // Ancienne clé : Windows décide désormais quelles icônes vont derrière la
+    // flèche. Retirée du fichier au prochain enregistrement.
+    root.erase("trayVisibleIcons");
 }
 
 Json DefaultObject() {
@@ -143,7 +145,6 @@ std::optional<Config> ParseConfig(std::string_view utf8) noexcept {
         ReadBool(root, "aeroPeek", config.aeroPeek);
         ReadBool(root, "systemIcons", config.systemIcons);
         ReadBool(root, "experimentalTrayHost", config.experimentalTrayHost);
-        ReadInt(root, "trayVisibleIcons", 0, 20, config.trayVisibleIcons);
         const auto color = root.find("color");
         if (color != root.end() && color->is_string()) {
             const std::string text = color->get<std::string>();

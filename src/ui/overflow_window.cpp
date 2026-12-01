@@ -9,19 +9,16 @@
 
 #include "app_ids.h"
 #include "core/geometry.h"
+#include "core/icon_color.h"
+#include "core/jump_menu_layout.h"
 #include "render/glass.h"
-#include "render/metrics.h"
-#include "render/notification_paint.h"
+#include "render/jump_menu_paint.h"
 
 using Microsoft::WRL::ComPtr;
 
 namespace seventaskbar {
 namespace {
 
-constexpr int kColumns = 4;
-constexpr int kCellDip = 32;
-constexpr int kIconDip = 16;
-constexpr int kMarginDip = 6;
 constexpr UINT_PTR kCloseTimerId = 1;
 constexpr UINT kCloseDelayMs = 700;
 
@@ -59,41 +56,36 @@ bool OverflowWindow::Create(HINSTANCE instance, MouseHandler handler) noexcept {
     return true;
 }
 
-RECT OverflowWindow::CellRect(std::size_t index) const noexcept {
-    const int dpi = static_cast<int>(GetDpiForWindow(window_));
-    const int cell = ScaleDip(kCellDip, dpi);
-    const int margin = ScaleDip(kMarginDip, dpi);
-    const int column = static_cast<int>(index) % kColumns;
-    const int row = static_cast<int>(index) / kColumns;
-    return {margin + column * cell, margin + row * cell, margin + (column + 1) * cell,
-            margin + (row + 1) * cell};
-}
-
-void OverflowWindow::Show(const std::vector<TrayHost::Icon>& icons, POINT anchor,
-                          std::uint32_t colorization) noexcept {
-    if (!window_ || icons.empty()) {
-        Hide();
+void OverflowWindow::Show(const std::vector<TrayHost::Icon>& icons, const RECT& anchor,
+                          int barTop, std::uint32_t colorization) noexcept {
+    if (!window_) {
         return;
     }
     try {
         icons_ = icons;
+        dpi_ = static_cast<int>(GetDpiForWindow(window_));
+        if (dpi_ <= 0) {
+            dpi_ = 96;
+        }
+        layout_ = LayoutOverflow(static_cast<int>(icons_.size()), dpi_);
     } catch (...) {
         Hide();
         return;
     }
     colorization_ = colorization;
     hover_ = -1;
-    const int dpi = static_cast<int>(GetDpiForWindow(window_));
-    const int count = static_cast<int>(icons_.size());
-    const int columns = std::min(kColumns, count);
-    const int rows = (count + kColumns - 1) / kColumns;
-    const int cell = ScaleDip(kCellDip, dpi);
-    const int margin = ScaleDip(kMarginDip, dpi);
-    width_ = columns * cell + 2 * margin;
-    height_ = rows * cell + 2 * margin;
+    pressed_ = false;
+    // Centré sur la flèche, juste au-dessus de la barre, sans sortir de l'écran.
+    MONITORINFO monitor{sizeof(monitor)};
+    GetMonitorInfoW(MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST), &monitor);
+    const Rect screen{monitor.rcMonitor.left, monitor.rcMonitor.top, monitor.rcMonitor.right,
+                      monitor.rcMonitor.bottom};
+    const JumpMenuOrigin origin =
+        PlaceJumpMenu({anchor.left, anchor.top, anchor.right, anchor.bottom}, barTop, screen,
+                      layout_.width, layout_.height, dpi_);
     visible_ = true;
-    SetWindowPos(window_, HWND_TOPMOST, anchor.x - width_ / 2, anchor.y - height_, width_,
-                 height_, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    SetWindowPos(window_, HWND_TOPMOST, origin.x, origin.y, layout_.width, layout_.height,
+                 SWP_NOACTIVATE | SWP_SHOWWINDOW);
     // Fermeture automatique si la souris ne vient jamais.
     SetTimer(window_, kCloseTimerId, kCloseDelayMs * 4, nullptr);
     Redraw();
@@ -114,21 +106,16 @@ void OverflowWindow::Redraw() noexcept {
         return;
     }
     try {
-        const int dpi = static_cast<int>(GetDpiForWindow(window_));
-        surface_.Draw(window_, width_, height_, [&](ID2D1DeviceContext* context) {
-            FlyoutVisual background;
-            background.dpi = dpi;
-            background.colorization = colorization_;
-            PaintFlyout(context, background, static_cast<float>(width_),
-                        static_cast<float>(height_), text_);
-            const float size = static_cast<float>(ScaleDip(kIconDip, dpi));
-            for (std::size_t i = 0; i < icons_.size(); ++i) {
-                const RECT cell = CellRect(i);
-                const D2D1_RECT_F box = D2D1::RectF(
-                    static_cast<float>(cell.left), static_cast<float>(cell.top),
-                    static_cast<float>(cell.right), static_cast<float>(cell.bottom));
+        surface_.Draw(window_, layout_.width, layout_.height, [&](ID2D1DeviceContext* context) {
+            PaintJumpFrame(context, dpi_, colorization_, layout_.panel,
+                           static_cast<float>(layout_.width),
+                           static_cast<float>(layout_.height));
+            PaintOverflowStrip(context, layout_.strip, layout_.panel, dpi_);
+            const int iconSize = ScaleDip(kOverflowIconDip, dpi_);
+            for (std::size_t i = 0; i < icons_.size() && i < layout_.cells.size(); ++i) {
+                const Rect& cell = layout_.cells[i];
                 if (static_cast<int>(i) == hover_) {
-                    PaintZoneHighlight(context, box, LineWidth(dpi), false);
+                    PaintJumpHover(context, cell, dpi_, pressed_);
                 }
                 const IconImage& image = *icons_[i].image;
                 ComPtr<ID2D1Bitmap1> bitmap;
@@ -140,26 +127,24 @@ void OverflowWindow::Redraw() noexcept {
                             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
                                               D2D1_ALPHA_MODE_PREMULTIPLIED)),
                         &bitmap))) {
-                    const float x = (box.left + box.right - size) * 0.5f;
-                    const float y = (box.top + box.bottom - size) * 0.5f;
-                    context->DrawBitmap(bitmap.Get(),
-                                        D2D1::RectF(x, y, x + size, y + size), 1.0f,
-                                        D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+                    const float x = static_cast<float>((cell.left + cell.right - iconSize) / 2);
+                    const float y = static_cast<float>((cell.top + cell.bottom - iconSize) / 2);
+                    PaintPanelIcon(context, bitmap.Get(),
+                                   D2D1::RectF(x, y, x + static_cast<float>(iconSize),
+                                               y + static_cast<float>(iconSize)),
+                                   dpi_, MostlyLight(image.pixels));
                 }
             }
+            const Rect& native = layout_.nativeCell;
+            if (hover_ == kOverflowNativeHit) {
+                PaintJumpHover(context, native, dpi_, pressed_);
+            }
+            const int x = (native.left + native.right - iconSize) / 2;
+            const int y = (native.top + native.bottom - iconSize) / 2;
+            PaintNativeBarGlyph(context, {x, y, x + iconSize, y + iconSize}, dpi_);
         });
     } catch (...) {
     }
-}
-
-int OverflowWindow::IndexAt(int x, int y) const noexcept {
-    for (std::size_t i = 0; i < icons_.size(); ++i) {
-        const RECT cell = CellRect(i);
-        if (PtInRect(&cell, POINT{x, y})) {
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
 }
 
 LRESULT CALLBACK OverflowWindow::WindowProc(HWND window, UINT message, WPARAM wParam,
@@ -185,6 +170,7 @@ LRESULT OverflowWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam
             return 0;
         case WM_MOUSELEAVE:
             hover_ = -1;
+            pressed_ = false;
             SetTimer(window_, kCloseTimerId, kCloseDelayMs, nullptr);
             Redraw();
             return 0;
@@ -201,19 +187,26 @@ LRESULT OverflowWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam
                 TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window_, 0};
                 TrackMouseEvent(&track);
             }
-            const int index = IndexAt(x, y);
-            if (index != hover_) {
+            const int index = OverflowHitTest(layout_, x, y);
+            const bool pressed = message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN ||
+                                 message == WM_LBUTTONDBLCLK ||
+                                 (message == WM_MOUSEMOVE && pressed_ && index == hover_);
+            if (index != hover_ || pressed != pressed_) {
                 hover_ = index;
+                pressed_ = pressed;
                 Redraw();
             }
-            if (index >= 0 && handler_) {
-                POINT anchor{x, y};
-                ClientToScreen(window_, &anchor);
-                const std::uint64_t key = icons_[static_cast<std::size_t>(index)].key;
-                try {
-                    handler_(key, message, anchor);
-                } catch (...) {
-                }
+            if (index == -1 || !handler_) {
+                return 0;
+            }
+            POINT anchor{x, y};
+            ClientToScreen(window_, &anchor);
+            const std::uint64_t key =
+                index == kOverflowNativeHit ? kNativeBarKey
+                                            : icons_[static_cast<std::size_t>(index)].key;
+            try {
+                handler_(key, message, anchor);
+            } catch (...) {
             }
             return 0;
         }

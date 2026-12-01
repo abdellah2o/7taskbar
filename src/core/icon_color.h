@@ -109,4 +109,26 @@ inline Rgba DominantColor(std::span<const std::uint32_t> pixels) noexcept {
     return {r / high, g / high, b / high, 1.0f};
 }
 
+// Icône surtout blanche (pixels à alpha prémultiplié) : beaucoup d'icônes de
+// notification de Windows 11 le sont, faites pour sa barre sombre. Sur un fond
+// clair, elles demandent un contour sombre. Moyenne de la luminance des pixels
+// bien opaques, au-delà de `threshold` (0 à 1).
+inline bool MostlyLight(std::span<const std::uint32_t> pixels,
+                        float threshold = 0.8f) noexcept {
+    double sum = 0.0;
+    int count = 0;
+    for (const std::uint32_t p : pixels) {
+        const std::uint32_t a = p >> 24;
+        if (a < 128u) {
+            continue;
+        }
+        const double r = static_cast<double>((p >> 16) & 0xFFu) / a;
+        const double g = static_cast<double>((p >> 8) & 0xFFu) / a;
+        const double b = static_cast<double>(p & 0xFFu) / a;
+        sum += 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        ++count;
+    }
+    return count > 0 && sum / count >= threshold;
+}
+
 }  // namespace seventaskbar

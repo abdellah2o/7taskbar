@@ -13,6 +13,21 @@ namespace {
 
 constexpr wchar_t kTrayClass[] = L"Shell_TrayWnd";
 constexpr wchar_t kNotifyClass[] = L"TrayNotifyWnd";
+
+// Exécutable du processus propriétaire d'une fenêtre, ou chaîne vide.
+std::wstring ProcessPath(HWND window) {
+    DWORD id = 0;
+    GetWindowThreadProcessId(window, &id);
+    const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
+    if (!process) {
+        return {};
+    }
+    wchar_t path[1024];
+    DWORD length = static_cast<DWORD>(std::size(path));
+    const bool ok = QueryFullProcessImageNameW(process, 0, path, &length) != FALSE;
+    CloseHandle(process);
+    return ok ? std::wstring(path, length) : std::wstring();
+}
 constexpr ULONG_PTR kCopyDataNotifyIcon = 1;
 constexpr UINT kForwardTimeoutMs = 3000;
 
@@ -81,6 +96,7 @@ void TrayHost::Stop() noexcept {
     }
     list_.Clear();
     images_.clear();
+    paths_.clear();
 }
 
 void TrayHost::AskForIcons() noexcept {
@@ -100,14 +116,16 @@ bool TrayHost::Prune() noexcept {
         return !IsWindow(static_cast<HWND>(FromWire(entry.window)));
     });
     if (removed) {
-        std::erase_if(images_, [this](const auto& image) {
+        const auto gone = [this](const auto& item) {
             for (const TrayEntry& entry : list_.entries()) {
-                if (entry.key == image.first) {
+                if (entry.key == item.first) {
                     return false;
                 }
             }
             return true;
-        });
+        };
+        std::erase_if(images_, gone);
+        std::erase_if(paths_, gone);
     }
     return removed;
 }
@@ -117,7 +135,10 @@ std::vector<TrayHost::Icon> TrayHost::VisibleIcons() const {
     for (const TrayEntry& entry : list_.entries()) {
         const auto image = images_.find(entry.key);
         if (!entry.hidden && image != images_.end()) {
-            icons.push_back({entry.key, entry.tip, image->second});
+            const auto path = paths_.find(entry.key);
+            icons.push_back({entry.key, entry.tip, image->second,
+                             path != paths_.end() ? path->second : std::wstring(), entry.id,
+                             entry.hasGuid, entry.guid});
         }
     }
     return icons;
@@ -148,6 +169,11 @@ LRESULT TrayHost::OnCopyData(WPARAM wParam, LPARAM lParam) noexcept {
                 accepted = message->operation == TrayOperation::Add;
                 if (change.removed != 0) {
                     images_.erase(change.removed);
+                    paths_.erase(change.removed);
+                }
+                if (change.entry && !paths_.contains(change.entry->key)) {
+                    paths_[change.entry->key] =
+                        ProcessPath(static_cast<HWND>(FromWire(change.entry->window)));
                 }
                 // L'application peut détruire son icône dès notre retour : elle
                 // est copiée tout de suite.

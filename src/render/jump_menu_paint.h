@@ -55,4 +55,22 @@ private:
 void PaintJumpMenu(ID2D1DeviceContext* context, const JumpMenuVisual& visual, float width,
                    float height, JumpMenuText& text) noexcept;
 
+// Briques communes avec le panneau des icônes cachées.
+// Cadre de verre de toute la fenêtre, puis le panneau clair.
+void PaintJumpFrame(ID2D1DeviceContext* context, int dpi, std::uint32_t colorization,
+                    const Rect& panel, float width, float height) noexcept;
+// Pastille bleu clair d'un élément survolé (`pressed` : plus soutenue).
+void PaintJumpHover(ID2D1DeviceContext* context, const Rect& box, int dpi,
+                    bool pressed = false) noexcept;
+// Bande du bas du panneau des icônes cachées : un peu bleutée, filet au-dessus.
+void PaintOverflowStrip(ID2D1DeviceContext* context, const Rect& strip, const Rect& panel,
+                        int dpi) noexcept;
+// Pictogramme « afficher la barre de Windows » : une barre des tâches miniature
+// et une flèche vers le haut. `box` : carré du pictogramme.
+void PaintNativeBarGlyph(ID2D1DeviceContext* context, const Rect& box, int dpi) noexcept;
+// Icône d'application sur le panneau clair. `light` : icône surtout blanche (voir
+// MostlyLight), dessinée sur un contour sombre pour rester lisible.
+void PaintPanelIcon(ID2D1DeviceContext* context, ID2D1Bitmap* icon, const D2D1_RECT_F& box,
+                    int dpi, bool light) noexcept;
+
 }  // namespace seventaskbar

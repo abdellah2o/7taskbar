@@ -31,7 +31,6 @@ enum Control : int {
     kAeroPeek,
     kSystemIcons,
     kTrayHost,
-    kTrayVisible,
     kStartup,
     kApply,
     kValueOffset = 100,  // étiquette de valeur d'un curseur : id + 100
@@ -205,12 +204,11 @@ void SettingsWindow::CreateControls() noexcept {
     }
     y += kMargin;
 
-    group(L"Fonctions", 5);
+    group(L"Fonctions", 4);
     check(L"Miniatures des fenêtres au survol des boutons", kThumbnails);
     check(L"Aperçu au survol d'une miniature ou du bouton « Afficher le bureau »", kAeroPeek);
     check(L"Indicateurs son, réseau et batterie", kSystemIcons);
     check(L"Icônes de notification des applications (expérimental)", kTrayHost);
-    slider(L"Icônes visibles", kTrayVisible, 0, 20);
     y += kMargin;
 
     // Hors de config.json : l'entrée de démarrage de Windows elle-même.
@@ -252,7 +250,6 @@ void SettingsWindow::Load(const Config& config) noexcept {
     setSlider(kStartZone, config.startZoneWidth);
     setSlider(kBlurRadius, config.blurRadius);
     setSlider(kBarOpacity, config.barOpacity);
-    setSlider(kTrayVisible, config.trayVisibleIcons);
     SendMessageW(Item(kStartButton), CB_SETCURSEL, config.openShellButton ? 0 : 1, 0);
     SendMessageW(Item(kBackdrop), CB_SETCURSEL, config.blur ? 0 : 1, 0);
     SendMessageW(Item(kColor), CB_SETCURSEL,
@@ -300,7 +297,6 @@ Config SettingsWindow::Read() const {
     config.aeroPeek = checked(kAeroPeek);
     config.systemIcons = checked(kSystemIcons);
     config.experimentalTrayHost = checked(kTrayHost);
-    config.trayVisibleIcons = slider(kTrayVisible);
     return config;
 }
 
@@ -309,7 +305,6 @@ void SettingsWindow::UpdateStates() noexcept {
     const int color = static_cast<int>(SendMessageW(Item(kColor), CB_GETCURSEL, 0, 0));
     const bool openShell = color == 1;
     const bool blur = SendMessageW(Item(kBackdrop), CB_GETCURSEL, 0, 0) == 0;
-    const bool trayHost = SendMessageW(Item(kTrayHost), BM_GETCHECK, 0, 0) == BST_CHECKED;
     const auto enable = [this](int id, bool on) {
         EnableWindow(Item(id), on);
         if (HWND value = Item(id + kValueOffset)) {
@@ -320,7 +315,6 @@ void SettingsWindow::UpdateStates() noexcept {
     enable(kBlurRadius, !openShell && blur);
     enable(kBarOpacity, !openShell);
     enable(kPickColor, color == 2);
-    enable(kTrayVisible, trayHost);
     InvalidateRect(Item(kSwatch), nullptr, TRUE);
 }
 

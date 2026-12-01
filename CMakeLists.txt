@@ -67,6 +67,7 @@ add_executable(7taskbar WIN32
     src/shell/window_actions.cpp
     src/shell/window_query.cpp
     src/ui/bar_window.cpp
+    src/tray/notify_settings_reader.cpp
     src/tray/tray_host.cpp
     src/ui/button_list.cpp
     src/ui/button_tip.cpp
