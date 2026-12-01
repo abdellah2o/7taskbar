@@ -18,6 +18,7 @@
 #include "core/host_watch.h"
 #include "core/hover_intent.h"
 #include "core/icon_color.h"
+#include "core/jump_menu_layout.h"
 #include "core/layout.h"
 #include "core/restore_state.h"
 #include "core/start_button.h"
@@ -396,6 +397,48 @@ void ConfigTests() {
     Check(!ReplacePins("{ casse", {pin}), "fichier invalide jamais ecrase");
     Check(ParseConfig(*ReplacePins("", {})) == Config{}, "creation depuis rien");
     Check(ParseConfig(DefaultConfigText()) == Config{}, "texte par defaut valide");
+}
+
+void JumpMenuTests() {
+    // 96 DPI : cadre 8 + marge 3 de chaque côté, entrées de 26.
+    const JumpMenuLayout small = LayoutJumpMenu({40, 60, 50, 70}, 96);
+    Check(small.width == 220, "menu : largeur minimale");
+    Check(small.height == 2 * 11 + 4 * 26, "menu : hauteur");
+    Check(small.items.size() == 4 && small.glyphs.size() == 4 && small.texts.size() == 4,
+          "menu : une ligne par entree");
+    Check(small.items[0] == Rect{11, 11, 209, 37}, "menu : premiere entree");
+    Check(small.items[3].bottom == small.height - 11, "menu : derniere entree en bas");
+    Check(small.glyphs[1] == Rect{17, 42, 33, 58}, "menu : pictogramme centre");
+    Check(small.texts[1].left == 42 && small.texts[1].right == 203, "menu : zone du texte");
+    Check(small.panel == Rect{8, 8, 212, small.height - 8}, "menu : panneau");
+    // Texte long : la largeur suit, puis plafonne.
+    Check(LayoutJumpMenu({200}, 96).width == 6 + 16 + 9 + 200 + 18 + 22, "menu : suit le texte");
+    Check(LayoutJumpMenu({900}, 96).width == 340, "menu : largeur maximale");
+    // 125 % : tout est mis à l'échelle.
+    const JumpMenuLayout scaled = LayoutJumpMenu({40}, 120);
+    Check(scaled.width == 275 && scaled.height == 2 * 14 + 33, "menu : 125 %");
+    // Entrée sous le point.
+    Check(JumpMenuItemAt(small, 100, 20) == 0, "menu : point sur la premiere");
+    Check(JumpMenuItemAt(small, 100, 37) == 1, "menu : bord entre deux entrees");
+    Check(JumpMenuItemAt(small, 5, 20) == -1, "menu : point sur le cadre");
+    Check(JumpMenuItemAt(small, 100, small.height - 2) == -1, "menu : sous les entrees");
+    // Placement : centré sur le bouton, au-dessus de la barre.
+    const Rect monitor{0, 0, 1920, 1080};
+    const JumpMenuOrigin middle = PlaceJumpMenu({500, 1040, 556, 1080}, 1040, monitor, 220, 126, 96);
+    Check(middle.x == 528 - 110 && middle.y == 1040 - 4 - 126, "menu : centre sur le bouton");
+    const JumpMenuOrigin left = PlaceJumpMenu({56, 1040, 112, 1080}, 1040, monitor, 220, 126, 96);
+    Check(left.x == 0, "menu : bord gauche de l'ecran");
+    const JumpMenuOrigin right = PlaceJumpMenu({1880, 1040, 1920, 1080}, 1040, monitor, 220, 126, 96);
+    Check(right.x == 1700, "menu : bord droit de l'ecran");
+    const Rect second{1920, 0, 3840, 1080};
+    Check(PlaceJumpMenu({1950, 1040, 2006, 1080}, 1040, second, 220, 126, 96).x == 1920,
+          "menu : second ecran");
+    Check(PlaceJumpMenu({500, 40, 556, 80}, 40, monitor, 220, 126, 96).y == 0,
+          "menu : jamais au-dessus de l'ecran");
+    // Clavier.
+    Check(StepJumpMenu(-1, 1, 4) == 0 && StepJumpMenu(-1, -1, 4) == 3, "menu : clavier depart");
+    Check(StepJumpMenu(3, 1, 4) == 0 && StepJumpMenu(0, -1, 4) == 3, "menu : clavier boucle");
+    Check(StepJumpMenu(1, 1, 4) == 2 && StepJumpMenu(-1, 1, 0) == -1, "menu : clavier pas a pas");
 }
 
 void HostWatchTests() {
@@ -798,6 +841,7 @@ int main() {
     GroupTests();
     PinTests();
     ConfigTests();
+    JumpMenuTests();
     HostWatchTests();
     HoverIntentTests();
     ThumbnailLayoutTests();

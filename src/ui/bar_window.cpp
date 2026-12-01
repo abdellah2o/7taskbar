@@ -24,6 +24,7 @@
 #include "shell/journal.h"
 #include "shell/startup.h"
 #include "shell/window_actions.h"
+#include "ui/jump_menu.h"
 #include "ui/popup_menu.h"
 #include "ui/settings_window.h"
 
@@ -1403,27 +1404,46 @@ void BarWindow::ShowButtonMenu(std::uint64_t id) noexcept {
         const Pin pin = pinned ? *button->model.pin
                                : PinFromWindow(list_->IdentityOf(ToWindow(windows.front())));
 
-        std::vector<MenuItem> items;
+        // Menu façon Windows 7 : nom de l'application (nouvelle instance),
+        // épingle, réduire ou restaurer, fermer.
+        std::vector<JumpMenuEntry> entries;
         if (pin.launchable()) {
-            items.push_back({kMenuNewInstance, MenuLabel(AppName(pin))});
-            items.push_back({kMenuTogglePin,
-                             pinned ? L"Désépingler de la barre des tâches"
-                                    : L"Épingler à la barre des tâches"});
+            entries.push_back({kMenuNewInstance, AppName(pin), JumpGlyph::AppIcon, button->icon});
+            entries.push_back({kMenuTogglePin,
+                               pinned ? L"Désépingler de la barre des tâches"
+                                      : L"Épingler à la barre des tâches",
+                               pinned ? JumpGlyph::Unpin : JumpGlyph::Pin, nullptr});
         }
         if (!windows.empty()) {
-            items.push_back({kMenuNone, L""});
             if (windows.size() == 1) {
                 if (IsIconic(ToWindow(windows.front()))) {
-                    items.push_back({kMenuRestore, L"Restaurer"});
+                    entries.push_back({kMenuRestore, L"Restaurer", JumpGlyph::Restore, nullptr});
                 } else {
-                    items.push_back({kMenuMinimize, L"Réduire"});
+                    entries.push_back({kMenuMinimize, L"Réduire", JumpGlyph::Minimize, nullptr});
                 }
             }
-            items.push_back({kMenuClose, windows.size() == 1 ? L"Fermer la fenêtre"
-                                                             : L"Fermer toutes les fenêtres"});
+            entries.push_back({kMenuClose,
+                               windows.size() == 1 ? L"Fermer la fenêtre"
+                                                   : L"Fermer toutes les fenêtres",
+                               JumpGlyph::Close, nullptr});
         }
 
-        switch (ShowPopupMenu(window_, MenuAnchor(id), items)) {
+        Rect buttonRect;
+        const std::vector<Rect> rects = ButtonRects();
+        for (std::size_t i = 0; i < rects.size() && i < list_->buttons().size(); ++i) {
+            if (list_->buttons()[i].model.id == id) {
+                buttonRect = rects[i];
+            }
+        }
+        POINT topLeft{buttonRect.left, buttonRect.top};
+        POINT bottomRight{buttonRect.right, buttonRect.bottom};
+        ClientToScreen(window_, &topLeft);
+        ClientToScreen(window_, &bottomRight);
+        RECT bar{};
+        GetWindowRect(window_, &bar);
+
+        switch (ShowJumpMenu(window_, {topLeft.x, topLeft.y, bottomRight.x, bottomRight.y},
+                             bar.top, entries, GlassColor())) {
             case kMenuNewInstance:
                 LaunchNewInstance(id);
                 break;
