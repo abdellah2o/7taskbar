@@ -10,6 +10,7 @@
 #include "appbar/native_taskbar.h"
 #include "core/geometry.h"
 #include "shell/journal.h"
+#include "tray/notify_settings_reader.h"
 
 namespace seventaskbar {
 namespace {
@@ -22,6 +23,10 @@ constexpr UINT kRevealPollMs = 150;
 constexpr ULONGLONG kRevealGraceMs = 1500;
 constexpr ULONGLONG kRevealMaxMs = 120000;
 constexpr int kClockPaddingDip = 8;
+// Flèche : un bouton carré, comme sous Windows 7.
+constexpr int kArrowDip = 24;
+// Le réglage « affichée dans la barre » de Windows est relu au plus tard après.
+constexpr ULONGLONG kNotifySettingsMaxAgeMs = 3000;
 
 // Touche Windows + `key` : calendrier (N), réglages rapides (A), zone de
 // notification (B).
@@ -73,6 +78,13 @@ bool NotificationArea::Create(HINSTANCE instance, Host host) {
         SendMessageW(tooltip_, TTM_SETMAXTIPWIDTH, 0, 600);
     }
     overflow_.Create(instance, [this](std::uint64_t key, UINT message, POINT anchor) {
+        if (key == OverflowWindow::kNativeBarKey) {
+            if (message == WM_LBUTTONUP) {
+                overflow_.Hide();
+                RevealNative();
+            }
+            return;
+        }
         if (tray_) {
             tray_->SendMouse(key, message, anchor);
         }
@@ -100,7 +112,6 @@ void NotificationArea::ApplyConfig(const Config& config,
                                    std::uint32_t colorization) noexcept {
     colorization_ = colorization;
     showSystemIcons_ = config.systemIcons;
-    visibleTrayIcons_ = config.trayVisibleIcons;
     aeroPeek_ = config.aeroPeek;
     wantHost_ = config.experimentalTrayHost;
     if (wantHost_ && !tray_) {
@@ -157,12 +168,29 @@ void NotificationArea::StopHost(std::wstring_view reason) noexcept {
     }
     tray_.reset();
     trayIcons_.clear();
+    barTrayIcons_ = 0;
 }
 
 void NotificationArea::RefreshHostIcons() noexcept {
     try {
         trayIcons_ = tray_ ? tray_->VisibleIcons() : std::vector<TrayHost::Icon>{};
+        // Comme Windows : dans la barre, les icônes qu'il y affiche (réglage
+        // relu au plus toutes les quelques secondes) ; les autres derrière la
+        // flèche. Chaque groupe garde l'ordre d'arrivée.
+        const ULONGLONG now = GetTickCount64();
+        if (settingsReadAt_ == 0 || now - settingsReadAt_ >= kNotifySettingsMaxAgeMs) {
+            notifySettings_ = ReadNotifySettings();
+            settingsReadAt_ = now;
+        }
+        const auto promoted = [this](const TrayHost::Icon& icon) {
+            return IsPromotedIcon(notifySettings_, icon.path, icon.id,
+                                  icon.hasGuid ? &icon.guid : nullptr);
+        };
+        const auto split =
+            std::stable_partition(trayIcons_.begin(), trayIcons_.end(), promoted);
+        barTrayIcons_ = static_cast<int>(split - trayIcons_.begin());
     } catch (...) {
+        barTrayIcons_ = 0;
     }
 }
 
@@ -255,6 +283,20 @@ bool NotificationArea::Update() noexcept {
         RefreshHostIcons();
         changed = true;
     }
+    // Réglage de Windows modifié (Paramètres > Barre des tâches) : nouveau tri.
+    if (tray_ && GetTickCount64() - settingsReadAt_ >= kNotifySettingsMaxAgeMs) {
+        std::vector<std::uint64_t> before;
+        for (const TrayHost::Icon& icon : trayIcons_) {
+            before.push_back(icon.key);
+        }
+        const int barBefore = barTrayIcons_;
+        RefreshHostIcons();
+        std::vector<std::uint64_t> after;
+        for (const TrayHost::Icon& icon : trayIcons_) {
+            after.push_back(icon.key);
+        }
+        changed = changed || before != after || barBefore != barTrayIcons_;
+    }
     return changed;
 }
 
@@ -273,13 +315,12 @@ std::vector<SystemIconKind> NotificationArea::SystemIcons() const {
 int NotificationArea::Layout(int width, int height, int dpi) noexcept {
     try {
         const RightZoneMetrics dip;
-        const RightZoneMetrics metrics{ScaleDip(dip.arrow, dpi), ScaleDip(dip.icon, dpi),
+        const RightZoneMetrics metrics{ScaleDip(kArrowDip, dpi), ScaleDip(dip.icon, dpi),
                                        ScaleDip(dip.gap, dpi),
                                        ScaleDip(dip.showDesktop, dpi)};
         RightZoneContent content;
         content.systemIcons = static_cast<int>(SystemIcons().size());
-        content.trayIcons =
-            std::min(visibleTrayIcons_, static_cast<int>(trayIcons_.size()));
+        content.trayIcons = std::min(barTrayIcons_, static_cast<int>(trayIcons_.size()));
         content.clockWidth =
             static_cast<int>(std::ceil(
                 MeasureClock(text_, clock_.time, clock_.date, dpi))) +
@@ -413,9 +454,9 @@ void NotificationArea::Click(const ZoneItem& item, UINT button) noexcept {
             }
             break;
         case ZoneKind::Arrow:
-            // Avec l'hébergement, la flèche ouvre les icônes en trop ; sinon, ou
-            // par un clic droit, elle fait remonter la barre native.
-            if (left && static_cast<int>(trayIcons_.size()) > visibleTrayIcons_) {
+            // Clic : le panneau des icônes cachées (avec l'icône qui fait
+            // remonter la barre de Windows) ; clic droit : la barre directement.
+            if (left) {
                 ToggleOverflow();
             } else {
                 RevealNative();
@@ -434,12 +475,17 @@ void NotificationArea::ToggleOverflow() noexcept {
     try {
         const std::vector<TrayHost::Icon> rest(
             trayIcons_.begin() + std::min<std::ptrdiff_t>(
-                                     visibleTrayIcons_,
+                                     barTrayIcons_,
                                      static_cast<std::ptrdiff_t>(trayIcons_.size())),
             trayIcons_.end());
         for (const ZoneItem& item : layout_.items) {
             if (item.kind == ZoneKind::Arrow) {
-                overflow_.Show(rest, ScreenAnchor(item), colorization_);
+                POINT topLeft{item.bounds.left, item.bounds.top};
+                POINT bottomRight{item.bounds.right, item.bounds.bottom};
+                ClientToScreen(host_.window, &topLeft);
+                ClientToScreen(host_.window, &bottomRight);
+                overflow_.Show(rest, {topLeft.x, topLeft.y, bottomRight.x, bottomRight.y},
+                               BarRect().top, colorization_);
             }
         }
     } catch (...) {
@@ -545,8 +591,7 @@ std::wstring NotificationArea::TooltipText(std::size_t index) const {
         case ZoneKind::ShowDesktop:
             return L"Afficher le bureau";
         case ZoneKind::Arrow:
-            return tray_ ? L"Icônes masquées (clic droit : barre de Windows)"
-                         : L"Afficher la zone de notification de Windows";
+            return L"Afficher les icônes cachées";
         case ZoneKind::TrayIcon:
             return position < trayIcons_.size() ? trayIcons_[position].tip : L"";
         case ZoneKind::SystemIcon: {

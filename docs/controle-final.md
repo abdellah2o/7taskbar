@@ -52,6 +52,8 @@ En cas de problème : `Ctrl+Alt+Maj+Q` pour quitter, puis au besoin, depuis le d
 
 ## 6. Icônes hébergées (expérimental, `"experimentalTrayHost": true`)
 - [ ] Vos applications habituelles : icônes présentes, clic gauche, menu au clic droit.
+- [ ] Une icône réglée « affichée » dans Paramètres > Personnalisation > Barre des tâches : elle passe dans la barre (et inversement), sans relancer 7taskbar.
+- [ ] Panneau de la flèche : aspect, icônes blanches lisibles, icône « barre de Windows ».
 - [ ] Des notifications arrivent toujours.
 - [ ] Après désactivation, la zone de notification de Windows est complète.
 

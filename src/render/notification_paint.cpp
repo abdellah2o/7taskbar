@@ -235,6 +235,45 @@ void PaintZoneHighlight(ID2D1DeviceContext* context, const D2D1_RECT_F& box, flo
     }
 }
 
+// Flèche survolée : petit bouton de verre carré, en relief comme sous Windows 7.
+// Contour sombre, moitié haute plus claire avec une cassure nette au milieu,
+// liseré clair intérieur. Enfoncé : plus sombre, sans reflet.
+static void PaintArrowButton(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float line,
+                      bool pressed) noexcept {
+    const float side = std::floor(std::min(box.right - box.left, box.bottom - box.top));
+    const float left = std::floor((box.left + box.right - side) * 0.5f);
+    const float top = std::floor((box.top + box.bottom - side) * 0.5f);
+    const D2D1_RECT_F square = D2D1::RectF(left, top, left + side, top + side);
+    const float radius = line * 2.0f;
+    const D2D1_ROUNDED_RECT outer = D2D1::RoundedRect(
+        D2D1::RectF(square.left + line * 0.5f, square.top + line * 0.5f,
+                    square.right - line * 0.5f, square.bottom - line * 0.5f),
+        radius, radius);
+    const D2D1_GRADIENT_STOP raised[] = {
+        {0.0f, White(0.55f)},  {0.48f, White(0.26f)}, {0.50f, White(0.08f)},
+        {0.85f, White(0.14f)}, {1.0f, White(0.28f)},
+    };
+    const D2D1_GRADIENT_STOP sunken[] = {
+        {0.0f, Black(0.30f)}, {0.5f, Black(0.18f)}, {1.0f, White(0.10f)},
+    };
+    const auto fill = pressed ? VerticalGradient(context, square.top, square.bottom, sunken)
+                              : VerticalGradient(context, square.top, square.bottom, raised);
+    if (fill) {
+        context->FillRoundedRectangle(outer, fill.Get());
+    }
+    ComPtr<ID2D1SolidColorBrush> brush;
+    if (FAILED(context->CreateSolidColorBrush(Black(pressed ? 0.70f : 0.60f), &brush))) {
+        return;
+    }
+    context->DrawRoundedRectangle(outer, brush.Get(), line);
+    brush->SetColor(White(pressed ? 0.20f : 0.60f));
+    context->DrawRoundedRectangle(
+        D2D1::RoundedRect(D2D1::RectF(square.left + line * 1.5f, square.top + line * 1.5f,
+                                      square.right - line * 1.5f, square.bottom - line * 1.5f),
+                          radius - line * 0.5f, radius - line * 0.5f),
+        brush.Get(), line);
+}
+
 void PaintNotificationArea(ID2D1DeviceContext* context, const NotificationVisual& visual,
                            int dpi, GlowText& text) noexcept {
     const float line = LineWidth(dpi);
@@ -249,7 +288,9 @@ void PaintNotificationArea(ID2D1DeviceContext* context, const NotificationVisual
             PaintShowDesktop(context, box, line, v.hover, v.pressed);
             continue;
         }
-        if (v.hover) {
+        if (v.hover && v.item.kind == ZoneKind::Arrow) {
+            PaintArrowButton(context, box, line, v.pressed);
+        } else if (v.hover) {
             PaintZoneHighlight(context, box, line, v.pressed);
         }
         const Pen pen{context, brush.Get(), u, std::floor((box.left + box.right) * 0.5f),

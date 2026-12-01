@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -26,6 +27,11 @@ public:
         std::uint64_t key = 0;
         std::wstring tip;
         IconPtr image;
+        // Pour retrouver le réglage de Windows (affichée ou derrière la flèche).
+        std::wstring path;  // programme propriétaire
+        std::uint32_t id = 0;
+        bool hasGuid = false;
+        std::array<std::uint8_t, 16> guid{};
     };
 
     TrayHost() = default;
@@ -66,6 +72,7 @@ private:
     std::function<void()> onChange_;
     TrayIconList list_;
     std::unordered_map<std::uint64_t, IconPtr> images_;
+    std::unordered_map<std::uint64_t, std::wstring> paths_;
     IconLoader loader_;
 };
 

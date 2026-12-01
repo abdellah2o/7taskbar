@@ -15,6 +15,7 @@
 
 #include "core/config.h"
 #include "core/host_watch.h"
+#include "core/notify_settings.h"
 #include "core/hover_intent.h"
 #include "core/right_zone.h"
 #include "render/notification_paint.h"
@@ -117,7 +118,9 @@ private:
     std::uint32_t colorization_ = 0xFF3A6EA5u;
     int hover_ = -1;    // indice dans layout_.items
     int pressed_ = -1;
-    int visibleTrayIcons_ = 4;
+    int barTrayIcons_ = 0;  // en tête de trayIcons_ : affichées dans la barre
+    std::vector<NotifySetting> notifySettings_;
+    ULONGLONG settingsReadAt_ = 0;
     bool showSystemIcons_ = true;
     bool wantHost_ = false;
     bool startFailing_ = false;  // échec déjà noté au journal

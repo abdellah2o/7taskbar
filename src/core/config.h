@@ -33,7 +33,6 @@ struct Config {
     bool systemIcons = true;  // son, réseau, batterie
     // Héberge les icônes des applications. Non documenté : désactivé par défaut.
     bool experimentalTrayHost = false;
-    int trayVisibleIcons = 4;  // 0 à 20 ; les autres derrière la flèche
     std::vector<Pin> pins;
 
     friend bool operator==(const Config&, const Config&) = default;
