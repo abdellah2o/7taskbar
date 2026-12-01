@@ -82,9 +82,9 @@ void DrawGear(ID2D1DeviceContext* context, ID2D1Factory* factory, D2D1_POINT_2F 
 
 }  // namespace
 
-HICON CreateSettingsIcon(int size) noexcept {
+std::vector<std::uint8_t> RenderAppIcon(int size, AppIconKind kind) noexcept {
     if (size <= 0 || size > 256) {
-        return nullptr;
+        return {};
     }
     ComPtr<ID2D1Factory1> factory;
     ComPtr<IWICImagingFactory> wic;
@@ -104,29 +104,46 @@ HICON CreateSettingsIcon(int size) noexcept {
                 D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)),
             &target)) ||
         FAILED(target.As(&context))) {
-        return nullptr;
+        return {};
     }
     const float s = static_cast<float>(size);
     context->BeginDraw();
     context->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
-    DrawOrb(context.Get(), D2D1::Point2F(s * 0.44f, s * 0.44f), s * 0.42f, OrbState::Normal);
-    DrawGear(context.Get(), factory.Get(), D2D1::Point2F(s * 0.74f, s * 0.74f), s * 0.25f);
+    if (kind == AppIconKind::Orb) {
+        DrawOrb(context.Get(), D2D1::Point2F(s * 0.5f, s * 0.5f), s * 0.47f, OrbState::Normal);
+    } else {
+        DrawOrb(context.Get(), D2D1::Point2F(s * 0.44f, s * 0.44f), s * 0.42f,
+                OrbState::Normal);
+        DrawGear(context.Get(), factory.Get(), D2D1::Point2F(s * 0.74f, s * 0.74f), s * 0.25f);
+    }
     if (FAILED(context->EndDraw())) {
-        return nullptr;
+        return {};
     }
 
-    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(side) * side * 4);
-    if (FAILED(bitmap->CopyPixels(nullptr, side * 4, static_cast<UINT>(pixels.size()),
-                                  pixels.data()))) {
-        return nullptr;
-    }
-    // Les icônes attendent un alpha non prémultiplié.
-    for (std::size_t i = 0; i < pixels.size(); i += 4) {
-        const unsigned alpha = pixels[i + 3];
-        for (int c = 0; c < 3 && alpha > 0; ++c) {
-            pixels[i + c] = static_cast<std::uint8_t>(
-                std::min(255u, (pixels[i + c] * 255u + alpha / 2) / alpha));
+    try {
+        std::vector<std::uint8_t> pixels(static_cast<std::size_t>(side) * side * 4);
+        if (FAILED(bitmap->CopyPixels(nullptr, side * 4, static_cast<UINT>(pixels.size()),
+                                      pixels.data()))) {
+            return {};
         }
+        // Les icônes attendent un alpha non prémultiplié.
+        for (std::size_t i = 0; i < pixels.size(); i += 4) {
+            const unsigned alpha = pixels[i + 3];
+            for (int c = 0; c < 3 && alpha > 0; ++c) {
+                pixels[i + c] = static_cast<std::uint8_t>(
+                    std::min(255u, (pixels[i + c] * 255u + alpha / 2) / alpha));
+            }
+        }
+        return pixels;
+    } catch (...) {
+        return {};
+    }
+}
+
+HICON CreateSettingsIcon(int size) noexcept {
+    const std::vector<std::uint8_t> pixels = RenderAppIcon(size, AppIconKind::Settings);
+    if (pixels.empty()) {
+        return nullptr;
     }
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(info.bmiHeader);

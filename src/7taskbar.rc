@@ -1,0 +1,4 @@
+// Icone de l'application : l'orbe bleue "7", dessinee par code.
+// Pour la regenerer apres une retouche de l'orbe :
+//   build\Release\render_preview.exe --ico assets\7taskbar.ico
+1 ICON "../assets/7taskbar.ico"
