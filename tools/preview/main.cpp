@@ -2,6 +2,8 @@
 // sans toucher à la barre des tâches. Le fond simule un bureau flouté.
 //
 // Usage : render_preview <sortie.png> [dpi] [RRGGBB | auto] [exe...]
+//         render_preview --menu <sortie.png> [dpi] [exe]
+//         render_preview --ico <sortie.ico>   (icône de l'application)
 // « auto » (défaut) prend la couleur que la barre utiliserait et l'affiche.
 // Les icônes des exécutables sont demandées à Windows ; sans exécutable, des
 // icônes unies sont fabriquées.
@@ -29,6 +31,7 @@
 #include "core/layout.h"
 #include "render/bar_background.h"
 #include "render/buttons.h"
+#include "render/app_icon.h"
 #include "render/gradients.h"
 #include "render/jump_menu_paint.h"
 #include "render/metrics.h"
@@ -384,6 +387,142 @@ int RunMenu(int argc, wchar_t** argv) {
     return RenderMenu(argv[2], dpi, color, icon) ? 0 : 1;
 }
 
+// Encode des pixels BGRA (alpha non prémultiplié, de haut en bas) en PNG.
+std::vector<std::uint8_t> EncodePng(const std::vector<std::uint8_t>& pixels, int size) {
+    ComPtr<IWICImagingFactory> wic;
+    ComPtr<IStream> stream;
+    ComPtr<IWICBitmapEncoder> encoder;
+    ComPtr<IWICBitmapFrameEncode> frame;
+    WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGRA;
+    const UINT side = static_cast<UINT>(size);
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARGS(&wic))) ||
+        FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &stream)) ||
+        FAILED(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) ||
+        FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) ||
+        FAILED(encoder->CreateNewFrame(&frame, nullptr)) || FAILED(frame->Initialize(nullptr)) ||
+        FAILED(frame->SetSize(side, side)) || FAILED(frame->SetPixelFormat(&format)) ||
+        FAILED(frame->WritePixels(side, side * 4, static_cast<UINT>(pixels.size()),
+                                  const_cast<BYTE*>(pixels.data()))) ||
+        FAILED(frame->Commit()) || FAILED(encoder->Commit())) {
+        return {};
+    }
+    STATSTG stat{};
+    if (FAILED(stream->Stat(&stat, STATFLAG_NONAME))) {
+        return {};
+    }
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(stat.cbSize.QuadPart));
+    LARGE_INTEGER zero{};
+    ULONG read = 0;
+    if (FAILED(stream->Seek(zero, STREAM_SEEK_SET, nullptr)) ||
+        FAILED(stream->Read(bytes.data(), static_cast<ULONG>(bytes.size()), &read)) ||
+        read != bytes.size()) {
+        return {};
+    }
+    return bytes;
+}
+
+// Entrée d'icône classique : en-tête DIB (hauteur doublée), pixels de bas en
+// haut, puis masque 1 bit (1 : transparent).
+std::vector<std::uint8_t> EncodeDib(const std::vector<std::uint8_t>& pixels, int size) {
+    std::vector<std::uint8_t> bytes;
+    const auto put32 = [&bytes](std::uint32_t v) {
+        for (int i = 0; i < 4; ++i) {
+            bytes.push_back(static_cast<std::uint8_t>(v >> (8 * i)));
+        }
+    };
+    const auto put16 = [&bytes](std::uint16_t v) {
+        bytes.push_back(static_cast<std::uint8_t>(v));
+        bytes.push_back(static_cast<std::uint8_t>(v >> 8));
+    };
+    const std::uint32_t maskStride = static_cast<std::uint32_t>((size + 31) / 32 * 4);
+    const auto side = static_cast<std::uint32_t>(size);
+    put32(40);
+    put32(side);
+    put32(side * 2);
+    put16(1);
+    put16(32);
+    put32(0);
+    put32(side * side * 4 + maskStride * side);
+    put32(0);
+    put32(0);
+    put32(0);
+    put32(0);
+    for (int y = size - 1; y >= 0; --y) {
+        const auto row = static_cast<std::size_t>(y) * side * 4;
+        bytes.insert(bytes.end(), pixels.begin() + static_cast<std::ptrdiff_t>(row),
+                     pixels.begin() + static_cast<std::ptrdiff_t>(row + side * 4));
+    }
+    for (int y = size - 1; y >= 0; --y) {
+        std::vector<std::uint8_t> mask(maskStride, 0);
+        for (int x = 0; x < size; ++x) {
+            const auto alpha = pixels[(static_cast<std::size_t>(y) * side + x) * 4 + 3];
+            if (alpha == 0) {
+                mask[static_cast<std::size_t>(x / 8)] |= static_cast<std::uint8_t>(0x80 >> (x % 8));
+            }
+        }
+        bytes.insert(bytes.end(), mask.begin(), mask.end());
+    }
+    return bytes;
+}
+
+// render_preview --ico <sortie.ico> : icône de l'application (orbe « 7 »),
+// dessinée par code, en plusieurs tailles (PNG pour 256 px).
+int RunIco(int argc, wchar_t** argv) {
+    if (argc < 3) {
+        return 2;
+    }
+    constexpr int kSizes[] = {16, 20, 24, 32, 40, 48, 64, 256};
+    std::vector<std::vector<std::uint8_t>> images;
+    for (const int size : kSizes) {
+        const std::vector<std::uint8_t> pixels = RenderAppIcon(size, AppIconKind::Orb);
+        if (pixels.empty()) {
+            return 1;
+        }
+        images.push_back(size == 256 ? EncodePng(pixels, size) : EncodeDib(pixels, size));
+        if (images.back().empty()) {
+            return 1;
+        }
+    }
+    std::vector<std::uint8_t> file;
+    const auto put16 = [&file](std::uint16_t v) {
+        file.push_back(static_cast<std::uint8_t>(v));
+        file.push_back(static_cast<std::uint8_t>(v >> 8));
+    };
+    const auto put32 = [&file](std::uint32_t v) {
+        for (int i = 0; i < 4; ++i) {
+            file.push_back(static_cast<std::uint8_t>(v >> (8 * i)));
+        }
+    };
+    const auto count = static_cast<std::uint16_t>(images.size());
+    put16(0);
+    put16(1);
+    put16(count);
+    std::uint32_t offset = 6u + 16u * count;
+    for (std::size_t i = 0; i < images.size(); ++i) {
+        const int size = kSizes[i];
+        file.push_back(static_cast<std::uint8_t>(size >= 256 ? 0 : size));
+        file.push_back(static_cast<std::uint8_t>(size >= 256 ? 0 : size));
+        file.push_back(0);
+        file.push_back(0);
+        put16(1);
+        put16(32);
+        put32(static_cast<std::uint32_t>(images[i].size()));
+        put32(offset);
+        offset += static_cast<std::uint32_t>(images[i].size());
+    }
+    for (const auto& image : images) {
+        file.insert(file.end(), image.begin(), image.end());
+    }
+    std::FILE* out = nullptr;
+    if (_wfopen_s(&out, argv[2], L"wb") != 0 || !out) {
+        return 1;
+    }
+    const bool written = std::fwrite(file.data(), 1, file.size(), out) == file.size();
+    std::fclose(out);
+    return written ? 0 : 1;
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -392,8 +531,10 @@ int wmain(int argc, wchar_t** argv) {
     }
     int result = 1;
     try {
-        result = argc > 1 && std::wstring(argv[1]) == L"--menu" ? RunMenu(argc, argv)
-                                                                : Run(argc, argv);
+        const std::wstring mode = argc > 1 ? argv[1] : L"";
+        result = mode == L"--menu" ? RunMenu(argc, argv)
+                 : mode == L"--ico" ? RunIco(argc, argv)
+                                    : Run(argc, argv);
     } catch (...) {
     }
     CoUninitialize();
