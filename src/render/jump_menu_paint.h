@@ -62,6 +62,11 @@ void PaintJumpFrame(ID2D1DeviceContext* context, int dpi, std::uint32_t coloriza
 // Pastille bleu clair d'un élément survolé (`pressed` : plus soutenue).
 void PaintJumpHover(ID2D1DeviceContext* context, const Rect& box, int dpi,
                     bool pressed = false) noexcept;
+// Case d'une icône du panneau des icônes cachées, comme sous Windows 7 :
+// survolée, un filet gris fin de chaque côté ; enfoncée, un creux grisé
+// rectangulaire, plus sombre sur les bords.
+void PaintPanelCellHover(ID2D1DeviceContext* context, const Rect& cell, int dpi,
+                         bool pressed) noexcept;
 // Bande du bas du panneau des icônes cachées : un peu bleutée, filet au-dessus.
 void PaintOverflowStrip(ID2D1DeviceContext* context, const Rect& strip, const Rect& panel,
                         int dpi) noexcept;

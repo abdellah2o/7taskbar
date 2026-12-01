@@ -239,6 +239,45 @@ void PaintZoneHighlight(ID2D1DeviceContext* context, const D2D1_RECT_F& box, flo
     }
 }
 
+// Icône de la zone de droite survolée (indicateurs, icônes d'applications),
+// comme sous Windows 7 : pas de verre, un filet gravé fin de chaque côté
+// (trait sombre puis trait clair), estompé à ses extrémités, et une petite lueur
+// blanche sous l'icône. Enfoncée : la lueur est plus vive.
+static void PaintIconHover(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float line,
+                           float u, bool pressed) noexcept {
+    const float height = box.bottom - box.top;
+    const float top = std::floor(box.top + height * 0.18f);
+    const float bottom = std::ceil(box.bottom - height * 0.14f);
+    const D2D1_GRADIENT_STOP dark[] = {
+        {0.0f, Black(0.0f)}, {0.2f, Black(0.45f)}, {0.8f, Black(0.45f)}, {1.0f, Black(0.0f)},
+    };
+    const D2D1_GRADIENT_STOP light[] = {
+        {0.0f, White(0.0f)}, {0.2f, White(0.32f)}, {0.8f, White(0.32f)}, {1.0f, White(0.0f)},
+    };
+    const auto darkBrush = VerticalGradient(context, top, bottom, dark);
+    const auto lightBrush = VerticalGradient(context, top, bottom, light);
+    if (darkBrush && lightBrush) {
+        for (const float x : {std::floor(box.left), std::floor(box.right) - 2.0f * line}) {
+            context->FillRectangle(D2D1::RectF(x, top, x + line, bottom), darkBrush.Get());
+            context->FillRectangle(D2D1::RectF(x + line, top, x + 2.0f * line, bottom),
+                                   lightBrush.Get());
+        }
+    }
+    // Lueur blanche en bas, sous l'icône.
+    const D2D1_GRADIENT_STOP glow[] = {
+        {0.0f, White(pressed ? 0.85f : 0.60f)},
+        {0.45f, White(pressed ? 0.35f : 0.22f)},
+        {1.0f, White(0.0f)},
+    };
+    const D2D1_POINT_2F center =
+        D2D1::Point2F((box.left + box.right) * 0.5f, box.bottom - 3.0f * u);
+    const float radiusX = (box.right - box.left) * 0.42f;
+    const float radiusY = 5.0f * u;
+    if (const auto brush = RadialGradient(context, center, radiusX, radiusY, glow)) {
+        context->FillEllipse(D2D1::Ellipse(center, radiusX, radiusY), brush.Get());
+    }
+}
+
 // Flèche survolée : petit bouton de verre carré, en relief comme sous Windows 7.
 // Contour sombre, moitié haute plus claire avec une cassure nette au milieu,
 // liseré clair intérieur. Enfoncé : le même verre, plus opaque, contour plus
@@ -296,8 +335,11 @@ void PaintNotificationArea(ID2D1DeviceContext* context, const NotificationVisual
         }
         if (v.hover && v.item.kind == ZoneKind::Arrow) {
             PaintArrowButton(context, box, line, v.pressed);
+        } else if (v.hover && (v.item.kind == ZoneKind::SystemIcon ||
+                               v.item.kind == ZoneKind::TrayIcon)) {
+            PaintIconHover(context, box, line, u, v.pressed);
         } else if (v.hover) {
-            PaintZoneHighlight(context, box, line, v.pressed);
+            PaintZoneHighlight(context, box, line, v.pressed);  // horloge
         }
         const Pen pen{context, brush.Get(), u, std::floor((box.left + box.right) * 0.5f),
                       std::floor((box.top + box.bottom) * 0.5f)};

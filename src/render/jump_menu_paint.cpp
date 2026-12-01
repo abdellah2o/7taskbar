@@ -3,6 +3,7 @@
 #include <d2d1effects.h>
 
 #include <algorithm>
+#include <cmath>
 
 #include "render/flyout_paint.h"
 #include "render/gradients.h"
@@ -321,6 +322,61 @@ void PaintJumpFrame(ID2D1DeviceContext* context, int dpi, std::uint32_t coloriza
 void PaintJumpHover(ID2D1DeviceContext* context, const Rect& box, int dpi,
                     bool pressed) noexcept {
     PaintHover(context, ToF(box), LineWidth(dpi), pressed);
+}
+
+void PaintPanelCellHover(ID2D1DeviceContext* context, const Rect& cellRect, int dpi,
+                         bool pressed) noexcept {
+    const float line = LineWidth(dpi);
+    const D2D1_RECT_F cell = ToF(cellRect);
+    const float inset = std::floor((cell.right - cell.left) * 0.12f);
+    const D2D1_RECT_F box =
+        D2D1::RectF(cell.left + inset, cell.top + inset * 0.5f, cell.right - inset,
+                    cell.bottom - inset * 0.5f);
+    if (pressed) {
+        // Creux : gris plus foncé en haut et sur les bords, plus clair au milieu.
+        const D2D1_GRADIENT_STOP sunk[] = {
+            {0.0f, Rgb(0.0f, 0.0f, 0.0f, 0.24f)},
+            {0.25f, Rgb(0.0f, 0.0f, 0.0f, 0.14f)},
+            {0.8f, Rgb(0.0f, 0.0f, 0.0f, 0.11f)},
+            {1.0f, Rgb(0.0f, 0.0f, 0.0f, 0.18f)},
+        };
+        if (const auto fill = VerticalGradient(context, box.top, box.bottom, sunk)) {
+            context->FillRectangle(box, fill.Get());
+        }
+        ComPtr<ID2D1SolidColorBrush> edge;
+        if (SUCCEEDED(context->CreateSolidColorBrush(Rgb(0.0f, 0.0f, 0.0f, 0.12f), &edge))) {
+            context->FillRectangle(
+                D2D1::RectF(box.left, box.top, box.left + 2.0f * line, box.bottom), edge.Get());
+            context->FillRectangle(
+                D2D1::RectF(box.right - 2.0f * line, box.top, box.right, box.bottom),
+                edge.Get());
+        }
+    }
+    // Filets gris des deux côtés, estompés en haut et en bas.
+    const float top = box.top + (box.bottom - box.top) * 0.08f;
+    const float bottom = box.bottom - (box.bottom - box.top) * 0.08f;
+    const D2D1_GRADIENT_STOP gray[] = {
+        {0.0f, Rgb(0.45f, 0.48f, 0.52f, 0.0f)},
+        {0.2f, Rgb(0.45f, 0.48f, 0.52f, 0.55f)},
+        {0.8f, Rgb(0.45f, 0.48f, 0.52f, 0.55f)},
+        {1.0f, Rgb(0.45f, 0.48f, 0.52f, 0.0f)},
+    };
+    const D2D1_GRADIENT_STOP white[] = {
+        {0.0f, Rgb(1.0f, 1.0f, 1.0f, 0.0f)},
+        {0.2f, Rgb(1.0f, 1.0f, 1.0f, 0.9f)},
+        {0.8f, Rgb(1.0f, 1.0f, 1.0f, 0.9f)},
+        {1.0f, Rgb(1.0f, 1.0f, 1.0f, 0.0f)},
+    };
+    const auto grayBrush = VerticalGradient(context, top, bottom, gray);
+    const auto whiteBrush = VerticalGradient(context, top, bottom, white);
+    if (!grayBrush || !whiteBrush) {
+        return;
+    }
+    for (const float x : {std::floor(box.left), std::floor(box.right) - 2.0f * line}) {
+        context->FillRectangle(D2D1::RectF(x, top, x + line, bottom), grayBrush.Get());
+        context->FillRectangle(D2D1::RectF(x + line, top, x + 2.0f * line, bottom),
+                               whiteBrush.Get());
+    }
 }
 
 void PaintOverflowStrip(ID2D1DeviceContext* context, const Rect& stripRect,

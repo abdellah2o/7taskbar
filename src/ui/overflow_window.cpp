@@ -141,7 +141,7 @@ void OverflowWindow::Redraw() noexcept {
             for (std::size_t i = 0; i < icons_.size() && i < layout_.cells.size(); ++i) {
                 const Rect& cell = layout_.cells[i];
                 if (static_cast<int>(i) == hover_) {
-                    PaintJumpHover(context, cell, dpi_, pressed_);
+                    PaintPanelCellHover(context, cell, dpi_, pressed_);
                 }
                 const IconImage& image = *icons_[i].image;
                 ComPtr<ID2D1Bitmap1> bitmap;
@@ -163,7 +163,7 @@ void OverflowWindow::Redraw() noexcept {
             }
             const Rect& native = layout_.nativeCell;
             if (hover_ == kOverflowNativeHit) {
-                PaintJumpHover(context, native, dpi_, pressed_);
+                PaintPanelCellHover(context, native, dpi_, pressed_);
             }
             const int x = (native.left + native.right - iconSize) / 2;
             const int y = (native.top + native.bottom - iconSize) / 2;
