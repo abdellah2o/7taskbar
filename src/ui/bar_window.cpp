@@ -21,6 +21,7 @@
 #include "shell/accent.h"
 #include "shell/apps.h"
 #include "shell/openshell_button.h"
+#include "shell/journal.h"
 #include "shell/startup.h"
 #include "shell/window_actions.h"
 #include "ui/popup_menu.h"
@@ -184,6 +185,9 @@ void BarWindow::CreateNotificationArea(HINSTANCE instance) noexcept {
                 }
             }
         };
+        // Notre propre diffusion de TaskbarCreated ne doit pas être prise pour un
+        // redémarrage de l'Explorateur.
+        host.announceBroadcast = [this] { ++ownBroadcasts_; };
         if (!notification_->Create(instance, std::move(host))) {
             notification_.reset();
         }
@@ -196,17 +200,7 @@ void BarWindow::ApplyNotificationConfig() noexcept {
     if (!notification_ || !config_) {
         return;
     }
-    const bool hosted = notification_->Query(kQueryHostedCountMessage, 0) >= 0;
-    // Au démarrage de l'hébergement, nous diffusons TaskbarCreated : il ne doit
-    // pas être pris pour un redémarrage de l'Explorateur.
-    if (config_->config().experimentalTrayHost && !hosted) {
-        ++ownBroadcasts_;
-    }
     notification_->ApplyConfig(config_->config(), GlassColor());
-    if (config_->config().experimentalTrayHost && !hosted &&
-        notification_->Query(kQueryHostedCountMessage, 0) < 0) {
-        --ownBroadcasts_;  // l'hébergement n'a pas démarré : rien n'a été diffusé
-    }
 }
 
 void BarWindow::LayoutNotificationArea() noexcept {
@@ -232,6 +226,8 @@ bool BarWindow::Activate() noexcept {
         return false;
     }
     active_ = true;
+    knownNative_ = native_taskbar::FindNative();
+    WriteJournal(L"Barre activée");
     if (!appBar_.Register(window_, kAppBarMessage)) {
         Deactivate();
         return false;
@@ -384,6 +380,7 @@ void BarWindow::Deactivate() noexcept {
         return;
     }
     active_ = false;
+    WriteJournal(L"Barre désactivée");
     if (flyout_) {
         flyout_->Dismiss();
     }
@@ -1563,13 +1560,10 @@ void BarWindow::OnExplorerRestarted() noexcept {
     }
     appBar_.Forget();
     native_taskbar::Hide();
+    knownNative_ = native_taskbar::FindNative();
     appBar_.Register(window_, kAppBarMessage);
     if (notification_ && config_ && config_->config().experimentalTrayHost) {
-        ++ownBroadcasts_;  // le redémarrage de l'hôte diffuse TaskbarCreated
         notification_->RestartHost();
-        if (notification_->Query(kQueryHostedCountMessage, 0) < 0) {
-            --ownBroadcasts_;
-        }
     }
     StartEnforcing();
     Reposition();
@@ -1634,6 +1628,21 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             --ownBroadcasts_;
             return 0;
         }
+        if (!active_) {
+            return 0;
+        }
+        // D'autres programmes diffusent aussi ce message. Seule une nouvelle
+        // fenêtre de la barre de Windows signale un vrai redémarrage : sinon, tout
+        // refaire ferait perdre des icônes hébergées.
+        const HWND native = native_taskbar::FindNative();
+        if (native && native == knownNative_) {
+            WriteJournal(L"TaskbarCreated reçu, barre de Windows inchangée : ignoré");
+            return 0;
+        }
+        WriteJournal(native ? L"TaskbarCreated reçu, nouvelle barre de Windows : "
+                              L"l'Explorateur a redémarré"
+                            : L"TaskbarCreated reçu, barre de Windows introuvable : "
+                              L"traité comme un redémarrage");
         OnExplorerRestarted();
         return 0;
     }
@@ -1747,6 +1756,12 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
                 }
                 if (startupTicksLeft_ > 0 && --startupTicksLeft_ == 0) {
                     SetTimer(window_, kEnforceTimerId, kEnforceIntervalMs, nullptr);
+                    // Pendant cette phase, l'hôte passe souvent sous la barre de
+                    // Windows (DirectShellCall) : des icônes envoyées à ce moment
+                    // sont parties chez elle. On les redemande une fois.
+                    if (notification_) {
+                        notification_->AskForIconsAgain();
+                    }
                 }
             }
             return 0;

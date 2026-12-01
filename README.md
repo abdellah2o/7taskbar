@@ -127,7 +127,10 @@ Liste des applications épinglées, dans l'ordre de la barre. Elle est remplie p
 Une épingle sans `target`, `appUserModelId` ni `shortcut` est ignorée.
 
 ### Pour les essais
-La variable d'environnement `SEVENTASKBAR_CONFIG_DIR` désigne un autre dossier que `%APPDATA%\7taskbar`.
+La variable d'environnement `SEVENTASKBAR_CONFIG_DIR` désigne un autre dossier que `%APPDATA%\7taskbar` (le journal y est alors écrit aussi).
+
+### Journal
+`%LOCALAPPDATA%\7taskbar\journal.txt` : quelques lignes horodatées sur les événements rares (barre activée ou désactivée, hébergement des icônes démarré, arrêté ou relancé, et pourquoi). Il reste sur le PC, rien n'est envoyé. Au-delà de 256 Ko il devient `journal.ancien.txt` ; il peut être supprimé à tout moment.
 
 Détails : [masquage de la barre native](docs/native-taskbar.md).
 

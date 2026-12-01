@@ -178,6 +178,9 @@ private:
     bool positioning_ = false;
     bool nativeHeld_ = false;  // barre native volontairement visible
     int ownBroadcasts_ = 0;    // TaskbarCreated que nous avons nous-mêmes envoyés
+    // Fenêtre de la barre de Windows connue : une autre signale un redémarrage
+    // de l'Explorateur.
+    HWND knownNative_ = nullptr;
     bool listBusy_ = false;  // une opération sur la liste est en cours
     bool animating_ = false;
     bool slowFrames_ = false;
