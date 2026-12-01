@@ -148,6 +148,7 @@ bool BarWindow::Create(HINSTANCE instance) noexcept {
     } catch (...) {
         flyout_.reset();
     }
+    tip_.Create(instance, window_);  // sans infobulle, la barre fonctionne
     CreateNotificationArea(instance);
     return true;
 }
@@ -693,8 +694,38 @@ void BarWindow::SetButtonState(std::uint64_t hover, std::uint64_t pressed) noexc
         if (flyout_ && !drag_.moving) {
             flyout_->Hover(hover);
         }
+        UpdateButtonTip();
         StartAnimating();
     }
+}
+
+void BarWindow::UpdateButtonTip() noexcept {
+    std::uint64_t key = 0;
+    std::wstring text;
+    RECT button{};
+    if (hoverButton_ != 0 && pressedButton_ == 0 && !drag_.moving && list_) {
+        try {
+            const std::vector<Rect> rects = ButtonRects();
+            for (std::size_t i = 0; i < rects.size() && i < list_->buttons().size(); ++i) {
+                const BarButton& candidate = list_->buttons()[i];
+                if (candidate.model.id == hoverButton_ && candidate.model.windows.empty() &&
+                    candidate.model.pin) {
+                    key = candidate.model.id;
+                    text = AppName(*candidate.model.pin);
+                    POINT topLeft{rects[i].left, rects[i].top};
+                    POINT bottomRight{rects[i].right, rects[i].bottom};
+                    ClientToScreen(window_, &topLeft);
+                    ClientToScreen(window_, &bottomRight);
+                    button = {topLeft.x, topLeft.y, bottomRight.x, bottomRight.y};
+                }
+            }
+        } catch (...) {
+            key = 0;
+        }
+    }
+    RECT bar{};
+    GetWindowRect(window_, &bar);
+    tip_.Point(key, text, button, bar.top);
 }
 
 void BarWindow::SetOrbState(bool hover, bool pressed) noexcept {
@@ -1394,6 +1425,7 @@ void BarWindow::ShowWindowList(std::uint64_t id) noexcept {
 }
 
 void BarWindow::ShowButtonMenu(std::uint64_t id) noexcept {
+    tip_.Hide();
     try {
         const BarButton* button = list_ ? list_->Find(id) : nullptr;
         if (!button) {
