@@ -105,10 +105,20 @@ void PeekWindow::Show(HWND target, const std::vector<HWND>& others, HWND below) 
     };
 
     try {
-        // Le bureau (fond et icônes) sert d'arrière-plan.
+        // Le bureau (fond et icônes) sert d'arrière-plan, à l'échelle 1:1 : seule
+        // la partie au-dessus de la barre (la zone de travail) est montrée. Étirer
+        // tout le bureau sur la zone de travail l'aplatissait (01/12/2026).
+        const HWND desktop = FindWindowW(L"Progman", nullptr);
         desktopRect_ = {0, 0, width, height};
+        RECT desktopWindow{};
+        hasDesktopSource_ = desktop && GetWindowRect(desktop, &desktopWindow);
+        if (hasDesktopSource_) {
+            desktopSource_ = {area.left - desktopWindow.left, area.top - desktopWindow.top,
+                              area.right - desktopWindow.left,
+                              area.bottom - desktopWindow.top};
+        }
         if (!desktop_) {
-            desktop_ = DwmThumbnail(backdrop_, FindWindowW(L"Progman", nullptr));
+            desktop_ = DwmThumbnail(backdrop_, desktop);
         }
 
         outlines_.clear();
@@ -175,7 +185,7 @@ void PeekWindow::Hide() noexcept {
 void PeekWindow::ApplyOpacity() noexcept {
     const float progress =
         std::min(1.0f, static_cast<float>(GetTickCount64() - shownAt_) / kFadeMs);
-    desktop_.Show(desktopRect_, progress);
+    desktop_.Show(desktopRect_, progress, hasDesktopSource_ ? &desktopSource_ : nullptr);
     target_.Show(targetRect_, 1.0f);
     if (progress >= 1.0f) {
         KillTimer(overlay_, kFadeTimerId);
