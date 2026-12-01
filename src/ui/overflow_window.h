@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <utility>
 #include <vector>
 
 #include "core/overflow_layout.h"
@@ -32,6 +33,10 @@ public:
     OverflowWindow& operator=(const OverflowWindow&) = delete;
 
     bool Create(HINSTANCE instance, MouseHandler handler) noexcept;
+    // Appelé quand le panneau s'ouvre ou se ferme (y compris par un clic dehors).
+    void SetVisibilityHandler(std::function<void()> handler) noexcept {
+        visibilityHandler_ = std::move(handler);
+    }
     // `anchor` : la flèche à l'écran ; `barTop` : le haut de la barre.
     void Show(const std::vector<TrayHost::Icon>& icons, const RECT& anchor, int barTop,
               std::uint32_t colorization) noexcept;
@@ -46,6 +51,8 @@ private:
 
     HWND window_ = nullptr;
     MouseHandler handler_;
+    std::function<void()> visibilityHandler_;
+    void NotifyVisibility() noexcept;
     CompositionSurface surface_;
     std::vector<TrayHost::Icon> icons_;
     OverflowLayout layout_;

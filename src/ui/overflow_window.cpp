@@ -95,9 +95,13 @@ void OverflowWindow::Show(const std::vector<TrayHost::Icon>& icons, const RECT& 
     const JumpMenuOrigin origin =
         PlaceJumpMenu({anchor.left, anchor.top, anchor.right, anchor.bottom}, barTop, screen,
                       layout_.width, layout_.height, dpi_);
+    const bool opening = !visible_;
     visible_ = true;
     SetWindowPos(window_, HWND_TOPMOST, origin.x, origin.y, layout_.width, layout_.height,
                  SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    if (opening) {
+        NotifyVisibility();
+    }
     buttonsDown_ = MouseButtonsDown();  // le clic qui vient d'ouvrir le panneau
     SetTimer(window_, kWatchTimerId, kWatchIntervalMs, nullptr);
     Redraw();
@@ -110,6 +114,16 @@ void OverflowWindow::Hide() noexcept {
         ShowWindow(window_, SW_HIDE);
         surface_.Discard();
         icons_.clear();
+        NotifyVisibility();
+    }
+}
+
+void OverflowWindow::NotifyVisibility() noexcept {
+    if (visibilityHandler_) {
+        try {
+            visibilityHandler_();
+        } catch (...) {
+        }
     }
 }
 

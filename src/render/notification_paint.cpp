@@ -160,8 +160,10 @@ void PaintBattery(const Pen& pen, const SystemStatus& status) noexcept {
 constexpr float kGlyphShadowSigma = 1.6f;  // unités
 constexpr float kGlyphShadowAlpha = 0.85f;
 
+// `passes` : nombre de couches d'ombre (2 : halo renforcé, flèche enfoncée).
 template <typename Paint>
-void PaintWithHalo(ID2D1DeviceContext* context, float u, const Paint& paint) noexcept {
+void PaintWithHalo(ID2D1DeviceContext* context, float u, const Paint& paint,
+                   int passes = 1) noexcept {
     ComPtr<ID2D1CommandList> glyphs;
     ComPtr<ID2D1Image> previous;
     ComPtr<ID2D1Effect> shadow;
@@ -181,7 +183,9 @@ void PaintWithHalo(ID2D1DeviceContext* context, float u, const Paint& paint) noe
     shadow->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, kGlyphShadowSigma * u);
     shadow->SetValue(D2D1_SHADOW_PROP_COLOR,
                      D2D1::Vector4F(0.0f, 0.0f, 0.0f, kGlyphShadowAlpha));
-    context->DrawImage(shadow.Get());
+    for (int i = 0; i < passes; ++i) {
+        context->DrawImage(shadow.Get());
+    }
     context->DrawImage(glyphs.Get());
 }
 
@@ -237,7 +241,8 @@ void PaintZoneHighlight(ID2D1DeviceContext* context, const D2D1_RECT_F& box, flo
 
 // Flèche survolée : petit bouton de verre carré, en relief comme sous Windows 7.
 // Contour sombre, moitié haute plus claire avec une cassure nette au milieu,
-// liseré clair intérieur. Enfoncé : plus sombre, sans reflet.
+// liseré clair intérieur. Enfoncé : le même verre, plus opaque, contour plus
+// marqué.
 static void PaintArrowButton(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float line,
                       bool pressed) noexcept {
     const float side = std::floor(std::min(box.right - box.left, box.bottom - box.top));
@@ -253,20 +258,21 @@ static void PaintArrowButton(ID2D1DeviceContext* context, const D2D1_RECT_F& box
         {0.0f, White(0.55f)},  {0.48f, White(0.26f)}, {0.50f, White(0.08f)},
         {0.85f, White(0.14f)}, {1.0f, White(0.28f)},
     };
-    const D2D1_GRADIENT_STOP sunken[] = {
-        {0.0f, Black(0.30f)}, {0.5f, Black(0.18f)}, {1.0f, White(0.10f)},
+    const D2D1_GRADIENT_STOP denser[] = {
+        {0.0f, White(0.78f)},  {0.48f, White(0.46f)}, {0.50f, White(0.24f)},
+        {0.85f, White(0.30f)}, {1.0f, White(0.44f)},
     };
-    const auto fill = pressed ? VerticalGradient(context, square.top, square.bottom, sunken)
+    const auto fill = pressed ? VerticalGradient(context, square.top, square.bottom, denser)
                               : VerticalGradient(context, square.top, square.bottom, raised);
     if (fill) {
         context->FillRoundedRectangle(outer, fill.Get());
     }
     ComPtr<ID2D1SolidColorBrush> brush;
-    if (FAILED(context->CreateSolidColorBrush(Black(pressed ? 0.70f : 0.60f), &brush))) {
+    if (FAILED(context->CreateSolidColorBrush(Black(pressed ? 0.80f : 0.60f), &brush))) {
         return;
     }
     context->DrawRoundedRectangle(outer, brush.Get(), line);
-    brush->SetColor(White(pressed ? 0.20f : 0.60f));
+    brush->SetColor(White(pressed ? 0.75f : 0.60f));
     context->DrawRoundedRectangle(
         D2D1::RoundedRect(D2D1::RectF(square.left + line * 1.5f, square.top + line * 1.5f,
                                       square.right - line * 1.5f, square.bottom - line * 1.5f),
@@ -297,10 +303,14 @@ void PaintNotificationArea(ID2D1DeviceContext* context, const NotificationVisual
                       std::floor((box.top + box.bottom) * 0.5f)};
         switch (v.item.kind) {
             case ZoneKind::Arrow:
-                PaintWithHalo(context, u, [&pen] {
-                    const D2D1_POINT_2F up[] = {{0.0f, -2.4f}, {3.7f, 2.0f}, {-3.7f, 2.0f}};
-                    pen.Polygon(up, static_cast<UINT>(std::size(up)));
-                });
+                PaintWithHalo(
+                    context, u,
+                    [&pen] {
+                        const D2D1_POINT_2F up[] = {
+                            {0.0f, -2.4f}, {3.7f, 2.0f}, {-3.7f, 2.0f}};
+                        pen.Polygon(up, static_cast<UINT>(std::size(up)));
+                    },
+                    v.pressed ? 2 : 1);  // enfoncée : halo noir renforcé
                 break;
             case ZoneKind::SystemIcon:
                 PaintWithHalo(context, u, [&pen, &v, &visual] {

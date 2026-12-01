@@ -69,8 +69,6 @@ public:
     void OnMouseButton(UINT button, int x, int y) noexcept;
     bool OnTimer(UINT_PTR id) noexcept;
     bool OnNotify(NMHDR* header) noexcept;
-    // Une autre fenêtre est passée au premier plan.
-    void OnForegroundChanged(HWND foreground) noexcept;
     // Garde l'hôte devant la barre de Windows ; l'arrête si elle reste
     // introuvable, le relance quand elle est de nouveau là (voir HostWatch).
     void EnforceHost() noexcept;
