@@ -85,11 +85,10 @@ bool NotificationArea::Create(HINSTANCE instance, Host host) {
             }
             return;
         }
+        // Le panneau reste ouvert (menu de l'icône compris) : seuls un clic sur
+        // la flèche ou en dehors de lui le ferment.
         if (tray_) {
             tray_->SendMouse(key, message, anchor);
-        }
-        if (message == WM_LBUTTONUP || message == WM_RBUTTONUP) {
-            overflow_.Hide();
         }
     });
     peek_.Create(instance);
@@ -172,6 +171,26 @@ void NotificationArea::StopHost(std::wstring_view reason) noexcept {
 }
 
 void NotificationArea::RefreshHostIcons() noexcept {
+    try {
+        // Le panneau ouvert suit les icônes cachées qui arrivent, partent ou
+        // changent d'image.
+        const auto signature = [this] {
+            std::vector<std::pair<std::uint64_t, const IconImage*>> keys;
+            for (const TrayHost::Icon& icon : HiddenIcons()) {
+                keys.emplace_back(icon.key, icon.image.get());
+            }
+            return keys;
+        };
+        const auto before = signature();
+        RefreshHostIconsNow();
+        if (overflow_.visible() && signature() != before) {
+            ShowOverflow();
+        }
+    } catch (...) {
+    }
+}
+
+void NotificationArea::RefreshHostIconsNow() noexcept {
     try {
         trayIcons_ = tray_ ? tray_->VisibleIcons() : std::vector<TrayHost::Icon>{};
         // Comme Windows : dans la barre, les icônes qu'il y affiche (réglage
@@ -472,12 +491,19 @@ void NotificationArea::ToggleOverflow() noexcept {
         overflow_.Hide();
         return;
     }
-    try {
-        const std::vector<TrayHost::Icon> rest(
-            trayIcons_.begin() + std::min<std::ptrdiff_t>(
+    ShowOverflow();
+}
+
+std::vector<TrayHost::Icon> NotificationArea::HiddenIcons() const {
+    return {trayIcons_.begin() + std::min<std::ptrdiff_t>(
                                      barTrayIcons_,
                                      static_cast<std::ptrdiff_t>(trayIcons_.size())),
-            trayIcons_.end());
+            trayIcons_.end()};
+}
+
+void NotificationArea::ShowOverflow() noexcept {
+    try {
+        const std::vector<TrayHost::Icon> rest = HiddenIcons();
         for (const ZoneItem& item : layout_.items) {
             if (item.kind == ZoneKind::Arrow) {
                 POINT topLeft{item.bounds.left, item.bounds.top};

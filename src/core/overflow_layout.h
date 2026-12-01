@@ -28,13 +28,10 @@ struct OverflowLayout {
     Rect nativeCell;          // icône « barre de Windows », centrée dans la bande
 };
 
-// Colonnes de la grille : un carré autant que possible, 5 au plus.
+// Colonnes de la grille : une ligne s'allonge jusqu'à 5 icônes avant d'en
+// commencer une autre.
 constexpr int OverflowColumns(int count) noexcept {
-    int columns = 1;
-    while (columns * columns < count && columns < kOverflowMaxColumns) {
-        ++columns;
-    }
-    return count <= 0 ? 0 : columns;
+    return count <= 0 ? 0 : count < kOverflowMaxColumns ? count : kOverflowMaxColumns;
 }
 
 inline OverflowLayout LayoutOverflow(int count, int dpi) {

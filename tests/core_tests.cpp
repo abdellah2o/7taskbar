@@ -448,8 +448,9 @@ void ConfigTests() {
 
 void OverflowTests() {
     Check(OverflowColumns(0) == 0 && OverflowColumns(1) == 1 && OverflowColumns(2) == 2 &&
-              OverflowColumns(4) == 2 && OverflowColumns(7) == 3 && OverflowColumns(30) == 5,
-          "panneau : colonnes");
+              OverflowColumns(4) == 4 && OverflowColumns(5) == 5 && OverflowColumns(7) == 5 &&
+              OverflowColumns(30) == 5,
+          "panneau : jusqu'a 5 icones par ligne");
     // Sans icône : seulement la bande du bas, deux cases de large.
     const OverflowLayout empty = LayoutOverflow(0, 96);
     Check(empty.width == 108 && empty.height == 52 && empty.cells.empty(),
@@ -467,8 +468,9 @@ void OverflowTests() {
     // Une seule icône : centrée sur deux cases de large.
     Check(LayoutOverflow(1, 96).cells[0] == Rect{34, 14, 74, 54}, "panneau : icone centree");
     const OverflowLayout seven = LayoutOverflow(7, 96);
-    Check(seven.cells[6] == Rect{14, 94, 54, 134} && seven.width == 2 * 8 + 2 * 6 + 3 * 40,
-          "panneau : trois colonnes");
+    Check(seven.cells[4] == Rect{174, 14, 214, 54} && seven.cells[6] == Rect{54, 54, 94, 94} &&
+              seven.width == 2 * 8 + 2 * 6 + 5 * 40,
+          "panneau : cinq par ligne puis une seconde ligne");
     Check(LayoutOverflow(2, 120).width == 2 * 10 + 2 * 8 + 2 * 50, "panneau : 125 %");
     Check(OverflowHitTest(two, 20, 20) == 0 && OverflowHitTest(two, 60, 20) == 1,
           "panneau : icone sous le point");

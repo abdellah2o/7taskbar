@@ -89,6 +89,10 @@ private:
     bool StartHost(std::wstring_view reason) noexcept;
     void StopHost(std::wstring_view reason) noexcept;
     void RefreshHostIcons() noexcept;
+    void RefreshHostIconsNow() noexcept;
+    // Icônes derrière la flèche, dans l'ordre.
+    std::vector<TrayHost::Icon> HiddenIcons() const;
+    void ShowOverflow() noexcept;
     void Click(const ZoneItem& item, UINT button) noexcept;
     void RevealNative() noexcept;
     void EndReveal() noexcept;

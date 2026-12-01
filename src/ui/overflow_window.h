@@ -15,8 +15,9 @@ namespace seventaskbar {
 
 // Le panneau des icônes cachées, au-dessus de la flèche, façon Windows 7 : cadre
 // de verre et panneau clair comme le menu des boutons, les icônes en grille, et
-// en bas l'icône qui fait remonter la barre de Windows. Il se ferme quand la
-// souris le quitte, ou après un clic.
+// en bas l'icône qui fait remonter la barre de Windows. Il reste ouvert pendant
+// qu'on se sert des icônes (menus compris) : seul un clic sur la flèche ou en
+// dehors de lui le ferme.
 class OverflowWindow {
 public:
     // Clé passée au gestionnaire pour l'icône « barre de Windows ».
@@ -53,6 +54,8 @@ private:
     int hover_ = -1;  // indice d'icône, kOverflowNativeHit, ou -1
     bool pressed_ = false;
     bool visible_ = false;
+    RECT anchor_{};           // la flèche : un clic dessus est traité par la barre
+    bool buttonsDown_ = false;  // état précédent des boutons de la souris
 };
 
 }  // namespace seventaskbar
