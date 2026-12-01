@@ -645,9 +645,6 @@ void BarWindow::OnShellHook(WPARAM code, HWND target) noexcept {
         case HSHELL_WINDOWDESTROYED:
         case HSHELL_WINDOWACTIVATED:
         case HSHELL_RUDEAPPACTIVATED:
-            if (notification_) {
-                notification_->OnForegroundChanged(GetForegroundWindow());
-            }
             UpdateFullscreenLayer();
             KeepOnTop();
             RefreshButtons();

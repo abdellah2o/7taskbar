@@ -91,6 +91,12 @@ bool NotificationArea::Create(HINSTANCE instance, Host host) {
             tray_->SendMouse(key, message, anchor);
         }
     });
+    // Ouverture et fermeture du panneau : la flèche change d'aspect.
+    overflow_.SetVisibilityHandler([this] {
+        if (host_.redraw) {
+            host_.redraw();
+        }
+    });
     peek_.Create(instance);
     clock_ = ReadClock();
     status_ = reader_.Read();
@@ -98,6 +104,7 @@ bool NotificationArea::Create(HINSTANCE instance, Host host) {
 }
 
 void NotificationArea::Shutdown() noexcept {
+    overflow_.SetVisibilityHandler(nullptr);  // la barre se ferme : rien à redessiner
     PointPeek(false);
     peekIntent_.Dismiss();
     UpdatePeek();
@@ -368,6 +375,11 @@ NotificationVisual NotificationArea::Visual() const {
         item.item = layout_.items[i];
         item.hover = static_cast<int>(i) == hover_;
         item.pressed = item.hover && static_cast<int>(i) == pressed_;
+        // Comme sous Windows 7 : le bouton de la flèche reste allumé tant que son
+        // panneau est ouvert.
+        if (item.item.kind == ZoneKind::Arrow && overflow_.visible()) {
+            item.hover = true;
+        }
         const auto index = static_cast<std::size_t>(item.item.index);
         if (item.item.kind == ZoneKind::SystemIcon && index < system.size()) {
             item.system = system[index];
@@ -595,12 +607,6 @@ bool NotificationArea::OnTimer(UINT_PTR id) noexcept {
         return true;
     }
     return false;
-}
-
-void NotificationArea::OnForegroundChanged(HWND foreground) noexcept {
-    if (foreground && foreground != host_.window) {
-        overflow_.Hide();
-    }
 }
 
 // --- Infobulles ---
