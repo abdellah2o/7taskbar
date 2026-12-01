@@ -11,6 +11,7 @@ En cas de problème : `Ctrl+Alt+Maj+Q` pour quitter, puis au besoin, depuis le d
 ## 1. Ressemblance avec Windows 7 (à l'œil)
 - [ ] Barre, orbe, boutons, bouton actif, effet de pile.
 - [ ] Halo : couleur et déplacement avec la souris.
+- [ ] Survol d'une appli épinglée non lancée : filets sur les bords, infobulle avec son nom.
 - [ ] Animations : ouverture et fermeture d'un bouton, glisser-déposer, miniatures.
 - [ ] Délais des miniatures et de l'aperçu (valeurs estimées).
 

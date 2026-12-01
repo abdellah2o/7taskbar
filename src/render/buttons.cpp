@@ -31,6 +31,40 @@ D2D1_ROUNDED_RECT Rounded(const D2D1_RECT_F& r, float radius) noexcept {
     return D2D1::RoundedRect(r, radius, radius);
 }
 
+// Appli épinglée non lancée, survolée : comme sous Windows 7, ni cadre ni halo,
+// seulement un filet gravé (trait sombre puis trait clair à sa droite) sur
+// chaque bord du bouton, estompé à ses extrémités.
+void DrawPinnedHoverEdges(ID2D1DeviceContext* context, const D2D1_RECT_F& frame, float line,
+                          float strength) noexcept {
+    const float height = frame.bottom - frame.top;
+    const float top = std::floor(frame.top + height * 0.20f);
+    const float bottom = std::ceil(frame.bottom - height * 0.15f);
+    const D2D1_GRADIENT_STOP dark[] = {
+        {0.0f, Black(0.0f)},
+        {0.18f, Black(0.42f)},
+        {0.82f, Black(0.42f)},
+        {1.0f, Black(0.0f)},
+    };
+    const D2D1_GRADIENT_STOP light[] = {
+        {0.0f, White(0.0f)},
+        {0.18f, White(0.34f)},
+        {0.82f, White(0.34f)},
+        {1.0f, White(0.0f)},
+    };
+    const auto darkBrush = VerticalGradient(context, top, bottom, dark);
+    const auto lightBrush = VerticalGradient(context, top, bottom, light);
+    if (!darkBrush || !lightBrush) {
+        return;
+    }
+    darkBrush->SetOpacity(strength);
+    lightBrush->SetOpacity(strength);
+    for (const float x : {std::floor(frame.left) + line, std::floor(frame.right) - 2.0f * line}) {
+        context->FillRectangle(D2D1::RectF(x, top, x + line, bottom), darkBrush.Get());
+        context->FillRectangle(D2D1::RectF(x + line, top, x + 2.0f * line, bottom),
+                               lightBrush.Get());
+    }
+}
+
 // Contour sombre puis liseré clair, plus vif en haut.
 void DrawFrameEdges(ID2D1DeviceContext* context, const D2D1_RECT_F& frame, float line,
                     float strength) noexcept {
@@ -209,13 +243,13 @@ void DrawTaskButton(ID2D1DeviceContext* context, const ButtonVisual& button,
         context->PopAxisAlignedClip();
     }
 
-    const bool framed = button.running || button.hover > 0.0f || button.pressed;
-    if (framed) {
-        // Une appli non lancée n'a un cadre que le temps du survol.
-        const float opacity = button.running || button.pressed ? 1.0f : button.hover;
-        if (button.running || button.pressed) {
-            DrawFrameGlass(context, frame, line, button.active, button.pressed);
+    if (!button.running && !button.pressed) {
+        // Appli épinglée non lancée : deux filets au survol, rien d'autre.
+        if (button.hover > 0.0f) {
+            DrawPinnedHoverEdges(context, frame, line, button.hover);
         }
+    } else {
+        DrawFrameGlass(context, frame, line, button.active, button.pressed);
         if (button.attention > 0.0f) {
             DrawAttention(context, frame, line, button.attention);
         }
@@ -225,7 +259,7 @@ void DrawTaskButton(ID2D1DeviceContext* context, const ButtonVisual& button,
                      button.hover * (button.pressed ? 0.45f : 1.0f));
         }
         DrawFrameEdges(context, frame, line,
-                       opacity * (button.active || button.hover > 0.5f ? 1.0f : 0.75f));
+                       button.active || button.hover > 0.5f ? 1.0f : 0.75f);
     }
 
     float textLeft = frame.left + line * 6.0f;

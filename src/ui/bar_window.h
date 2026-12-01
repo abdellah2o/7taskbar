@@ -18,6 +18,7 @@
 #include "shell/wallpaper.h"
 #include "shell/window_capture.h"
 #include "ui/button_list.h"
+#include "ui/button_tip.h"
 #include "ui/frame_pacer.h"
 #include "ui/settings_window.h"
 #include "ui/notification_area.h"
@@ -86,6 +87,8 @@ private:
     void OnShellHook(WPARAM code, HWND target) noexcept;
     void SetOrbState(bool hover, bool pressed) noexcept;
     void SetButtonState(std::uint64_t hover, std::uint64_t pressed) noexcept;
+    // Nom d'une appli épinglée non lancée, au survol.
+    void UpdateButtonTip() noexcept;
     // Boucle d'images : tourne seulement tant qu'une animation est en cours.
     void StartAnimating() noexcept;
     void OnFrame() noexcept;
@@ -149,6 +152,7 @@ private:
     std::unique_ptr<ConfigStore> config_;
     std::unique_ptr<ButtonList> list_;
     std::unique_ptr<ThumbnailFlyout> flyout_;
+    ButtonTip tip_;
     std::unique_ptr<NotificationArea> notification_;
     // Fond d'écran de la bande utile à la barre (BackdropArea).
     std::shared_ptr<const WallpaperStrip> wallpaper_;
