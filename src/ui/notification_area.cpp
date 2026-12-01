@@ -23,6 +23,7 @@ constexpr UINT kRevealPollMs = 150;
 constexpr ULONGLONG kRevealGraceMs = 1500;
 constexpr ULONGLONG kRevealMaxMs = 120000;
 constexpr int kClockPaddingDip = 8;
+constexpr int kTooltipGapDip = 4;  // entre les infobulles et la barre
 // Flèche : un bouton carré, comme sous Windows 7.
 constexpr int kArrowDip = 24;
 // Le réglage « affichée dans la barre » de Windows est relu au plus tard après.
@@ -688,9 +689,40 @@ void NotificationArea::UpdateTooltips() noexcept {
     }
 }
 
-bool NotificationArea::OnNotify(NMHDR* header) noexcept {
-    if (!header || header->hwndFrom != tooltip_ || header->code != TTN_GETDISPINFOW ||
-        header->idFrom == 0) {
+bool NotificationArea::OnNotify(NMHDR* header, LRESULT& result) noexcept {
+    if (!header || header->hwndFrom != tooltip_ || header->idFrom == 0) {
+        return false;
+    }
+    if (header->code == TTN_SHOW) {
+        // Comme sous Windows 7 : l'infobulle est centrée au-dessus de l'icône,
+        // entièrement au-dessus de la barre, et remise au premier plan (elle
+        // perd ce statut quand la barre est descendue puis remontée, par exemple
+        // autour d'un jeu en plein écran, et passait alors derrière les fenêtres).
+        const std::size_t index = header->idFrom - 1;
+        if (index >= layout_.items.size()) {
+            return false;
+        }
+        RECT tip{};
+        GetWindowRect(tooltip_, &tip);
+        const int width = tip.right - tip.left;
+        const int height = tip.bottom - tip.top;
+        const ZoneItem& item = layout_.items[index];
+        POINT center{(item.bounds.left + item.bounds.right) / 2, 0};
+        ClientToScreen(host_.window, &center);
+        const Rect bar = BarRect();
+        MONITORINFO monitor{sizeof(monitor)};
+        GetMonitorInfoW(MonitorFromWindow(host_.window, MONITOR_DEFAULTTONEAREST), &monitor);
+        const int dpi = static_cast<int>(GetDpiForWindow(host_.window));
+        const int x = std::clamp(static_cast<int>(center.x) - width / 2, static_cast<int>(monitor.rcMonitor.left),
+                                 std::max(static_cast<int>(monitor.rcMonitor.left),
+                                          static_cast<int>(monitor.rcMonitor.right) - width));
+        const int y = std::max(static_cast<int>(monitor.rcMonitor.top),
+                               bar.top - ScaleDip(kTooltipGapDip, dpi > 0 ? dpi : 96) - height);
+        SetWindowPos(tooltip_, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+        result = TRUE;  // position choisie ici
+        return true;
+    }
+    if (header->code != TTN_GETDISPINFOW) {
         return false;
     }
     try {

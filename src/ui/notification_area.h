@@ -68,7 +68,8 @@ public:
     // `button` : WM_LBUTTONDOWN, WM_LBUTTONUP, etc.
     void OnMouseButton(UINT button, int x, int y) noexcept;
     bool OnTimer(UINT_PTR id) noexcept;
-    bool OnNotify(NMHDR* header) noexcept;
+    // `result` : valeur à renvoyer pour WM_NOTIFY quand la fonction renvoie true.
+    bool OnNotify(NMHDR* header, LRESULT& result) noexcept;
     // Garde l'hôte devant la barre de Windows ; l'arrête si elle reste
     // introuvable, le relance quand elle est de nouveau là (voir HostWatch).
     void EnforceHost() noexcept;

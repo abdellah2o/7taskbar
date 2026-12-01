@@ -363,6 +363,15 @@ void BarWindow::KeepOnTop() noexcept {
     if (!active_ || belowFullscreen_ || !IsWindowVisible(window_)) {
         return;
     }
+    // La barre a perdu son premier plan permanent (en tête des fenêtres
+    // ordinaires, rien ne la recouvre et le parcours ci-dessous ne le voit pas) :
+    // ses infobulles, qui dépassent au-dessus d'elle, passaient alors derrière
+    // les fenêtres.
+    if ((GetWindowLongPtrW(window_, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0) {
+        SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        return;
+    }
     // Seules les fenêtres au-dessus de la barre sont parcourues : elles sont peu
     // nombreuses tant qu'elle est à sa place.
     int guard = 0;
@@ -1746,9 +1755,10 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
                        ? notification_->Query(message, static_cast<std::size_t>(wParam))
                        : -1;
         case WM_NOTIFY:
-            if (notification_ &&
-                notification_->OnNotify(reinterpret_cast<NMHDR*>(lParam))) {
-                return 0;
+            if (LRESULT result = 0;
+                notification_ &&
+                notification_->OnNotify(reinterpret_cast<NMHDR*>(lParam), result)) {
+                return result;
             }
             break;
         case kBehindFrameMessage:
