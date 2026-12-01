@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/pin.h"
@@ -204,6 +205,43 @@ inline void ApplyPins(std::vector<Button>& buttons, const std::vector<Pin>& pins
         buttons[slots[i]] = std::move(pinned[i]);
     }
     detail::DropEmpty(buttons);
+}
+
+// Les boutons épinglés passent devant tous les autres, chaque groupe gardant son
+// ordre. Un bouton qu'on vient d'épingler devient ainsi la dernière épingle, un
+// bouton désépinglé encore ouvert le premier des autres. Renvoie true si l'ordre
+// a changé.
+inline bool PinnedFirst(std::vector<Button>& buttons) {
+    const bool sorted = std::is_partitioned(buttons.begin(), buttons.end(),
+                                            [](const Button& b) { return b.pin.has_value(); });
+    if (!sorted) {
+        std::stable_partition(buttons.begin(), buttons.end(),
+                              [](const Button& b) { return b.pin.has_value(); });
+    }
+    return !sorted;
+}
+
+// Comme ApplyPins, puis les épingles devant les autres boutons.
+inline void ApplyPinsFirst(std::vector<Button>& buttons, const std::vector<Pin>& pins,
+                           std::uint64_t& nextId) {
+    ApplyPins(buttons, pins, nextId);
+    PinnedFirst(buttons);
+}
+
+// Glisser-déposer : un bouton reste parmi ceux de sa sorte (épinglés ou non).
+// `pinned[i]` dit si le bouton i est épinglé ; renvoie les indices extrêmes que
+// le bouton `index` peut occuper.
+inline std::pair<std::size_t, std::size_t> SameKindRange(const std::vector<bool>& pinned,
+                                                         std::size_t index) {
+    std::size_t low = index;
+    std::size_t high = index;
+    for (std::size_t i = 0; i < pinned.size(); ++i) {
+        if (pinned[i] == pinned[index]) {
+            low = std::min(low, i);
+            high = std::max(high, i);
+        }
+    }
+    return {low, high};
 }
 
 // Les épingles dans l'ordre d'affichage.

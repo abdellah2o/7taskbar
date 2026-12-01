@@ -1259,36 +1259,61 @@ void BarWindow::UpdateDrag(int x) noexcept {
             ReleaseCapture();
             return;
         }
+        // Le bouton reste parmi ceux de sa sorte : les épingles devant, les
+        // autres derrière.
+        std::vector<bool> pinned;
+        for (const BarButton& button : buttons) {
+            pinned.push_back(button.model.pin.has_value());
+        }
+        const auto [low, high] = SameKindRange(pinned, from);
         const int width = rects[from].right - rects[from].left;
-        const int minimum = StartZoneWidth();
+        const int minimum = std::max(StartZoneWidth(), rects[low].left);
         drag_.left = std::clamp(x - drag_.grab, minimum,
-                                std::max(minimum, rects.back().right - width));
-        const std::size_t to = DropIndex(rects, drag_.left + width / 2);
+                                std::max(minimum, rects[high].right - width));
+        const std::size_t to =
+            std::clamp(DropIndex(rects, drag_.left + width / 2), low, high);
         if (to != from && !buttons[to].closing) {
             // Les voisins glissent depuis leur ancienne place.
-            std::vector<std::pair<std::uint64_t, int>> before;
-            for (std::size_t i = 0; i < buttons.size(); ++i) {
-                before.emplace_back(buttons[i].model.id, rects[i].left);
-            }
+            const auto before = ButtonLefts();
             list_->Move(from, to);
             drag_.reordered = true;
-            const std::vector<Rect> after = ButtonRects();
-            for (std::size_t i = 0; i < after.size(); ++i) {
-                const std::uint64_t id = list_->buttons()[i].model.id;
-                if (id == drag_.id) {
-                    continue;
-                }
-                for (const auto& [oldId, oldLeft] : before) {
-                    if (oldId == id && !list_->buttons()[i].closing) {
-                        if (BarButton* button = list_->Find(id)) {
-                            button->slide += static_cast<float>(oldLeft - after[i].left);
-                        }
-                    }
-                }
-            }
+            SlideFrom(before, drag_.id);
         }
         StartAnimating();
     } catch (...) {
+    }
+}
+
+std::vector<std::pair<std::uint64_t, int>> BarWindow::ButtonLefts() const {
+    std::vector<std::pair<std::uint64_t, int>> lefts;
+    if (!list_) {
+        return lefts;
+    }
+    const std::vector<Rect> rects = ButtonRects();
+    const auto& buttons = list_->buttons();
+    for (std::size_t i = 0; i < rects.size() && i < buttons.size(); ++i) {
+        if (!buttons[i].closing) {
+            lefts.emplace_back(buttons[i].model.id, rects[i].left);
+        }
+    }
+    return lefts;
+}
+
+void BarWindow::SlideFrom(const std::vector<std::pair<std::uint64_t, int>>& before,
+                          std::uint64_t skip) {
+    const std::vector<Rect> after = ButtonRects();
+    for (std::size_t i = 0; i < after.size() && i < list_->buttons().size(); ++i) {
+        const BarButton& current = list_->buttons()[i];
+        if (current.closing || current.model.id == skip) {
+            continue;
+        }
+        for (const auto& [oldId, oldLeft] : before) {
+            if (oldId == current.model.id) {
+                if (BarButton* button = list_->Find(oldId)) {
+                    button->slide += static_cast<float>(oldLeft - after[i].left);
+                }
+            }
+        }
     }
 }
 
@@ -1486,7 +1511,11 @@ void BarWindow::ShowButtonMenu(std::uint64_t id) noexcept {
                 std::vector<Pin> pins;
                 {
                     const ListGuard guard(listBusy_);
+                    // Le bouton peut changer de place (épingles d'abord) : il y
+                    // glisse, ses voisins aussi.
+                    const auto before = ButtonLefts();
                     pins = list_->TogglePin(id, IconSize());
+                    SlideFrom(before, 0);
                 }
                 SavePins(pins);
                 StartAnimating();

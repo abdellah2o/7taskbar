@@ -10,6 +10,10 @@ namespace {
 
 constexpr float kHoverFadeInMs = 120.0f;
 constexpr float kHoverFadeOutMs = 320.0f;
+// Épingle non lancée : ses deux filets apparaissent et s'effacent presque
+// aussitôt, comme sous Windows 7.
+constexpr float kPinHoverFadeInMs = 40.0f;
+constexpr float kPinHoverFadeOutMs = 60.0f;
 constexpr float kOpenMs = 160.0f;
 constexpr float kCloseMs = 140.0f;
 constexpr float kSlideTauMs = 55.0f;
@@ -251,7 +255,7 @@ void ButtonList::ReloadIcons(int iconSize) {
 
 void ButtonList::SetPins(const std::vector<Pin>& pins, int iconSize) {
     std::vector<Button> models = LiveModels();
-    ApplyPins(models, pins, nextId_);
+    ApplyPinsFirst(models, pins, nextId_);
     Adopt(std::move(models), populated_);
     for (BarButton& button : buttons_) {
         if (!button.closing && (!button.icon || (button.model.pin && !button.iconFromPin))) {
@@ -278,6 +282,9 @@ std::vector<Pin> ButtonList::TogglePin(std::uint64_t id, int iconSize) {
                 target->pin = std::move(pin);
             }
         }
+        // Nouvelle épingle : dernière des épingles. Épingle retirée d'une appli
+        // ouverte : première des autres.
+        PinnedFirst(models);
         Adopt(std::move(models), true);
         if (BarButton* button = Find(id)) {
             LoadIcon(*button, iconSize);
@@ -360,7 +367,11 @@ FrameNeed ButtonList::Animate(float elapsedMs,
     bool smooth = false;
     bool pulsing = false;
     for (BarButton& button : buttons_) {
-        button.hover.Step(elapsedMs, kHoverFadeInMs, kHoverFadeOutMs);
+        if (button.model.windows.empty() && button.model.pin) {
+            button.hover.Step(elapsedMs, kPinHoverFadeInMs, kPinHoverFadeOutMs);
+        } else {
+            button.hover.Step(elapsedMs, kHoverFadeInMs, kHoverFadeOutMs);
+        }
         button.presence.Step(elapsedMs, kOpenMs, kCloseMs);
         button.slide = Decay(button.slide, elapsedMs, kSlideTauMs);
         smooth = smooth || button.hover.moving() || button.presence.moving() ||
