@@ -46,6 +46,7 @@ En cas de problème : `Ctrl+Alt+Maj+Q` pour quitter, puis au besoin, depuis le d
 ## 5. Menus et réglages
 - [ ] « Ouvrir config.json » et « Quitter 7taskbar » dans le menu.
 - [ ] Maj+clic sur un bouton (nouvelle instance) ; « Réduire » et « Restaurer ».
+- [ ] Menu du clic droit sur un bouton (façon Windows 7) : aspect, « Épingler », nom de l'application, à 125 % et sur un second écran.
 - [ ] Assez de fenêtres d'une même application pour obtenir la liste au lieu des miniatures.
 
 ## 6. Icônes hébergées (expérimental, `"experimentalTrayHost": true`)

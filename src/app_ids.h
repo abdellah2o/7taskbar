@@ -13,6 +13,7 @@ inline constexpr wchar_t kGuardReadyEventPrefix[] = L"Local\\7taskbar.GuardReady
 inline constexpr wchar_t kBarWindowClass[] = L"7taskbar.Bar";
 inline constexpr wchar_t kFlyoutWindowClass[] = L"7taskbar.Thumbnails";
 inline constexpr wchar_t kPeekWindowClass[] = L"7taskbar.Peek";
+inline constexpr wchar_t kJumpMenuWindowClass[] = L"7taskbar.JumpMenu";
 inline constexpr wchar_t kOverflowWindowClass[] = L"7taskbar.Overflow";
 
 // Messages de diagnostic en lecture seule, utilisés par les essais. wParam est

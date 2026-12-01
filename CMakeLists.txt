@@ -37,6 +37,7 @@ add_library(taskbar_render STATIC
     src/render/buttons.cpp
     src/render/flyout_paint.cpp
     src/render/gradients.cpp
+    src/render/jump_menu_paint.cpp
     src/render/notification_paint.cpp
     src/render/orb.cpp
     src/render/surface.cpp
@@ -69,6 +70,7 @@ add_executable(7taskbar WIN32
     src/tray/tray_host.cpp
     src/ui/button_list.cpp
     src/ui/frame_pacer.cpp
+    src/ui/jump_menu.cpp
     src/ui/notification_area.cpp
     src/ui/overflow_window.cpp
     src/ui/peek_window.cpp
