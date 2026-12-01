@@ -1,5 +1,6 @@
 #include "render/buttons.h"
 
+#include <d2d1effects.h>
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -191,10 +192,11 @@ void DrawHalo(ID2D1DeviceContext* context, const D2D1_RECT_F& frame, float line,
     }
 }
 
-// Renvoie l'abscisse du bord droit de l'icône.
+// Renvoie l'abscisse du bord droit de l'icône. `halo` : force du halo noir
+// diffus de survol (0 : aucun).
 float DrawIcon(ID2D1DeviceContext* context, const ButtonVisual& button,
-               const D2D1_RECT_F& frame, ID2D1Bitmap1* icon, int iconSize,
-               float line) noexcept {
+               const D2D1_RECT_F& frame, ID2D1Bitmap1* icon, int iconSize, float line,
+               float u, float halo) noexcept {
     // L'icône rétrécit avec le bouton ; enfoncée, elle descend d'un filet.
     const float size = std::min(static_cast<float>(iconSize),
                                 std::max(1.0f, frame.right - frame.left - line * 4.0f));
@@ -208,12 +210,62 @@ float DrawIcon(ID2D1DeviceContext* context, const ButtonVisual& button,
                                 size) *
                                0.5f) +
                     shift;
-    context->DrawBitmap(icon, D2D1::RectF(x, y, x + size, y + size), 1.0f,
-                        D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+    const D2D1_RECT_F box = D2D1::RectF(x, y, x + size, y + size);
+    DrawIconHalo(context, icon, box, u, halo);
+    context->DrawBitmap(icon, box, 1.0f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
     return x + size;
 }
 
 }  // namespace
+
+void DrawIconHalo(ID2D1DeviceContext* context, ID2D1Bitmap* icon, const D2D1_RECT_F& box,
+                  float u, float strength) noexcept {
+    // « Très très léger » à la demande : large flou, peu d'opacité.
+    constexpr float kHaloSigma = 3.0f;  // unités
+    constexpr float kHaloAlpha = 0.32f;
+    if (!icon || strength <= 0.0f) {
+        return;
+    }
+    ComPtr<ID2D1CommandList> shape;
+    ComPtr<ID2D1Image> previous;
+    ComPtr<ID2D1Effect> shadow;
+    if (FAILED(context->CreateCommandList(&shape)) ||
+        FAILED(context->CreateEffect(CLSID_D2D1Shadow, &shadow))) {
+        return;
+    }
+    context->GetTarget(&previous);
+    context->SetTarget(shape.Get());
+    context->DrawBitmap(icon, box, 1.0f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+    context->SetTarget(previous.Get());
+    if (FAILED(shape->Close())) {
+        return;
+    }
+    shadow->SetInput(0, shape.Get());
+    shadow->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, kHaloSigma * u);
+    shadow->SetValue(D2D1_SHADOW_PROP_COLOR,
+                     D2D1::Vector4F(0.0f, 0.0f, 0.0f, kHaloAlpha * std::min(strength, 1.0f)));
+    context->DrawImage(shadow.Get());
+}
+
+void DrawBottomGlow(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float u,
+                    float strength, bool pressed) noexcept {
+    if (strength <= 0.0f) {
+        return;
+    }
+    const float s = std::min(strength, 1.0f);
+    const D2D1_GRADIENT_STOP glow[] = {
+        {0.0f, White((pressed ? 0.85f : 0.60f) * s)},
+        {0.45f, White((pressed ? 0.35f : 0.22f) * s)},
+        {1.0f, White(0.0f)},
+    };
+    const D2D1_POINT_2F center =
+        D2D1::Point2F((box.left + box.right) * 0.5f, box.bottom - 3.0f * u);
+    const float radiusX = std::min((box.right - box.left) * 0.42f, 12.0f * u);
+    const float radiusY = 5.0f * u;
+    if (const auto brush = RadialGradient(context, center, radiusX, radiusY, glow)) {
+        context->FillEllipse(D2D1::Ellipse(center, radiusX, radiusY), brush.Get());
+    }
+}
 
 void DrawTaskButton(ID2D1DeviceContext* context, const ButtonVisual& button,
                     ID2D1Bitmap1* icon, int iconSize, float line, GlowText* text,
@@ -243,10 +295,14 @@ void DrawTaskButton(ID2D1DeviceContext* context, const ButtonVisual& button,
         context->PopAxisAlignedClip();
     }
 
-    if (!button.running && !button.pressed) {
-        // Appli épinglée non lancée : deux filets au survol, rien d'autre.
+    const float u = static_cast<float>(dpi) / 96.0f;
+    const bool idlePin = !button.running && !button.pressed;
+    if (idlePin) {
+        // Appli épinglée non lancée : deux filets et une lueur blanche en bas au
+        // survol, sans cadre ni halo coloré.
         if (button.hover > 0.0f) {
             DrawPinnedHoverEdges(context, frame, line, button.hover);
+            DrawBottomGlow(context, frame, u, button.hover);
         }
     } else {
         DrawFrameGlass(context, frame, line, button.active, button.pressed);
@@ -264,7 +320,9 @@ void DrawTaskButton(ID2D1DeviceContext* context, const ButtonVisual& button,
 
     float textLeft = frame.left + line * 6.0f;
     if (icon) {
-        textLeft = DrawIcon(context, button, frame, icon, iconSize, line) + line * 5.0f;
+        textLeft = DrawIcon(context, button, frame, icon, iconSize, line, u,
+                            idlePin ? button.hover : 0.0f) +
+                   line * 5.0f;
     }
     const float textRight = frame.right - line * 6.0f;
     if (text && !button.label.empty() && textRight - textLeft > line * 12.0f) {

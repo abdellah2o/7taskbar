@@ -133,8 +133,11 @@ void Renderer::PaintButtons(ID2D1DeviceContext* context, const BarVisual& visual
             const Rect& r = item.item.bounds;
             const float x = static_cast<float>((r.left + r.right) / 2) - trayIconSize / 2.0f;
             const float y = static_cast<float>((r.top + r.bottom) / 2) - trayIconSize / 2.0f;
-            context->DrawBitmap(bitmap, D2D1::RectF(x, y, x + trayIconSize, y + trayIconSize), 1.0f,
-                                D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+            const D2D1_RECT_F box = D2D1::RectF(x, y, x + trayIconSize, y + trayIconSize);
+            // Survolée : très léger halo noir diffus, comme les indicateurs.
+            DrawIconHalo(context, bitmap, box, static_cast<float>(visual.dpi) / 96.0f,
+                         item.hover ? 1.0f : 0.0f);
+            context->DrawBitmap(bitmap, box, 1.0f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
         }
     }
     // Libère les icônes des boutons disparus.

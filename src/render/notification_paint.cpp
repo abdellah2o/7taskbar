@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "render/buttons.h"
 #include "render/gradients.h"
 #include "render/metrics.h"
 
@@ -161,9 +162,10 @@ constexpr float kGlyphShadowSigma = 1.6f;  // unités
 constexpr float kGlyphShadowAlpha = 0.85f;
 
 // `passes` : nombre de couches d'ombre (2 : halo renforcé, flèche enfoncée).
+// `hover` : force d'un halo noir supplémentaire, très léger et diffus (survol).
 template <typename Paint>
 void PaintWithHalo(ID2D1DeviceContext* context, float u, const Paint& paint,
-                   int passes = 1) noexcept {
+                   int passes = 1, float hover = 0.0f) noexcept {
     ComPtr<ID2D1CommandList> glyphs;
     ComPtr<ID2D1Image> previous;
     ComPtr<ID2D1Effect> shadow;
@@ -183,6 +185,14 @@ void PaintWithHalo(ID2D1DeviceContext* context, float u, const Paint& paint,
     shadow->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, kGlyphShadowSigma * u);
     shadow->SetValue(D2D1_SHADOW_PROP_COLOR,
                      D2D1::Vector4F(0.0f, 0.0f, 0.0f, kGlyphShadowAlpha));
+    ComPtr<ID2D1Effect> wide;
+    if (hover > 0.0f && SUCCEEDED(context->CreateEffect(CLSID_D2D1Shadow, &wide))) {
+        wide->SetInput(0, glyphs.Get());
+        wide->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, 3.0f * u);
+        wide->SetValue(D2D1_SHADOW_PROP_COLOR,
+                       D2D1::Vector4F(0.0f, 0.0f, 0.0f, 0.32f * std::min(hover, 1.0f)));
+        context->DrawImage(wide.Get());
+    }
     for (int i = 0; i < passes; ++i) {
         context->DrawImage(shadow.Get());
     }
@@ -264,18 +274,7 @@ static void PaintIconHover(ID2D1DeviceContext* context, const D2D1_RECT_F& box, 
         }
     }
     // Lueur blanche en bas, sous l'icône.
-    const D2D1_GRADIENT_STOP glow[] = {
-        {0.0f, White(pressed ? 0.85f : 0.60f)},
-        {0.45f, White(pressed ? 0.35f : 0.22f)},
-        {1.0f, White(0.0f)},
-    };
-    const D2D1_POINT_2F center =
-        D2D1::Point2F((box.left + box.right) * 0.5f, box.bottom - 3.0f * u);
-    const float radiusX = (box.right - box.left) * 0.42f;
-    const float radiusY = 5.0f * u;
-    if (const auto brush = RadialGradient(context, center, radiusX, radiusY, glow)) {
-        context->FillEllipse(D2D1::Ellipse(center, radiusX, radiusY), brush.Get());
-    }
+    DrawBottomGlow(context, box, u, 1.0f, pressed);
 }
 
 // Flèche survolée : petit bouton de verre carré, en relief comme sous Windows 7.
@@ -363,7 +362,7 @@ void PaintNotificationArea(ID2D1DeviceContext* context, const NotificationVisual
                     } else {
                         PaintBattery(pen, visual.status);
                     }
-                });
+                }, 1, v.hover ? 1.0f : 0.0f);
                 break;
             case ZoneKind::Clock: {
                 const float middle = std::floor((box.top + box.bottom) * 0.5f);
