@@ -10,9 +10,11 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "core/config.h"
+#include "core/host_watch.h"
 #include "core/hover_intent.h"
 #include "core/right_zone.h"
 #include "render/notification_paint.h"
@@ -35,6 +37,8 @@ public:
         std::function<std::vector<HWND>()> windows;
         // La barre native doit rester visible (true) ou être remasquée (false).
         std::function<void(bool)> holdNative;
+        // Appelé juste avant que l'hébergement diffuse TaskbarCreated.
+        std::function<void()> announceBroadcast;
     };
 
     NotificationArea() = default;
@@ -66,10 +70,13 @@ public:
     bool OnNotify(NMHDR* header) noexcept;
     // Une autre fenêtre est passée au premier plan.
     void OnForegroundChanged(HWND foreground) noexcept;
-    // Garde l'hôte devant la barre de Windows ; l'arrête si elle a disparu.
+    // Garde l'hôte devant la barre de Windows ; l'arrête si elle reste
+    // introuvable, le relance quand elle est de nouveau là (voir HostWatch).
     void EnforceHost() noexcept;
     // L'Explorateur a redémarré : relance l'hébergement s'il est demandé.
     void RestartHost() noexcept;
+    // Hébergement actif : demande de nouveau leurs icônes aux applications.
+    void AskForIconsAgain() noexcept;
 
     // Diagnostic en lecture seule pour les essais.
     LRESULT Query(UINT message, std::size_t index) const noexcept;
@@ -77,8 +84,9 @@ public:
 private:
     const ZoneItem* ItemAt(int x, int y) const noexcept;
     std::vector<SystemIconKind> SystemIcons() const;
-    void StartHost() noexcept;
-    void StopHost() noexcept;
+    // `reason` : pour le journal.
+    bool StartHost(std::wstring_view reason) noexcept;
+    void StopHost(std::wstring_view reason) noexcept;
     void RefreshHostIcons() noexcept;
     void Click(const ZoneItem& item, UINT button) noexcept;
     void RevealNative() noexcept;
@@ -112,6 +120,9 @@ private:
     int visibleTrayIcons_ = 4;
     bool showSystemIcons_ = true;
     bool wantHost_ = false;
+    bool startFailing_ = false;  // échec déjà noté au journal
+    // Arrêt après 2 s sans barre native ; relance au plus toutes les 5 s.
+    HostWatch watch_{2000, 5000};
     bool aeroPeek_ = true;
     bool peeking_ = false;
     bool revealing_ = false;

@@ -2,11 +2,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
+#include <string>
 #include <utility>
 
 #include "app_ids.h"
 #include "appbar/native_taskbar.h"
 #include "core/geometry.h"
+#include "shell/journal.h"
 
 namespace seventaskbar {
 namespace {
@@ -90,7 +93,7 @@ void NotificationArea::Shutdown() noexcept {
     EndReveal();
     overflow_.Hide();
     wantHost_ = false;
-    StopHost();
+    StopHost(L"barre fermée");
 }
 
 void NotificationArea::ApplyConfig(const Config& config,
@@ -101,13 +104,13 @@ void NotificationArea::ApplyConfig(const Config& config,
     aeroPeek_ = config.aeroPeek;
     wantHost_ = config.experimentalTrayHost;
     if (wantHost_ && !tray_) {
-        StartHost();
+        StartHost(L"option activée");
     } else if (!wantHost_ && tray_) {
-        StopHost();
+        StopHost(L"option désactivée");
     }
 }
 
-void NotificationArea::StartHost() noexcept {
+bool NotificationArea::StartHost(std::wstring_view reason) noexcept {
     try {
         auto host = std::make_unique<TrayHost>();
         if (!host->Start(instance_, BarRect(), [this] {
@@ -116,16 +119,42 @@ void NotificationArea::StartHost() noexcept {
                     host_.redraw();
                 }
             })) {
-            return;
+            // Une seule ligne par série d'échecs : les relances se répètent.
+            if (!startFailing_) {
+                startFailing_ = true;
+                WriteJournal(std::wstring(L"Hébergement : échec du démarrage (") +
+                             std::wstring(reason) +
+                             (native_taskbar::FindNative()
+                                  ? L", barre de Windows présente)"
+                                  : L", barre de Windows introuvable)"));
+            }
+            return false;
         }
         tray_ = std::move(host);
+        startFailing_ = false;
+        WriteJournal(std::wstring(L"Hébergement démarré (") + std::wstring(reason) + L")");
+        // La barre ne doit pas prendre notre diffusion pour un redémarrage de
+        // l'Explorateur.
+        if (host_.announceBroadcast) {
+            host_.announceBroadcast();
+        }
         TrayHost::AskForIcons();
+        return true;
     } catch (...) {
+        return false;
     }
 }
 
-void NotificationArea::StopHost() noexcept {
+void NotificationArea::StopHost(std::wstring_view reason) noexcept {
     overflow_.Hide();
+    if (tray_) {
+        try {
+            WriteJournal(std::wstring(L"Hébergement arrêté (") + std::wstring(reason) +
+                         L", " + std::to_wstring(trayIcons_.size()) +
+                         L" icône(s) affichée(s))");
+        } catch (...) {
+        }
+    }
     tray_.reset();
     trayIcons_.clear();
 }
@@ -138,24 +167,62 @@ void NotificationArea::RefreshHostIcons() noexcept {
 }
 
 void NotificationArea::EnforceHost() noexcept {
-    if (!tray_) {
-        return;
-    }
-    if (!native_taskbar::FindNative()) {
-        StopHost();
-        if (host_.redraw) {
-            host_.redraw();
+    const bool native = native_taskbar::FindNative() != nullptr;
+    const auto now = static_cast<std::int64_t>(GetTickCount64());
+    const std::optional<std::int64_t> missingBefore = watch_.missingSince();
+    const HostWatch::Action action =
+        watch_.Observe(wantHost_, tray_ != nullptr, native, now);
+    try {
+        if (!missingBefore && watch_.missingSince()) {
+            WriteJournal(L"Barre de Windows introuvable : hébergement maintenu en attendant");
+        } else if (missingBefore && !watch_.missingSince() &&
+                   action == HostWatch::Action::None) {
+            WriteJournal(L"Barre de Windows retrouvée après " +
+                         std::to_wstring(now - *missingBefore) + L" ms");
         }
-        return;
+    } catch (...) {
     }
-    tray_->Place(BarRect());
+    switch (action) {
+        case HostWatch::Action::Stop:
+            StopHost(L"barre de Windows introuvable depuis 2 s");
+            if (host_.redraw) {
+                host_.redraw();
+            }
+            return;
+        case HostWatch::Action::Start:
+            if (StartHost(L"relance automatique, barre de Windows présente") &&
+                host_.redraw) {
+                host_.redraw();
+            }
+            return;
+        case HostWatch::Action::None:
+            break;
+    }
+    if (tray_ && native) {
+        tray_->Place(BarRect());
+    }
 }
 
 void NotificationArea::RestartHost() noexcept {
-    StopHost();
+    StopHost(L"Explorateur redémarré");
     if (wantHost_) {
-        StartHost();
+        StartHost(L"Explorateur redémarré");
     }
+}
+
+void NotificationArea::AskForIconsAgain() noexcept {
+    if (!tray_) {
+        return;
+    }
+    try {
+        WriteJournal(L"Icônes redemandées aux applications (" +
+                     std::to_wstring(trayIcons_.size()) + L" affichée(s) avant)");
+    } catch (...) {
+    }
+    if (host_.announceBroadcast) {
+        host_.announceBroadcast();
+    }
+    TrayHost::AskForIcons();
 }
 
 void NotificationArea::OnBarMoved() noexcept {

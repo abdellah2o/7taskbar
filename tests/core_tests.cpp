@@ -15,6 +15,7 @@
 #include "core/config.h"
 #include "core/geometry.h"
 #include "core/groups.h"
+#include "core/host_watch.h"
 #include "core/hover_intent.h"
 #include "core/icon_color.h"
 #include "core/layout.h"
@@ -397,6 +398,35 @@ void ConfigTests() {
     Check(ParseConfig(DefaultConfigText()) == Config{}, "texte par defaut valide");
 }
 
+void HostWatchTests() {
+    using A = HostWatch::Action;
+    HostWatch watch(2000, 5000);
+    // Actif, barre présente : rien.
+    Check(watch.Observe(true, true, true, 0) == A::None, "hote : barre presente");
+    // Un raté passager ne coupe pas.
+    Check(watch.Observe(true, true, false, 100) == A::None, "hote : rate passager");
+    Check(watch.Observe(true, true, true, 600) == A::None, "hote : barre revenue");
+    Check(watch.Observe(true, true, false, 2500) == A::None, "hote : nouveau rate, compteur repart");
+    Check(watch.missingSince() == 2500, "hote : debut de l'absence");
+    // Absente 2 s d'affilée : arrêt.
+    Check(watch.Observe(true, true, false, 4000) == A::None, "hote : absente 1,5 s");
+    Check(watch.Observe(true, true, false, 4500) == A::Stop, "hote : absente 2 s, arret");
+    // Arrêté, barre toujours absente : on attend.
+    Check(watch.Observe(true, false, false, 5000) == A::None, "hote : arrete, barre absente");
+    // Barre revenue : relance tout de suite, puis pas plus d'une tentative / 5 s.
+    Check(watch.Observe(true, false, true, 5500) == A::Start, "hote : relance");
+    Check(watch.Observe(true, false, true, 6000) == A::None, "hote : pas de nouvelle tentative");
+    Check(watch.Observe(true, false, true, 10500) == A::Start, "hote : nouvelle tentative");
+    // Relance réussie, puis nouvel arrêt : la relance suivante est immédiate.
+    Check(watch.Observe(true, true, true, 11000) == A::None, "hote : relance reussie");
+    Check(watch.Observe(true, true, false, 11500) == A::None, "hote : absente a nouveau");
+    Check(watch.Observe(true, true, false, 13500) == A::Stop, "hote : second arret");
+    Check(watch.Observe(true, false, true, 13600) == A::Start, "hote : seconde relance immediate");
+    // Non demandé : jamais de relance.
+    HostWatch off(2000, 5000);
+    Check(off.Observe(false, false, true, 0) == A::None, "hote : option desactivee");
+}
+
 void HoverIntentTests() {
     HoverIntent intent(400, 100, 300);
     intent.Point(1, false, 0);
@@ -768,6 +798,7 @@ int main() {
     GroupTests();
     PinTests();
     ConfigTests();
+    HostWatchTests();
     HoverIntentTests();
     ThumbnailLayoutTests();
     FlagTests();
