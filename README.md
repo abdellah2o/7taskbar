@@ -57,6 +57,10 @@ Configuration requise : Windows 11, 64 bits.
 
 La zone de gauche est réservée au bouton Démarrer. Avec Open-Shell et un bouton personnalisé (« Custom button » dans ses réglages), 7taskbar affiche **la même image**, avec ses états survol et appui ; sinon il dessine son orbe « 7 ». Un clic ouvre le menu Démarrer. Réglages : `startButton` et `startZoneWidth` (largeur 0 = pas de bouton).
 
+Réglages d'Open-Shell conseillés (cocher **Show all settings**, puis chercher par mot-clé) :
+- **Align start menu to working area** : le menu se pose juste sur 7taskbar, sans écart (sinon il s'aligne sur la barre de Windows, plus haute).
+- Menu transparent : décocher **Enable menu glass**, puis cocher **Override glass color** et choisir la couleur dans **Menu glass color** (essayé avec un thème Aero de type Windows 7).
+
 ### Boutons d'applications
 
 - **Clic** : active la fenêtre, ou la réduit si elle est déjà active. S'il y a plusieurs fenêtres, les miniatures s'affichent (ou la liste des titres si les miniatures sont désactivées).
