@@ -657,6 +657,17 @@ void BarWindow::OnShellHook(WPARAM code, HWND target) noexcept {
             UpdateFullscreenLayer();
             KeepOnTop();
             RefreshButtons();
+            // Le bouton de langue suit la fenêtre active.
+            if (notification_ && notification_->RefreshLanguage()) {
+                LayoutNotificationArea();
+                Redraw();
+            }
+            break;
+        case HSHELL_LANGUAGE:
+            if (notification_ && notification_->RefreshLanguage()) {
+                LayoutNotificationArea();
+                Redraw();
+            }
             break;
         case HSHELL_REDRAW:
             if (listBusy_) {

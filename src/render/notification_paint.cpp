@@ -274,6 +274,80 @@ float MeasureClock(GlowText& text, const std::wstring& time, const std::wstring&
     return std::max(text.Measure(time, dpi), text.Measure(date, dpi));
 }
 
+int LanguageButtonWidth(GlowText& text, const std::wstring& language, int dpi) noexcept {
+    if (language.empty()) {
+        return 0;
+    }
+    return static_cast<int>(std::ceil(text.Measure(language, dpi))) +
+           ScaleDip(kLanguagePaddingDip, dpi);
+}
+
+D2D1_COLOR_F Rgb(int r, int g, int b) noexcept {
+    return D2D1::ColorF(static_cast<float>(r) / 255.0f, static_cast<float>(g) / 255.0f,
+                        static_cast<float>(b) / 255.0f, 1.0f);
+}
+
+// Rectangle du bouton de langue : la partie gauche de son élément (le reste est
+// l'écart avant la flèche), 24 unités de haut à 6 du haut de la barre.
+D2D1_RECT_F LanguageButtonRect(const D2D1_RECT_F& box, float u) noexcept {
+    const float gap = std::round(static_cast<float>(RightZoneMetrics{}.languageGap) * u);
+    const float top = box.top + std::round(static_cast<float>(kLanguageTopDip) * u);
+    return D2D1::RectF(box.left, top, box.right - gap,
+                       top + std::round(static_cast<float>(kLanguageHeightDip) * u));
+}
+
+// Bouton de langue survolé (ou menu ouvert) et enfoncé, mesuré sous Windows 7 :
+// un anneau clair d'un filet en haut et en bas, un contour sombre, puis un verre
+// opaque coupé net au milieu, bleu acier en haut et cyan en bas ; enfoncé, le
+// même dessin presque noir.
+void PaintLanguageButton(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float line,
+                         float u, bool pressed) noexcept {
+    const D2D1_RECT_F button = LanguageButtonRect(box, u);
+    ComPtr<ID2D1SolidColorBrush> brush;
+    if (FAILED(context->CreateSolidColorBrush(White(0.20f), &brush))) {
+        return;
+    }
+    context->FillRoundedRectangle(D2D1::RoundedRect(button, 2.0f * line, 2.0f * line),
+                                  brush.Get());
+    brush->SetColor(Rgb(14, 46, 80));
+    const D2D1_RECT_F border =
+        D2D1::RectF(button.left, button.top + line, button.right, button.bottom - line);
+    context->FillRoundedRectangle(D2D1::RoundedRect(border, line, line), brush.Get());
+    const D2D1_RECT_F inside = D2D1::RectF(border.left + line, border.top + line,
+                                           border.right - line, border.bottom - line);
+    const float middle = std::round((inside.top + inside.bottom) * 0.5f);
+    const D2D1_GRADIENT_STOP upperHover[] = {{0.0f, Rgb(82, 130, 164)}, {1.0f, Rgb(62, 112, 142)}};
+    const D2D1_GRADIENT_STOP lowerHover[] = {{0.0f, Rgb(5, 86, 120)}, {1.0f, Rgb(20, 150, 180)}};
+    const D2D1_GRADIENT_STOP upperPressed[] = {{0.0f, Rgb(22, 31, 41)}, {1.0f, Rgb(23, 33, 44)}};
+    const D2D1_GRADIENT_STOP lowerPressed[] = {{0.0f, Rgb(5, 17, 29)}, {1.0f, Rgb(5, 17, 29)}};
+    if (const auto upper = pressed ? VerticalGradient(context, inside.top, middle, upperPressed)
+                                   : VerticalGradient(context, inside.top, middle, upperHover)) {
+        context->FillRectangle(D2D1::RectF(inside.left, inside.top, inside.right, middle),
+                               upper.Get());
+    }
+    if (const auto lower = pressed
+                               ? VerticalGradient(context, middle, inside.bottom, lowerPressed)
+                               : VerticalGradient(context, middle, inside.bottom, lowerHover)) {
+        context->FillRectangle(D2D1::RectF(inside.left, middle, inside.right, inside.bottom),
+                               lower.Get());
+    }
+    // Liseré intérieur : plus clair que le verre survolé, plus sombre enfoncé.
+    const D2D1_GRADIENT_STOP rimHover[] = {{0.0f, Rgb(110, 148, 174)}, {1.0f, Rgb(99, 191, 209)}};
+    const D2D1_GRADIENT_STOP rimPressed[] = {{0.0f, Rgb(16, 20, 25)}, {1.0f, Rgb(1, 5, 9)}};
+    if (const auto rim = pressed ? VerticalGradient(context, inside.top, inside.bottom, rimPressed)
+                                 : VerticalGradient(context, inside.top, inside.bottom, rimHover)) {
+        context->FillRectangle(D2D1::RectF(inside.left, inside.top, inside.left + line,
+                                           inside.bottom),
+                               rim.Get());
+        context->FillRectangle(D2D1::RectF(inside.right - line, inside.top, inside.right,
+                                           inside.bottom),
+                               rim.Get());
+        context->FillRectangle(D2D1::RectF(inside.left, inside.bottom - line, inside.right,
+                                           inside.bottom),
+                               rim.Get());
+    }
+}
+
 // Rectangle du bouton de la flèche dans sa case : 21 sur 20 unités, centré en
 // largeur, un pixel sous le milieu (Windows 7).
 D2D1_RECT_F ArrowButtonRect(const D2D1_RECT_F& box, float u) noexcept {
@@ -366,6 +440,20 @@ void PaintNotificationArea(ID2D1DeviceContext* context, const NotificationVisual
         const D2D1_RECT_F box = ToF(v.item.bounds);
         if (v.item.kind == ZoneKind::ShowDesktop) {
             PaintShowDesktop(context, box, line, v.hover, v.pressed);
+            continue;
+        }
+        if (v.item.kind == ZoneKind::Language) {
+            // Au repos, le texte seul ; survolé ou menu ouvert, un bouton.
+            const D2D1_RECT_F button = LanguageButtonRect(box, u);
+            if (v.hover) {
+                PaintLanguageButton(context, box, line, u, v.pressed);
+            }
+            // Comme l'heure : le haut des capitales à 7 unités du haut du bouton.
+            const float row = 16.0f * u;
+            const float top = button.top + std::round(3.0f * u);
+            text.Draw(context, visual.language,
+                      D2D1::RectF(button.left, top, button.right, top + row), dpi,
+                      TextAlign::Center, false);
             continue;
         }
         if (v.hover && v.item.kind == ZoneKind::Arrow) {

@@ -26,8 +26,12 @@ struct NotificationVisual {
     std::vector<ZoneItemVisual> items;
     std::wstring time;
     std::wstring date;
+    std::wstring language;  // abréviation du bouton de langue (« FR »)
     SystemStatus status;
 };
+
+// Largeur du bouton de langue pour ce texte, en pixels.
+int LanguageButtonWidth(GlowText& text, const std::wstring& language, int dpi) noexcept;
 
 // Largeur nécessaire aux deux lignes de l'horloge, en pixels.
 float MeasureClock(GlowText& text, const std::wstring& time, const std::wstring& date,

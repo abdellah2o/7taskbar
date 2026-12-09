@@ -58,6 +58,7 @@ add_executable(7taskbar WIN32
     src/shell/apps.cpp
     src/shell/config_store.cpp
     src/shell/journal.cpp
+    src/shell/language.cpp
     src/shell/openshell_button.cpp
     src/shell/screen_capture.cpp
     src/shell/startup.cpp

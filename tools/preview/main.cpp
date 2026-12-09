@@ -403,12 +403,15 @@ bool RenderStates(const wchar_t* output, int dpi, int width, std::uint32_t color
     const RightZoneMetrics dip;
     const RightZoneMetrics metrics{ScaleDip(dip.arrow, dpi), ScaleDip(dip.icon, dpi),
                                    ScaleDip(dip.gap, dpi), ScaleDip(dip.showDesktop, dpi),
-                                   ScaleDip(dip.clockGap, dpi), ScaleDip(dip.desktopGap, dpi)};
+                                   ScaleDip(dip.clockGap, dpi), ScaleDip(dip.desktopGap, dpi),
+                                   ScaleDip(dip.languageGap, dpi)};
     RightZoneContent content;
     content.trayIcons = 1;
     content.systemIcons = 3;
     content.clockWidth = static_cast<int>(std::ceil(MeasureClock(text, time, date, dpi))) +
                          ScaleDip(kClockPaddingDip, dpi);
+    const std::wstring language = L"FR";
+    content.languageWidth = LanguageButtonWidth(text, language, dpi);
     const RightZoneLayout zone = LayoutRightZone(width, height, metrics, content);
 
     const Sample pin{false};
@@ -421,14 +424,16 @@ bool RenderStates(const wchar_t* output, int dpi, int width, std::uint32_t color
         {{true, true}},
         {{true, false, false, 1.0f, 0.37f}},
         {{true, false, false, 0.0f, 0.5f, 0.0f, 3}},
-        {pin, 0},
-        {pin, 0, true},
-        {pin, 3},
-        {pin, 3, true},
-        {pin, 5},
-        {pin, 5, true},
+        {pin, 1},
+        {pin, 1, true},
+        {pin, 4},
+        {pin, 4, true},
         {pin, 6},
         {pin, 6, true},
+        {pin, 7},
+        {pin, 7, true},
+        {pin, 0},
+        {pin, 0, true},
     };
     const int count = static_cast<int>(std::size(rows));
     const D2D1_PIXEL_FORMAT format =
@@ -487,6 +492,7 @@ bool RenderStates(const wchar_t* output, int dpi, int width, std::uint32_t color
         NotificationVisual visual;
         visual.time = time;
         visual.date = date;
+        visual.language = language;
         visual.status.hasAudio = true;
         visual.status.volume = 80;
         visual.status.network = NetworkKind::Wired;

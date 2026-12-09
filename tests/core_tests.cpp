@@ -19,6 +19,7 @@
 #include "core/hover_intent.h"
 #include "core/icon_color.h"
 #include "core/jump_menu_layout.h"
+#include "core/language.h"
 #include "core/layout.h"
 #include "core/notify_settings.h"
 #include "core/overflow_layout.h"
@@ -729,6 +730,26 @@ void RightZoneTests() {
     }
     Check(layout.left == layout.items[0].bounds.left - m.gap, "limite pour les boutons");
     Check(LayoutRightZone(40, 50, m, {true, 9, 3, 70}).left == 0, "ecran trop etroit");
+
+    // Bouton de langue de 20 : à gauche de la flèche, avec l'écart de 6.
+    RightZoneContent withLanguage{true, 2, 3, 70};
+    withLanguage.languageWidth = 20;
+    const auto language = LayoutRightZone(1000, 50, m, withLanguage);
+    Check(language.items.size() == 9 && language.items[0].kind == ZoneKind::Language &&
+              language.items[0].bounds == Rect{741, 0, 767, 50} &&
+              language.items[1].kind == ZoneKind::Arrow,
+          "bouton de langue avant la fleche");
+    Check(language.left == 735, "limite des boutons avec la langue");
+}
+
+void LanguageTests() {
+    Check(LanguageAbbreviation(L"fr-FR") == L"FR" && LanguageAbbreviation(L"en-US") == L"EN",
+          "abreviation de la langue");
+    Check(LanguageAbbreviation(L"quz-PE") == L"QUZ" && LanguageAbbreviation(L"de") == L"DE",
+          "trois lettres, sans region");
+    Check(LanguageAbbreviation(L"").empty() && LanguageAbbreviation(L"x-abc").empty() &&
+              LanguageAbbreviation(L"f1-FR").empty() && LanguageAbbreviation(L"abcd-EF").empty(),
+          "nom invalide");
 }
 
 void TrayConfigTests() {
@@ -977,6 +998,7 @@ int main() {
     FlagTests();
     TrayProtocolTests();
     RightZoneTests();
+    LanguageTests();
     TrayConfigTests();
     LabelAndStartupTests();
     BackdropTests();

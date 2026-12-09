@@ -7,7 +7,7 @@
 
 namespace seventaskbar {
 
-enum class ZoneKind { Arrow, TrayIcon, SystemIcon, Clock, ShowDesktop };
+enum class ZoneKind { Arrow, TrayIcon, SystemIcon, Clock, ShowDesktop, Language };
 
 struct ZoneItem {
     ZoneKind kind = ZoneKind::Clock;
@@ -25,17 +25,24 @@ struct RightZoneMetrics {
     int showDesktop = 15;
     int clockGap = 4;     // entre la dernière icône et l'horloge
     int desktopGap = 0;   // entre l'horloge et le bouton du bureau
+    int languageGap = 6;  // entre le bouton de langue et la flèche
 };
 
 // Marge totale autour du texte de l'horloge, comptée sur la largeur mesurée par
 // DirectWrite : sous Windows 7, la case de « 09/12/2026 » fait 79 unités.
 inline constexpr int kClockPaddingDip = 17;
+// Bouton de langue : largeur du texte plus cette marge (Windows 7 : 20 pour
+// « FR »), 24 de haut, à 6 du haut de la barre.
+inline constexpr int kLanguagePaddingDip = 6;
+inline constexpr int kLanguageHeightDip = 24;
+inline constexpr int kLanguageTopDip = 6;
 
 struct RightZoneContent {
     bool arrow = true;
     int trayIcons = 0;
     int systemIcons = 0;
     int clockWidth = 0;  // 0 : pas d'horloge
+    int languageWidth = 0;  // largeur du bouton de langue, 0 : pas de bouton
 };
 
 struct RightZoneLayout {
@@ -43,8 +50,8 @@ struct RightZoneLayout {
     std::vector<ZoneItem> items;  // de gauche à droite
 };
 
-// Place la zone de droite, collée au bord droit. De gauche à droite : flèche,
-// icônes des applications, indicateurs système, horloge, bureau.
+// Place la zone de droite, collée au bord droit. De gauche à droite : bouton de
+// langue, flèche, icônes des applications, indicateurs système, horloge, bureau.
 inline RightZoneLayout LayoutRightZone(int width, int height, const RightZoneMetrics& m,
                                        const RightZoneContent& content) {
     RightZoneLayout layout;
@@ -67,6 +74,11 @@ inline RightZoneLayout LayoutRightZone(int width, int height, const RightZoneMet
     }
     if (content.arrow) {
         place(ZoneKind::Arrow, 0, m.arrow);
+    }
+    // Le bouton de langue, à gauche de la flèche ; l'élément comprend l'écart
+    // qui l'en sépare, le bouton est dessiné dans sa partie gauche.
+    if (content.languageWidth > 0) {
+        place(ZoneKind::Language, 0, content.languageWidth + m.languageGap);
     }
     x -= m.gap;
     layout.left = std::max(0, x);
