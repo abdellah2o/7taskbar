@@ -33,10 +33,6 @@ struct NotificationVisual {
 float MeasureClock(GlowText& text, const std::wstring& time, const std::wstring& date,
                    int dpi) noexcept;
 
-// Fond de survol d'un élément de la zone.
-void PaintZoneHighlight(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float line,
-                        bool pressed) noexcept;
-
 // Tout sauf les icônes d'applications, dont le rendu gère les bitmaps. Les
 // indicateurs sont des dessins originaux.
 void PaintNotificationArea(ID2D1DeviceContext* context, const NotificationVisual& visual,
