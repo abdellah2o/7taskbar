@@ -181,6 +181,11 @@ void PaintWithHalo(ID2D1DeviceContext* context, float u, const Paint& paint,
     if (FAILED(glyphs->Close())) {
         return;
     }
+    // La liste a enregistré les tracés avec la transformation courante : on ne
+    // l'applique pas une seconde fois en la dessinant.
+    D2D1_MATRIX_3X2_F transform{};
+    context->GetTransform(&transform);
+    context->SetTransform(D2D1::IdentityMatrix());
     shadow->SetInput(0, glyphs.Get());
     shadow->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, kGlyphShadowSigma * u);
     shadow->SetValue(D2D1_SHADOW_PROP_COLOR,
@@ -197,27 +202,68 @@ void PaintWithHalo(ID2D1DeviceContext* context, float u, const Paint& paint,
         context->DrawImage(shadow.Get());
     }
     context->DrawImage(glyphs.Get());
+    context->SetTransform(transform);
 }
 
+// Bouton « Afficher le bureau », mesuré sous Windows 7 (opacités ajoutées à la
+// barre) : un trait sombre à gauche et à droite (0,28), un liseré clair d'un
+// filet tout autour (0,6 en haut, 0,12 au milieu, 0,38 en bas), un reflet sur
+// le cinquième haut (0,36 vers 0,08) et un léger éclaircissement en bas.
+// Survolé : de +0,40 de blanc en haut à +0,07 en bas ; enfoncé : de +0,74 à +0,50.
 void PaintShowDesktop(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float line,
                       bool hover, bool pressed) noexcept {
-    const float level = pressed ? 0.5f : hover ? 1.0f : 0.45f;
-    const D2D1_GRADIENT_STOP glass[] = {
-        {0.0f, White(0.34f * level)},
-        {0.5f, White(0.14f * level)},
-        {1.0f, White(0.24f * level)},
-    };
-    if (const auto brush = VerticalGradient(context, box.top, box.bottom, glass)) {
-        context->FillRectangle(box, brush.Get());
-    }
+    const D2D1_RECT_F inner =
+        D2D1::RectF(box.left + line, box.top, box.right - line, box.bottom);
     ComPtr<ID2D1SolidColorBrush> brush;
-    if (SUCCEEDED(context->CreateSolidColorBrush(Black(0.55f), &brush))) {
-        context->FillRectangle(D2D1::RectF(box.left, box.top, box.left + line, box.bottom),
+    if (FAILED(context->CreateSolidColorBrush(Black(0.0f), &brush))) {
+        return;
+    }
+    const D2D1_GRADIENT_STOP sheen[] = {
+        {0.0f, White(0.36f)},
+        {0.20f, White(0.08f)},
+        {0.27f, White(0.0f)},
+        {0.75f, White(0.0f)},
+        {0.97f, White(0.10f)},
+    };
+    if (const auto gradient = VerticalGradient(context, box.top + 2.0f * line, box.bottom, sheen)) {
+        context->FillRectangle(D2D1::RectF(inner.left + line, box.top + 2.0f * line,
+                                           inner.right - line, box.bottom - line),
+                               gradient.Get());
+    }
+    const D2D1_GRADIENT_STOP rim[] = {
+        {0.0f, White(0.60f)},
+        {0.5f, White(0.12f)},
+        {1.0f, White(0.38f)},
+    };
+    if (const auto gradient = VerticalGradient(context, box.top, box.bottom, rim)) {
+        const float top = box.top + line;
+        context->FillRectangle(D2D1::RectF(inner.left, top, inner.left + line, box.bottom),
+                               gradient.Get());
+        context->FillRectangle(D2D1::RectF(inner.right - line, top, inner.right, box.bottom),
+                               gradient.Get());
+        brush->SetColor(White(0.60f));
+        context->FillRectangle(D2D1::RectF(inner.left + line, top, inner.right - line, top + line),
                                brush.Get());
-        brush->SetColor(White(0.45f));
-        context->FillRectangle(D2D1::RectF(box.left + line, box.top,
-                                           box.left + line * 2.0f, box.bottom),
+        brush->SetColor(White(0.38f));
+        context->FillRectangle(D2D1::RectF(inner.left + line, box.bottom - 2.0f * line,
+                                           inner.right - line, box.bottom - line),
                                brush.Get());
+    }
+    brush->SetColor(Black(0.28f));
+    context->FillRectangle(D2D1::RectF(box.left, box.top + line, box.left + line, box.bottom),
+                           brush.Get());
+    context->FillRectangle(D2D1::RectF(box.right - line, box.top + line, box.right, box.bottom),
+                           brush.Get());
+    if (hover || pressed) {
+        const D2D1_GRADIENT_STOP light[] = {
+            {0.0f, White(pressed ? 0.74f : 0.40f)},
+            {1.0f, White(pressed ? 0.50f : 0.07f)},
+        };
+        if (const auto gradient = VerticalGradient(context, box.top, box.bottom, light)) {
+            context->FillRectangle(D2D1::RectF(inner.left, box.top + line, inner.right,
+                                               box.bottom - line),
+                                   gradient.Get());
+        }
     }
 }
 
@@ -228,95 +274,84 @@ float MeasureClock(GlowText& text, const std::wstring& time, const std::wstring&
     return std::max(text.Measure(time, dpi), text.Measure(date, dpi));
 }
 
-void PaintZoneHighlight(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float line,
-                        bool pressed) noexcept {
-    const float level = pressed ? 0.5f : 1.0f;
-    const D2D1_ROUNDED_RECT shape = D2D1::RoundedRect(
-        D2D1::RectF(box.left + line * 0.5f, box.top + line * 3.0f, box.right - line * 0.5f,
-                    box.bottom - line * 2.0f),
-        line * 2.0f, line * 2.0f);
-    const D2D1_GRADIENT_STOP fill[] = {
-        {0.0f, White(0.30f * level)},
-        {0.5f, White(0.10f * level)},
-        {1.0f, White(0.20f * level)},
-    };
-    if (const auto brush = VerticalGradient(context, box.top, box.bottom, fill)) {
-        context->FillRoundedRectangle(shape, brush.Get());
-    }
-    ComPtr<ID2D1SolidColorBrush> brush;
-    if (SUCCEEDED(context->CreateSolidColorBrush(White(0.40f), &brush))) {
-        context->DrawRoundedRectangle(shape, brush.Get(), line);
-    }
+// Rectangle du bouton de la flèche dans sa case : 21 sur 20 unités, centré en
+// largeur, un pixel sous le milieu (Windows 7).
+D2D1_RECT_F ArrowButtonRect(const D2D1_RECT_F& box, float u) noexcept {
+    const float width = std::round(21.0f * u);
+    const float height = std::round(20.0f * u);
+    const float left = std::floor((box.left + box.right - width) * 0.5f);
+    const float top = std::floor((box.top + box.bottom - height) * 0.5f) + std::round(u);
+    return D2D1::RectF(left, top, left + width, top + height);
 }
 
-// Icône de la zone de droite survolée (indicateurs, icônes d'applications),
-// comme sous Windows 7 : pas de verre, un filet gravé fin de chaque côté
-// (trait sombre puis trait clair), estompé à ses extrémités, et une petite lueur
-// blanche sous l'icône. Enfoncée : la lueur est plus vive.
-static void PaintIconHover(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float line,
-                           float u, bool pressed) noexcept {
-    const float height = box.bottom - box.top;
-    const float top = std::floor(box.top + height * 0.18f);
-    const float bottom = std::ceil(box.bottom - height * 0.14f);
-    const D2D1_GRADIENT_STOP dark[] = {
-        {0.0f, Black(0.0f)}, {0.2f, Black(0.45f)}, {0.8f, Black(0.45f)}, {1.0f, Black(0.0f)},
-    };
-    const D2D1_GRADIENT_STOP light[] = {
-        {0.0f, White(0.0f)}, {0.2f, White(0.32f)}, {0.8f, White(0.32f)}, {1.0f, White(0.0f)},
-    };
-    const auto darkBrush = VerticalGradient(context, top, bottom, dark);
-    const auto lightBrush = VerticalGradient(context, top, bottom, light);
-    if (darkBrush && lightBrush) {
-        for (const float x : {std::floor(box.left), std::floor(box.right) - 2.0f * line}) {
-            context->FillRectangle(D2D1::RectF(x, top, x + line, bottom), darkBrush.Get());
-            context->FillRectangle(D2D1::RectF(x + line, top, x + 2.0f * line, bottom),
-                                   lightBrush.Get());
-        }
-    }
-    // Lueur blanche en bas, sous l'icône.
-    (void)pressed;
-    DrawBottomGlow(context, box, u, 1.0f);
-}
-
-// Flèche survolée : petit bouton de verre carré, en relief comme sous Windows 7.
-// Contour sombre, moitié haute plus claire avec une cassure nette au milieu,
-// liseré clair intérieur. Enfoncé : le même verre, plus opaque, contour plus
-// marqué.
+// Flèche survolée : petit bouton de verre en relief, mesuré sous Windows 7
+// (opacités ajoutées à la barre). Contour sombre de 0,30, renforcé sur les
+// côtés vers le milieu (0,65) ; liseré clair intérieur ; moitié haute brillante
+// (0,66 vers 0,21), cassure nette au milieu, moitié basse presque transparente.
+// Enfoncé : le même verre, plus lumineux.
 static void PaintArrowButton(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float line,
-                      bool pressed) noexcept {
-    const float side = std::floor(std::min(box.right - box.left, box.bottom - box.top));
-    const float left = std::floor((box.left + box.right - side) * 0.5f);
-    const float top = std::floor((box.top + box.bottom - side) * 0.5f);
-    const D2D1_RECT_F square = D2D1::RectF(left, top, left + side, top + side);
+                             float u, bool pressed) noexcept {
+    const D2D1_RECT_F square = ArrowButtonRect(box, u);
     const float radius = line * 2.0f;
-    const D2D1_ROUNDED_RECT outer = D2D1::RoundedRect(
-        D2D1::RectF(square.left + line * 0.5f, square.top + line * 0.5f,
-                    square.right - line * 0.5f, square.bottom - line * 0.5f),
-        radius, radius);
+    const D2D1_ROUNDED_RECT inside = D2D1::RoundedRect(
+        D2D1::RectF(square.left + line, square.top + line, square.right - line,
+                    square.bottom - line),
+        radius - line, radius - line);
     const D2D1_GRADIENT_STOP raised[] = {
-        {0.0f, White(0.55f)},  {0.48f, White(0.26f)}, {0.50f, White(0.08f)},
-        {0.85f, White(0.14f)}, {1.0f, White(0.28f)},
+        {0.10f, White(0.66f)}, {0.45f, White(0.21f)}, {0.50f, White(0.03f)},
+        {0.85f, White(0.06f)}, {0.92f, White(0.11f)},
     };
-    const D2D1_GRADIENT_STOP denser[] = {
-        {0.0f, White(0.78f)},  {0.48f, White(0.46f)}, {0.50f, White(0.24f)},
-        {0.85f, White(0.30f)}, {1.0f, White(0.44f)},
+    const D2D1_GRADIENT_STOP brighter[] = {
+        {0.10f, White(0.74f)}, {0.45f, White(0.39f)}, {0.50f, White(0.24f)},
+        {0.85f, White(0.28f)}, {0.92f, White(0.32f)},
     };
-    const auto fill = pressed ? VerticalGradient(context, square.top, square.bottom, denser)
+    const auto fill = pressed ? VerticalGradient(context, square.top, square.bottom, brighter)
                               : VerticalGradient(context, square.top, square.bottom, raised);
     if (fill) {
-        context->FillRoundedRectangle(outer, fill.Get());
+        context->FillRoundedRectangle(inside, fill.Get());
     }
-    ComPtr<ID2D1SolidColorBrush> brush;
-    if (FAILED(context->CreateSolidColorBrush(Black(pressed ? 0.80f : 0.60f), &brush))) {
-        return;
+    // Liseré : une ligne claire en haut et en bas ; sur les côtés, environ 0,25
+    // par-dessus le verre, sauf juste sous la ligne du haut.
+    const D2D1_GRADIENT_STOP sideRaised[] = {
+        {0.0f, White(0.0f)}, {0.12f, White(0.25f)}, {1.0f, White(0.28f)},
+    };
+    const D2D1_GRADIENT_STOP sidePressed[] = {
+        {0.0f, White(0.0f)}, {0.12f, White(0.25f)}, {1.0f, White(0.26f)},
+    };
+    const auto side = pressed ? VerticalGradient(context, square.top, square.bottom, sidePressed)
+                              : VerticalGradient(context, square.top, square.bottom, sideRaised);
+    const float top = square.top + line;
+    const float bottom = square.bottom - line;
+    if (side) {
+        context->FillRectangle(D2D1::RectF(square.left + line, top + line,
+                                           square.left + 2.0f * line, bottom - line),
+                               side.Get());
+        context->FillRectangle(D2D1::RectF(square.right - 2.0f * line, top + line,
+                                           square.right - line, bottom - line),
+                               side.Get());
     }
-    context->DrawRoundedRectangle(outer, brush.Get(), line);
-    brush->SetColor(White(pressed ? 0.75f : 0.60f));
-    context->DrawRoundedRectangle(
-        D2D1::RoundedRect(D2D1::RectF(square.left + line * 1.5f, square.top + line * 1.5f,
-                                      square.right - line * 1.5f, square.bottom - line * 1.5f),
-                          radius - line * 0.5f, radius - line * 0.5f),
-        brush.Get(), line);
+    ComPtr<ID2D1SolidColorBrush> rim;
+    if (SUCCEEDED(context->CreateSolidColorBrush(White(pressed ? 0.90f : 0.87f), &rim))) {
+        context->FillRectangle(D2D1::RectF(square.left + 2.0f * line, top,
+                                           square.right - 2.0f * line, top + line),
+                               rim.Get());
+        rim->SetColor(White(pressed ? 0.50f : 0.40f));
+        context->FillRectangle(D2D1::RectF(square.left + 2.0f * line, bottom - line,
+                                           square.right - 2.0f * line, bottom),
+                               rim.Get());
+    }
+    const D2D1_GRADIENT_STOP outline[] = {
+        {0.0f, Black(0.30f)}, {0.40f, Black(0.45f)}, {0.50f, Black(0.65f)},
+        {0.60f, Black(0.45f)}, {1.0f, Black(0.30f)},
+    };
+    if (const auto brush = VerticalGradient(context, square.top, square.bottom, outline)) {
+        context->DrawRoundedRectangle(
+            D2D1::RoundedRect(D2D1::RectF(square.left + line * 0.5f, square.top + line * 0.5f,
+                                          square.right - line * 0.5f,
+                                          square.bottom - line * 0.5f),
+                              radius, radius),
+            brush.Get(), line);
+    }
 }
 
 void PaintNotificationArea(ID2D1DeviceContext* context, const NotificationVisual& visual,
@@ -334,15 +369,15 @@ void PaintNotificationArea(ID2D1DeviceContext* context, const NotificationVisual
             continue;
         }
         if (v.hover && v.item.kind == ZoneKind::Arrow) {
-            PaintArrowButton(context, box, line, v.pressed);
-        } else if (v.hover && (v.item.kind == ZoneKind::SystemIcon ||
-                               v.item.kind == ZoneKind::TrayIcon)) {
-            PaintIconHover(context, box, line, u, v.pressed);
+            PaintArrowButton(context, box, line, u, v.pressed);
         } else if (v.hover) {
-            PaintZoneHighlight(context, box, line, v.pressed);  // horloge
+            // Icônes et horloge : case gravée, comme sous Windows 7.
+            DrawEngravedHover(context, box, line, u, EngravedShape::Slot, 1.0f, v.pressed);
         }
+        // La flèche est centrée sur son bouton, un pixel sous le milieu.
+        const float arrowShift = v.item.kind == ZoneKind::Arrow ? std::round(u) : 0.0f;
         const Pen pen{context, brush.Get(), u, std::floor((box.left + box.right) * 0.5f),
-                      std::floor((box.top + box.bottom) * 0.5f)};
+                      std::floor((box.top + box.bottom) * 0.5f) + arrowShift};
         switch (v.item.kind) {
             case ZoneKind::Arrow:
                 PaintWithHalo(
@@ -371,8 +406,11 @@ void PaintNotificationArea(ID2D1DeviceContext* context, const NotificationVisual
                 text.Draw(context, visual.time,
                           D2D1::RectF(box.left, middle - row, box.right, middle), dpi,
                           TextAlign::Center);
+                // La date un pixel plus bas que la moitié (Windows 7 : haut des
+                // chiffres à 8 et à 25 sur 40).
+                const float low = middle + std::round(u);
                 text.Draw(context, visual.date,
-                          D2D1::RectF(box.left, middle, box.right, middle + row), dpi,
+                          D2D1::RectF(box.left, low, box.right, low + row), dpi,
                           TextAlign::Center);
                 break;
             }

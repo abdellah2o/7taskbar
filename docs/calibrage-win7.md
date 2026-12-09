@@ -28,3 +28,16 @@ Pour chaque état (survol, appui, bouton actif...), on compare la capture à cel
 De droite à gauche : bouton du bureau 15, **collé** à l'horloge (avant : 6 d'écart) ; horloge, 79 pour « 09/12/2026 » (marge totale de 17 autour de la largeur mesurée du texte, avant 8) ; 4 d'écart (avant 6) ; cases d'icônes de 24 ; case de la flèche de 24 (le réglage de 18 de `RightZoneMetrics` n'était pas utilisé, la barre passait déjà 24). Notre rendu tombe maintenant exactement sur les colonnes mesurées : flèche 1702 à 1725, icônes 1726 à 1821, horloge 1826 à 1904, bureau 1905 à 1919.
 
 Vérifié : `render_preview --etats` comparé colonne à colonne aux captures (script local), positions identiques ; builds Release et Debug sans avertissement, tests verts.
+
+## Zone de droite (apparence)
+
+Mesures sur les survols et appuis de la flèche, d'une icône (réseau), de l'horloge et du bouton du bureau.
+
+- **Icônes et horloge** : la même case gravée que l'épingle, mais en plateau : filets de 4 à 36 sur 40 (0,28 de noir à l'extérieur, 0,31 de blanc à l'intérieur, des deux côtés), lueur posée sur le bord bas, plus large sous l'horloge (13 environ). Appui : creux de 0,35 entre les filets, filets 0,53 et 0,23 jusqu'en bas. L'ancien survol de l'horloge (rectangle de verre arrondi) et l'ancien survol des icônes (filets clairs à l'extérieur à droite, lueur décollée du bord) sont remplacés.
+- **Flèche** : bouton de 21 sur 20 centré dans sa case, un pixel sous le milieu. Contour sombre 0,30, renforcé sur les côtés jusqu'à 0,65 au milieu ; ligne claire en haut (0,87) et en bas (0,40), liseré de côté 0,25 ; verre 0,66 vers 0,21 sur la moitié haute, cassure nette, 0,03 à 0,11 en bas. Enfoncé : 0,74 vers 0,39 puis 0,24 à 0,32. Le triangle descend d'un pixel, sur la ligne mesurée.
+- **Bureau** : trait sombre de chaque côté (0,28), liseré clair d'un filet (0,6 en haut, 0,12 au milieu, 0,38 en bas), reflet sur le cinquième haut. Survolé : 0,40 de blanc en haut à 0,07 en bas ; enfoncé : 0,74 à 0,50 (avant : enfoncé était plus terne que survolé).
+- **Horloge** : la date descend d'un pixel ; les deux lignes tombent sur celles de Windows 7 (haut des chiffres à 8 et à 25).
+
+Écarts restants : 0,05 environ sur les cases et l'horloge, 0,1 au plus sur la flèche. Les symboles eux-mêmes (batterie, réseau, son) restent nos dessins.
+
+Au passage : le halo des symboles et celui des icônes passent par une liste de commandes qui enregistre la transformation courante ; elle était appliquée une seconde fois au dessin. Sans effet dans la barre (aucune transformation), mais faux dès qu'il y en a une, comme dans l'aperçu : corrigé.

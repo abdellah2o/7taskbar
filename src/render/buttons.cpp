@@ -220,7 +220,12 @@ void DrawIconHalo(ID2D1DeviceContext* context, ID2D1Bitmap* icon, const D2D1_REC
     shadow->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, kHaloSigma * u);
     shadow->SetValue(D2D1_SHADOW_PROP_COLOR,
                      D2D1::Vector4F(0.0f, 0.0f, 0.0f, kHaloAlpha * std::min(strength, 1.0f)));
+    // La liste a enregistré l'icône avec la transformation courante.
+    D2D1_MATRIX_3X2_F transform{};
+    context->GetTransform(&transform);
+    context->SetTransform(D2D1::IdentityMatrix());
     context->DrawImage(shadow.Get());
+    context->SetTransform(transform);
 }
 
 void DrawBottomGlow(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float u,
@@ -271,8 +276,10 @@ void DrawEngravedHover(ID2D1DeviceContext* context, const D2D1_RECT_F& box, floa
     }
     // Filets : de 4 à 36 unités sur 40 en plateau (cases), de 4 à 38 en pointe
     // (épingles).
+    // Enfoncée, une case garde ses filets jusqu'en bas.
     const float top = std::floor(box.top + height * 0.10f);
-    const float bottom = std::ceil(box.bottom - height * (slot ? 0.10f : 0.05f));
+    const float bottom =
+        std::ceil(box.bottom - height * (slot ? (pressed ? 0.0f : 0.10f) : 0.05f));
     const float darkAlpha = pressed ? 0.53f : 0.28f;
     const float lightAlpha = pressed ? (slot ? 0.23f : 0.06f) : 0.31f;
     const D2D1_GRADIENT_STOP darkSlot[] = {
