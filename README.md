@@ -135,7 +135,7 @@ Les réglages sont dans `%APPDATA%\7taskbar\config.json`, modifiable par la fen�
 | `barHeight` | `40` | 30 à 80 | Hauteur de la barre. |
 | `iconSize` | `28` | 16 à 48 | Taille des icônes (24 au plus avec `labels`). |
 | `labels` | `false` | booléen | Titre des fenêtres à côté des icônes. |
-| `startZoneWidth` | `56` | 0 à 200 | Largeur du bouton Démarrer ; 0 le retire. |
+| `startZoneWidth` | `59` | 0 à 200 | Largeur du bouton Démarrer ; 0 le retire. |
 | `startButton` | `"auto"` | `"auto"`, `"orb"` | Image du bouton d'Open-Shell, ou toujours l'orbe « 7 ». |
 | `backdrop` | `"blur"` | `"blur"`, `"clear"` | Fond flouté ou transparent net. |
 | `blurRadius` | `4` | 0 à 64 | Intensité du flou. |

@@ -1,0 +1,30 @@
+# Calibrage sur une vraie barre de Windows 7
+
+Le 9 décembre 2026, une machine virtuelle Windows 7 (VirtualBox 7.2, additions invitées, 3D activée, thème Aero) a servi de référence. Écran de la VM en 1920x1080 à 100 %, plein écran. Les captures sont prises sans perte par `VBoxManage controlvm <vm> screenshotpng` (pixels exacts de la VM, sans curseur) et rangées dans `docs/reference/vm/`, qui n'est pas versionné. Aucun pixel n'en est repris : elles servent seulement à mesurer.
+
+## Méthode
+
+Pour chaque état (survol, appui, bouton actif...), on compare la capture à celle de la barre au repos, au même endroit, et on exprime l'écart en opacité de blanc ajoutée (+) ou de noir ajoutée (−). On fait la même mesure sur notre rendu : `render_preview --etats <sortie.png> [dpi] [largeur] [exe]` dessine un état par ligne (repos en premier), un bouton à la position du premier bouton de la barre et la zone de droite à ses positions réelles, et affiche ces positions. Les deux séries de chiffres se lisent côte à côte.
+
+## Barre
+
+- Hauteur 40 (confirmée). Ligne 0 : filet sombre (environ 0,6 de noir sur le corps), ligne 1 : liseré clair (environ 0,4 de blanc), puis le corps.
+- Le corps est **uniforme** sur toute la hauteur : sur un fond uni, la couleur est la même de la ligne 2 à la ligne 39. Notre barre avait un reflet sur la moitié haute qui s'arrêtait net à mi-hauteur, et un assombrissement en dégradé : remplacés par un assombrissement constant (0,31, la moyenne de l'ancien dégradé). Le panneau des miniatures garde son dégradé.
+
+## Boutons
+
+- Premier bouton à x = 59, boutons de 60 de large (avec des icônes de 32), séparés de 2 (avant : 56, 56 et 1). Avec `iconSize` 28, le bouton fait 56. La valeur par défaut de `startZoneWidth` passe à 59.
+- Le cadre d'un bouton ouvert occupe toute la hauteur, filet du haut de la barre compris (avant : il commençait un filet plus bas). Coins de 2 environ.
+- Bouton inactif : voile blanc 0,30 en haut, 0,08 dès le milieu, avec un reflet venant du coin supérieur gauche (0,73 au total dans ce coin) ; liseré clair 0,82 en haut, 0,38 en bas. Bouton actif : 0,66 en haut, 0,37 aux trois cinquièmes, 0,52 en bas, reflet jusqu'à 0,85 ; liseré 1,0 puis 0,84. Notre ancien rendu était nettement plus terne (0,36 au mieux) et coupé net au milieu.
+- Survol d'un bouton ouvert : le verre s'éclaircit (le liseré devient celui d'un bouton actif), la couleur de l'icône se concentre dans la moitié basse, surtout sous le curseur.
+- Pile : chaque bord visible fait 4 (3 de verre, 1 de contour) ; avant : 3.
+- Épingle survolée : un filet sombre puis un filet clair sur chaque bord (0,28 et 0,30 au plus), en pointe : nuls à 4 et à 38, maximum au milieu. Lueur blanche posée sur le bord bas : environ 10 de rayon, 9 de haut, 0,75 au ras du bord.
+- Épingle enfoncée : un creux sombre (0,35 au milieu, nul en haut et en bas) entre les filets, filet sombre 0,53 ; l'icône se décale d'un pixel.
+
+Écarts restants (en opacité) : 0,05 environ sur le cadre, jusqu'à 0,15 dans le bas d'un bouton survolé (la couleur exacte du halo dépend de l'icône).
+
+## Zone de droite (positions)
+
+De droite à gauche : bouton du bureau 15, **collé** à l'horloge (avant : 6 d'écart) ; horloge, 79 pour « 09/12/2026 » (marge totale de 17 autour de la largeur mesurée du texte, avant 8) ; 4 d'écart (avant 6) ; cases d'icônes de 24 ; case de la flèche de 24 (le réglage de 18 de `RightZoneMetrics` n'était pas utilisé, la barre passait déjà 24). Notre rendu tombe maintenant exactement sur les colonnes mesurées : flèche 1702 à 1725, icônes 1726 à 1821, horloge 1826 à 1904, bureau 1905 à 1919.
+
+Vérifié : `render_preview --etats` comparé colonne à colonne aux captures (script local), positions identiques ; builds Release et Debug sans avertissement, tests verts.

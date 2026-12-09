@@ -15,13 +15,21 @@ struct ZoneItem {
     Rect bounds;
 };
 
-// Largeurs en pixels.
+// Largeurs en pixels ; les valeurs par défaut sont en unités indépendantes du
+// DPI, mesurées sur la barre de Windows 7 à 100 % : cases de 24 pour la flèche
+// et les icônes, 4 avant l'horloge, horloge collée au bouton du bureau (15).
 struct RightZoneMetrics {
-    int arrow = 18;
+    int arrow = 24;
     int icon = 24;
-    int gap = 6;          // autour de l'horloge et avant le bouton du bureau
+    int gap = 6;          // entre les boutons de tâches et la flèche
     int showDesktop = 15;
+    int clockGap = 4;     // entre la dernière icône et l'horloge
+    int desktopGap = 0;   // entre l'horloge et le bouton du bureau
 };
+
+// Marge totale autour du texte de l'horloge, comptée sur la largeur mesurée par
+// DirectWrite : sous Windows 7, la case de « 09/12/2026 » fait 79 unités.
+inline constexpr int kClockPaddingDip = 17;
 
 struct RightZoneContent {
     bool arrow = true;
@@ -46,11 +54,11 @@ inline RightZoneLayout LayoutRightZone(int width, int height, const RightZoneMet
         layout.items.push_back({kind, index, {x, 0, x + itemWidth, height}});
     };
     place(ZoneKind::ShowDesktop, 0, m.showDesktop);
-    x -= m.gap;
     if (content.clockWidth > 0) {
+        x -= m.desktopGap;
         place(ZoneKind::Clock, 0, content.clockWidth);
-        x -= m.gap;
     }
+    x -= m.clockGap;
     for (int i = content.systemIcons - 1; i >= 0; --i) {
         place(ZoneKind::SystemIcon, i, m.icon);
     }

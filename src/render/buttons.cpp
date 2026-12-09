@@ -14,8 +14,9 @@ using Microsoft::WRL::ComPtr;
 namespace seventaskbar {
 namespace {
 
-// Largeur d'un bord de pile, en filets, et nombre de bords au maximum.
-constexpr float kStackStep = 3.0f;
+// Largeur d'un bord de pile, en filets (Windows 7 : 3 de verre et 1 de
+// contour), et nombre de bords au maximum.
+constexpr float kStackStep = 4.0f;
 constexpr int kMaxStackEdges = 2;
 
 D2D1_COLOR_F White(float alpha) noexcept { return D2D1::ColorF(1.0f, 1.0f, 1.0f, alpha); }
@@ -32,83 +33,55 @@ D2D1_ROUNDED_RECT Rounded(const D2D1_RECT_F& r, float radius) noexcept {
     return D2D1::RoundedRect(r, radius, radius);
 }
 
-// Appli épinglée non lancée, survolée : comme sous Windows 7, ni cadre ni halo,
-// seulement un filet gravé (trait sombre puis trait clair à sa droite) sur
-// chaque bord du bouton, estompé à ses extrémités.
-void DrawPinnedHoverEdges(ID2D1DeviceContext* context, const D2D1_RECT_F& frame, float line,
-                          float strength) noexcept {
-    const float height = frame.bottom - frame.top;
-    const float top = std::floor(frame.top + height * 0.20f);
-    const float bottom = std::ceil(frame.bottom - height * 0.15f);
-    const D2D1_GRADIENT_STOP dark[] = {
-        {0.0f, Black(0.0f)},
-        {0.18f, Black(0.42f)},
-        {0.82f, Black(0.42f)},
-        {1.0f, Black(0.0f)},
-    };
-    const D2D1_GRADIENT_STOP light[] = {
-        {0.0f, White(0.0f)},
-        {0.18f, White(0.34f)},
-        {0.82f, White(0.34f)},
-        {1.0f, White(0.0f)},
-    };
-    const auto darkBrush = VerticalGradient(context, top, bottom, dark);
-    const auto lightBrush = VerticalGradient(context, top, bottom, light);
-    if (!darkBrush || !lightBrush) {
-        return;
-    }
-    darkBrush->SetOpacity(strength);
-    lightBrush->SetOpacity(strength);
-    for (const float x : {std::floor(frame.left) + line, std::floor(frame.right) - 2.0f * line}) {
-        context->FillRectangle(D2D1::RectF(x, top, x + line, bottom), darkBrush.Get());
-        context->FillRectangle(D2D1::RectF(x + line, top, x + 2.0f * line, bottom),
-                               lightBrush.Get());
-    }
-}
+float Mix(float a, float b, float t) noexcept { return a + (b - a) * t; }
 
-// Contour sombre puis liseré clair, plus vif en haut.
+// Contour sombre (plus marqué en haut), puis liseré clair intérieur. `light` :
+// 0 pour un bouton inactif, 1 pour un bouton actif ou survolé. Valeurs
+// mesurées sous Windows 7 (opacité de blanc ou de noir ajoutée au fond).
 void DrawFrameEdges(ID2D1DeviceContext* context, const D2D1_RECT_F& frame, float line,
-                    float strength) noexcept {
-    ComPtr<ID2D1SolidColorBrush> dark;
-    if (SUCCEEDED(context->CreateSolidColorBrush(Black(0.55f), &dark))) {
-        context->DrawRoundedRectangle(Rounded(Inset(frame, line * 0.5f), line * 2.5f),
-                                      dark.Get(), line);
+                    float light) noexcept {
+    const D2D1_GRADIENT_STOP outline[] = {
+        {0.0f, Black(0.72f)},
+        {1.0f, Black(0.48f)},
+    };
+    if (const auto brush = VerticalGradient(context, frame.top, frame.bottom, outline)) {
+        context->DrawRoundedRectangle(Rounded(Inset(frame, line * 0.5f), line * 2.0f),
+                                      brush.Get(), line);
     }
     const D2D1_GRADIENT_STOP rim[] = {
-        {0.0f, White(0.85f * strength)},
-        {0.45f, White(0.40f * strength)},
-        {1.0f, White(0.30f * strength)},
+        {0.0f, White(Mix(0.82f, 1.0f, light))},
+        {0.5f, White(Mix(0.60f, 0.92f, light))},
+        {1.0f, White(Mix(0.38f, 0.84f, light))},
     };
     if (const auto brush = VerticalGradient(context, frame.top, frame.bottom, rim)) {
-        context->DrawRoundedRectangle(Rounded(Inset(frame, line * 1.5f), line * 1.5f),
+        context->DrawRoundedRectangle(Rounded(Inset(frame, line * 1.5f), line * 1.0f),
                                       brush.Get(), line);
     }
 }
 
-// Remplissage vitreux d'un bouton ouvert.
+// Remplissage vitreux d'un bouton ouvert : voile blanc dégressif vers le bas,
+// avec un reflet venant du coin supérieur gauche. `light` : 0 inactif (0,30 en
+// haut, 0,08 dès le milieu), 1 actif (0,66 en haut, 0,37 aux trois cinquièmes,
+// 0,52 en bas), mesuré sous Windows 7.
 void DrawFrameGlass(ID2D1DeviceContext* context, const D2D1_RECT_F& frame, float line,
-                    bool active, bool pressed) noexcept {
-    const D2D1_ROUNDED_RECT shape = Rounded(Inset(frame, line), line * 2.0f);
-    const float level = pressed ? 0.30f : active ? 1.0f : 0.45f;
-
+                    float light, bool pressed) noexcept {
+    const D2D1_ROUNDED_RECT shape = Rounded(Inset(frame, line), line * 1.0f);
     const D2D1_GRADIENT_STOP body[] = {
-        {0.0f, White(0.36f * level)},
-        {0.48f, White(0.17f * level)},
-        {0.52f, White(0.07f * level)},
-        {1.0f, White(0.15f * level)},
+        {0.0f, White(Mix(0.30f, 0.66f, light))},
+        {0.58f, White(Mix(0.08f, 0.37f, light))},
+        {1.0f, White(Mix(0.08f, 0.52f, light))},
     };
     if (const auto brush = VerticalGradient(context, frame.top, frame.bottom, body)) {
         context->FillRoundedRectangle(shape, brush.Get());
     }
-    // Reflet venant du coin supérieur gauche.
     const D2D1_GRADIENT_STOP glare[] = {
-        {0.0f, White(0.42f * level)},
+        {0.0f, White(Mix(0.60f, 0.56f, light))},
         {1.0f, White(0.0f)},
     };
     const float width = frame.right - frame.left;
     const float height = frame.bottom - frame.top;
     if (const auto brush = RadialGradient(context, D2D1::Point2F(frame.left, frame.top),
-                                          width * 0.95f, height * 0.75f, glare)) {
+                                          width * 0.85f, height * 0.85f, glare)) {
         context->FillRoundedRectangle(shape, brush.Get());
     }
     if (pressed) {
@@ -151,42 +124,45 @@ void DrawAttention(ID2D1DeviceContext* context, const D2D1_RECT_F& frame, float 
     }
 }
 
-// Halo teinté par l'icône, dont le foyer suit le curseur.
+// Halo teinté par l'icône, dont le foyer suit le curseur. Sous Windows 7, la
+// couleur se concentre dans la moitié basse, surtout sous le curseur, sur un
+// verre éclairci (voir DrawTaskButton).
 void DrawHalo(ID2D1DeviceContext* context, const D2D1_RECT_F& frame, float line,
               const Rgba& color, float cursorX, float strength) noexcept {
-    const D2D1_ROUNDED_RECT shape = Rounded(Inset(frame, line), line * 2.0f);
+    const D2D1_ROUNDED_RECT shape = Rounded(Inset(frame, line), line * 1.0f);
     const float width = frame.right - frame.left;
     const float height = frame.bottom - frame.top;
     const float x = std::clamp(cursorX, frame.left, frame.right);
 
-    // Voile coloré sur tout le bouton.
+    // Voile coloré, nul en haut.
     const D2D1_GRADIENT_STOP wash[] = {
-        {0.0f, Tinted(color, 0.10f)},
-        {1.0f, Tinted(color, 0.30f)},
+        {0.0f, Tinted(color, 0.0f)},
+        {0.45f, Tinted(color, 0.15f)},
+        {1.0f, Tinted(color, 0.45f)},
     };
     if (const auto brush = VerticalGradient(context, frame.top, frame.bottom, wash)) {
         brush->SetOpacity(strength);
         context->FillRoundedRectangle(shape, brush.Get());
     }
-    // Lumière colorée, centrée près du bas.
+    // Lumière colorée, posée sur le bas sous le curseur.
     const D2D1_GRADIENT_STOP glow[] = {
-        {0.0f, Tinted(color, 0.95f)},
-        {0.45f, Tinted(color, 0.55f)},
+        {0.0f, Tinted(color, 0.75f)},
+        {0.5f, Tinted(color, 0.36f)},
         {1.0f, Tinted(color, 0.0f)},
     };
-    const D2D1_POINT_2F focus = D2D1::Point2F(x, frame.bottom - height * 0.12f);
+    const D2D1_POINT_2F focus = D2D1::Point2F(x, frame.bottom);
     if (const auto brush =
-            RadialGradient(context, focus, width * 0.85f, height * 0.95f, glow)) {
+            RadialGradient(context, focus, width * 0.75f, height * 0.85f, glow)) {
         brush->SetOpacity(strength);
         context->FillRoundedRectangle(shape, brush.Get());
     }
-    // Cœur presque blanc.
+    // Cœur clair.
     const D2D1_GRADIENT_STOP core[] = {
-        {0.0f, White(0.65f)},
+        {0.0f, White(0.40f)},
         {1.0f, White(0.0f)},
     };
     if (const auto brush =
-            RadialGradient(context, focus, width * 0.38f, height * 0.40f, core)) {
+            RadialGradient(context, focus, width * 0.30f, height * 0.35f, core)) {
         brush->SetOpacity(strength);
         context->FillRoundedRectangle(shape, brush.Get());
     }
@@ -248,30 +224,92 @@ void DrawIconHalo(ID2D1DeviceContext* context, ID2D1Bitmap* icon, const D2D1_REC
 }
 
 void DrawBottomGlow(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float u,
-                    float strength, bool pressed) noexcept {
+                    float strength) noexcept {
     if (strength <= 0.0f) {
         return;
     }
     const float s = std::min(strength, 1.0f);
     const D2D1_GRADIENT_STOP glow[] = {
-        {0.0f, White((pressed ? 0.85f : 0.60f) * s)},
-        {0.45f, White((pressed ? 0.35f : 0.22f) * s)},
+        {0.0f, White(0.75f * s)},
         {1.0f, White(0.0f)},
     };
-    const D2D1_POINT_2F center =
-        D2D1::Point2F((box.left + box.right) * 0.5f, box.bottom - 3.0f * u);
-    const float radiusX = std::min((box.right - box.left) * 0.42f, 12.0f * u);
-    const float radiusY = 5.0f * u;
+    const float width = box.right - box.left;
+    const D2D1_POINT_2F center = D2D1::Point2F((box.left + box.right) * 0.5f, box.bottom);
+    const float radiusX = std::min(std::clamp(width * 0.17f, 10.0f * u, 14.0f * u), width * 0.45f);
+    const float radiusY = 9.0f * u;
     if (const auto brush = RadialGradient(context, center, radiusX, radiusY, glow)) {
-        context->FillEllipse(D2D1::Ellipse(center, radiusX, radiusY), brush.Get());
+        context->FillRectangle(D2D1::RectF(center.x - radiusX, box.bottom - radiusY,
+                                           center.x + radiusX, box.bottom),
+                               brush.Get());
     }
+}
+
+void DrawEngravedHover(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float line,
+                       float u, EngravedShape shape, float strength, bool pressed) noexcept {
+    if (strength <= 0.0f && !pressed) {
+        return;
+    }
+    const float s = pressed ? 1.0f : std::min(strength, 1.0f);
+    const bool slot = shape == EngravedShape::Slot;
+    const float height = box.bottom - box.top;
+    const float left = std::floor(box.left);
+    const float right = std::floor(box.right);
+    // Creux de l'appui : nul en haut et en bas, 0,35 au milieu.
+    if (pressed) {
+        const D2D1_GRADIENT_STOP bowl[] = {
+            {0.07f, Black(0.0f)},
+            {slot ? 0.38f : 0.48f, Black(0.35f)},
+            {slot ? 0.65f : 0.50f, Black(0.35f)},
+            {slot ? 0.95f : 0.88f, Black(0.0f)},
+        };
+        if (const auto brush = VerticalGradient(context, box.top, box.bottom, bowl)) {
+            // Entre les filets, qui gardent leur propre teinte.
+            context->FillRectangle(
+                D2D1::RectF(left + 2.0f * line, box.top, right - 2.0f * line, box.bottom),
+                brush.Get());
+        }
+    }
+    // Filets : de 4 à 36 unités sur 40 en plateau (cases), de 4 à 38 en pointe
+    // (épingles).
+    const float top = std::floor(box.top + height * 0.10f);
+    const float bottom = std::ceil(box.bottom - height * (slot ? 0.10f : 0.05f));
+    const float darkAlpha = pressed ? 0.53f : 0.28f;
+    const float lightAlpha = pressed ? (slot ? 0.23f : 0.06f) : 0.31f;
+    const D2D1_GRADIENT_STOP darkSlot[] = {
+        {0.0f, Black(0.0f)}, {0.34f, Black(darkAlpha)}, {0.69f, Black(darkAlpha)}, {1.0f, Black(0.0f)}};
+    const D2D1_GRADIENT_STOP lightSlot[] = {
+        {0.0f, White(0.0f)}, {0.34f, White(lightAlpha)}, {0.69f, White(lightAlpha)}, {1.0f, White(0.0f)}};
+    const D2D1_GRADIENT_STOP darkPeak[] = {
+        {0.0f, Black(0.0f)}, {0.5f, Black(darkAlpha)}, {1.0f, Black(0.0f)}};
+    const D2D1_GRADIENT_STOP lightPeak[] = {
+        {0.0f, White(0.0f)}, {0.5f, White(lightAlpha)}, {1.0f, White(0.0f)}};
+    const auto darkBrush = slot ? VerticalGradient(context, top, bottom, darkSlot)
+                                : VerticalGradient(context, top, bottom, darkPeak);
+    const auto lightBrush = slot ? VerticalGradient(context, top, bottom, lightSlot)
+                                 : VerticalGradient(context, top, bottom, lightPeak);
+    if (darkBrush && lightBrush) {
+        darkBrush->SetOpacity(s);
+        lightBrush->SetOpacity(s);
+        const auto strip = [&](float x, ID2D1Brush* brush) {
+            context->FillRectangle(D2D1::RectF(x, top, x + line, bottom), brush);
+        };
+        // À gauche : sombre puis clair. À droite : clair puis sombre pour les
+        // cases (sombre à l'extérieur), sombre puis clair pour les épingles.
+        strip(left, darkBrush.Get());
+        strip(left + line, lightBrush.Get());
+        strip(right - 2.0f * line, slot ? lightBrush.Get() : darkBrush.Get());
+        strip(right - line, slot ? darkBrush.Get() : lightBrush.Get());
+    }
+    DrawBottomGlow(context, box, u, s);
 }
 
 void DrawTaskButton(ID2D1DeviceContext* context, const ButtonVisual& button,
                     ID2D1Bitmap1* icon, int iconSize, float line, GlowText* text,
                     int dpi) noexcept {
+    // Comme sous Windows 7, le cadre occupe toute la hauteur, filet du haut de
+    // la barre compris.
     D2D1_RECT_F frame = D2D1::RectF(static_cast<float>(button.bounds.left),
-                                    static_cast<float>(button.bounds.top) + line,
+                                    static_cast<float>(button.bounds.top),
                                     static_cast<float>(button.bounds.right),
                                     static_cast<float>(button.bounds.bottom));
 
@@ -290,22 +328,22 @@ void DrawTaskButton(ID2D1DeviceContext* context, const ButtonVisual& button,
             D2D1::RectF(behind.right - kStackStep * line, behind.top, behind.right,
                         behind.bottom),
             D2D1_ANTIALIAS_MODE_ALIASED);
-        DrawFrameGlass(context, behind, line, false, button.pressed);
-        DrawFrameEdges(context, behind, line, button.active ? 0.85f : 0.65f);
+        DrawFrameGlass(context, behind, line, button.active ? 0.5f : 0.0f, button.pressed);
+        DrawFrameEdges(context, behind, line, button.active ? 0.5f : 0.0f);
         context->PopAxisAlignedClip();
     }
 
     const float u = static_cast<float>(dpi) / 96.0f;
-    const bool idlePin = !button.running && !button.pressed;
-    if (idlePin) {
-        // Appli épinglée non lancée : deux filets et une lueur blanche en bas au
-        // survol, sans cadre ni halo coloré.
-        if (button.hover > 0.0f) {
-            DrawPinnedHoverEdges(context, frame, line, button.hover);
-            DrawBottomGlow(context, frame, u, button.hover);
-        }
+    const bool pin = !button.running;
+    if (pin) {
+        // Appli épinglée non lancée : ni cadre ni halo coloré ; au survol, deux
+        // filets gravés et la lueur du bas, enfoncée un creux.
+        DrawEngravedHover(context, frame, line, u, EngravedShape::Button, button.hover,
+                          button.pressed);
     } else {
-        DrawFrameGlass(context, frame, line, button.active, button.pressed);
+        // Survolé, le verre s'éclaircit vers celui d'un bouton actif.
+        const float light = button.active ? 1.0f : 0.55f * std::min(button.hover, 1.0f);
+        DrawFrameGlass(context, frame, line, button.pressed ? 0.0f : light, button.pressed);
         if (button.attention > 0.0f) {
             DrawAttention(context, frame, line, button.attention);
         }
@@ -315,13 +353,13 @@ void DrawTaskButton(ID2D1DeviceContext* context, const ButtonVisual& button,
                      button.hover * (button.pressed ? 0.45f : 1.0f));
         }
         DrawFrameEdges(context, frame, line,
-                       button.active || button.hover > 0.5f ? 1.0f : 0.75f);
+                       button.active ? 1.0f : std::min(button.hover, 1.0f));
     }
 
     float textLeft = frame.left + line * 6.0f;
     if (icon) {
         textLeft = DrawIcon(context, button, frame, icon, iconSize, line, u,
-                            idlePin ? button.hover : 0.0f) +
+                            pin && !button.pressed ? button.hover : 0.0f) +
                    line * 5.0f;
     }
     const float textRight = frame.right - line * 6.0f;
