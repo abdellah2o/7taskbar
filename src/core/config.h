@@ -14,7 +14,7 @@ namespace seventaskbar {
 struct Config {
     int barHeight = 40;       // 30 à 80
     int iconSize = 28;        // 16 à 48
-    int startZoneWidth = 56;  // 0 à 200 ; 0 masque le bouton Démarrer
+    int startZoneWidth = 59;  // 0 à 200 ; 0 masque le bouton Démarrer
     // "startButton": "auto" reprend l'image du bouton personnalisé d'Open-Shell
     // s'il y en a une ; "orb" garde toujours l'orbe interne.
     bool openShellButton = true;

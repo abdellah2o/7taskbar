@@ -274,7 +274,8 @@ static void PaintIconHover(ID2D1DeviceContext* context, const D2D1_RECT_F& box, 
         }
     }
     // Lueur blanche en bas, sous l'icône.
-    DrawBottomGlow(context, box, u, 1.0f, pressed);
+    (void)pressed;
+    DrawBottomGlow(context, box, u, 1.0f);
 }
 
 // Flèche survolée : petit bouton de verre carré, en relief comme sous Windows 7.

@@ -4,6 +4,8 @@
 // Usage : render_preview <sortie.png> [dpi] [RRGGBB | auto] [exe...]
 //         render_preview --menu <sortie.png> [dpi] [exe]
 //         render_preview --ico <sortie.ico>   (icône de l'application)
+//         render_preview --etats <sortie.png> [dpi] [largeur] [exe]
+//           (un état par ligne : bouton et zone de droite, repos en premier)
 // « auto » (défaut) prend la couleur que la barre utiliserait et l'affiche.
 // Les icônes des exécutables sont demandées à Windows ; sans exécutable, des
 // icônes unies sont fabriquées.
@@ -35,6 +37,7 @@
 #include "render/gradients.h"
 #include "render/jump_menu_paint.h"
 #include "render/metrics.h"
+#include "render/notification_paint.h"
 #include "render/orb.h"
 #include "shell/accent.h"
 #include "shell/icons.h"
@@ -366,6 +369,180 @@ bool RenderMenu(const wchar_t* output, int dpi, std::uint32_t color, const IconP
     return SavePng(readback.Get(), size, output);
 }
 
+// Un état par ligne, chaque ligne étant une barre entière de `width` pixels :
+// un bouton à gauche (après la zone Démarrer) et la zone de droite, aux
+// positions de la barre réelle. La première ligne est l'état de repos, pour
+// mesurer l'effet de chaque état par différence.
+struct StateRow {
+    Sample button;
+    int zoneItem = -1;  // élément de la zone survolé, -1 : aucun
+    bool zonePressed = false;
+};
+
+bool RenderStates(const wchar_t* output, int dpi, int width, std::uint32_t color,
+                  const IconPtr& icon) {
+    ComPtr<ID3D11Device> d3d;
+    if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr,
+                                 D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
+                                 D3D11_SDK_VERSION, &d3d, nullptr, nullptr))) {
+        return false;
+    }
+    ComPtr<IDXGIDevice> dxgi;
+    ComPtr<ID2D1Device> device;
+    ComPtr<ID2D1DeviceContext> context;
+    if (FAILED(d3d.As(&dxgi)) || FAILED(D2D1CreateDevice(dxgi.Get(), nullptr, &device)) ||
+        FAILED(device->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &context))) {
+        return false;
+    }
+    GlowText text;
+    const std::wstring time = L"20:29";
+    const std::wstring date = L"09/12/2026";
+    const int height = ScaleDip(kBarHeightDip, dpi);
+    // Comme la barre : flèche, une icône d'application, trois indicateurs,
+    // horloge et bureau.
+    const RightZoneMetrics dip;
+    const RightZoneMetrics metrics{ScaleDip(dip.arrow, dpi), ScaleDip(dip.icon, dpi),
+                                   ScaleDip(dip.gap, dpi), ScaleDip(dip.showDesktop, dpi),
+                                   ScaleDip(dip.clockGap, dpi), ScaleDip(dip.desktopGap, dpi)};
+    RightZoneContent content;
+    content.trayIcons = 1;
+    content.systemIcons = 3;
+    content.clockWidth = static_cast<int>(std::ceil(MeasureClock(text, time, date, dpi))) +
+                         ScaleDip(kClockPaddingDip, dpi);
+    const RightZoneLayout zone = LayoutRightZone(width, height, metrics, content);
+
+    const Sample pin{false};
+    const Sample inactive{};
+    const StateRow rows[] = {
+        {pin},
+        {{false, false, false, 1.0f, 0.5f}},
+        {{false, false, true, 1.0f, 0.5f}},
+        {inactive},
+        {{true, true}},
+        {{true, false, false, 1.0f, 0.37f}},
+        {{true, false, false, 0.0f, 0.5f, 0.0f, 3}},
+        {pin, 0},
+        {pin, 0, true},
+        {pin, 3},
+        {pin, 3, true},
+        {pin, 5},
+        {pin, 5, true},
+        {pin, 6},
+        {pin, 6, true},
+    };
+    const int count = static_cast<int>(std::size(rows));
+    const D2D1_PIXEL_FORMAT format =
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
+    const D2D1_SIZE_U size =
+        D2D1::SizeU(static_cast<UINT>(width), static_cast<UINT>(height * count));
+    ComPtr<ID2D1Bitmap1> target;
+    ComPtr<ID2D1Bitmap1> readback;
+    ComPtr<ID2D1Bitmap1> iconBitmap;
+    if (FAILED(context->CreateBitmap(
+            size, nullptr, 0,
+            D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, format), &target)) ||
+        FAILED(context->CreateBitmap(
+            size, nullptr, 0,
+            D2D1::BitmapProperties1(
+                D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, format),
+            &readback)) ||
+        FAILED(context->CreateBitmap(D2D1::SizeU(icon->width, icon->height),
+                                     icon->pixels.data(), icon->width * 4,
+                                     D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, format),
+                                     &iconBitmap))) {
+        return false;
+    }
+    context->SetTarget(target.Get());
+    context->BeginDraw();
+    context->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f));
+    const float line = LineWidth(dpi);
+    const int startZone = ScaleDip(kStartZoneWidthDip, dpi);
+    const int buttonWidth = ScaleDip(kButtonWidthDip, dpi);
+    for (int i = 0; i < count; ++i) {
+        const StateRow& row = rows[i];
+        context->SetTransform(D2D1::Matrix3x2F::Translation(0.0f, static_cast<float>(i * height)));
+        // Fond uni, proche du verre de la barre de Windows 7 sur son fond d'écran.
+        ComPtr<ID2D1SolidColorBrush> fill;
+        if (SUCCEEDED(context->CreateSolidColorBrush(D2D1::ColorF(0.16f, 0.47f, 0.78f), &fill))) {
+            context->FillRectangle(D2D1::RectF(0.0f, 0.0f, static_cast<float>(width),
+                                               static_cast<float>(height)),
+                                   fill.Get());
+        }
+        PaintBarBackground(context.Get(), static_cast<float>(width), static_cast<float>(height),
+                           line, color, 1.0f);
+
+        ButtonVisual button;
+        button.bounds = {startZone, 0, startZone + buttonWidth, height};
+        button.icon = icon;
+        button.running = row.button.running;
+        button.active = row.button.active;
+        button.pressed = row.button.pressed;
+        button.hover = row.button.hover;
+        button.cursorX = static_cast<float>(startZone) +
+                         row.button.cursor * static_cast<float>(buttonWidth);
+        button.windows = row.button.windows;
+        DrawTaskButton(context.Get(), button, iconBitmap.Get(), ScaleDip(kIconSizeDip, dpi),
+                       line, nullptr, dpi);
+
+        NotificationVisual visual;
+        visual.time = time;
+        visual.date = date;
+        visual.status.hasAudio = true;
+        visual.status.volume = 80;
+        visual.status.network = NetworkKind::Wired;
+        visual.status.hasBattery = true;
+        visual.status.battery = 100;
+        const SystemIconKind kinds[] = {SystemIconKind::Battery, SystemIconKind::Network,
+                                        SystemIconKind::Volume};
+        for (std::size_t k = 0; k < zone.items.size(); ++k) {
+            ZoneItemVisual item;
+            item.item = zone.items[k];
+            item.hover = static_cast<int>(k) == row.zoneItem;
+            item.pressed = item.hover && row.zonePressed;
+            if (item.item.kind == ZoneKind::SystemIcon) {
+                item.system = kinds[std::min<std::size_t>(
+                    static_cast<std::size_t>(item.item.index), std::size(kinds) - 1)];
+            }
+            visual.items.push_back(std::move(item));
+        }
+        PaintNotificationArea(context.Get(), visual, dpi, text);
+    }
+    context->SetTransform(D2D1::IdentityMatrix());
+    if (FAILED(context->EndDraw()) ||
+        FAILED(readback->CopyFromBitmap(nullptr, target.Get(), nullptr))) {
+        return false;
+    }
+    // Positions des éléments de la zone, pour la comparaison.
+    for (const ZoneItem& item : zone.items) {
+        std::wprintf(L"zone %d.%d : %d a %d\n", static_cast<int>(item.kind), item.index,
+                     item.bounds.left, item.bounds.right - 1);
+    }
+    std::wprintf(L"bouton : %d a %d\n", startZone, startZone + buttonWidth - 1);
+    return SavePng(readback.Get(), size, output);
+}
+
+// render_preview --etats <sortie.png> [dpi] [largeur] [exe]
+int RunStates(int argc, wchar_t** argv) {
+    if (argc < 3) {
+        return 2;
+    }
+    const int dpi = argc > 3 ? static_cast<int>(std::wcstol(argv[3], nullptr, 10)) : 96;
+    const int width = argc > 4 ? static_cast<int>(std::wcstol(argv[4], nullptr, 10)) : 1920;
+    if (dpi < 96 || dpi > 480 || width < 400 || width > 8000) {
+        return 2;
+    }
+    const std::uint32_t color = QueryGlassColor().value_or(0xFF3A6EA5u);
+    IconPtr icon;
+    if (argc > 5) {
+        IconLoader loader;
+        icon = loader.FromShellItem(argv[5], ScaleDip(kIconSizeDip, dpi));
+    }
+    if (!icon) {
+        icon = SolidIcon(0xFFE8C35Au);
+    }
+    return RenderStates(argv[2], dpi, width, color, icon) ? 0 : 1;
+}
+
 // render_preview --menu <sortie.png> [dpi] [exe]
 int RunMenu(int argc, wchar_t** argv) {
     if (argc < 3) {
@@ -532,9 +709,10 @@ int wmain(int argc, wchar_t** argv) {
     int result = 1;
     try {
         const std::wstring mode = argc > 1 ? argv[1] : L"";
-        result = mode == L"--menu" ? RunMenu(argc, argv)
-                 : mode == L"--ico" ? RunIco(argc, argv)
-                                    : Run(argc, argv);
+        result = mode == L"--menu"    ? RunMenu(argc, argv)
+                 : mode == L"--ico"   ? RunIco(argc, argv)
+                 : mode == L"--etats" ? RunStates(argc, argv)
+                                      : Run(argc, argv);
     } catch (...) {
     }
     CoUninitialize();

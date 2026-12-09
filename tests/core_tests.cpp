@@ -710,8 +710,15 @@ void RightZoneTests() {
               layout.items.back().bounds == Rect{985, 0, 1000, 50},
           "bouton du bureau tout a droite");
     Check(layout.items[6].kind == ZoneKind::Clock &&
-              layout.items[6].bounds == Rect{909, 0, 979, 50},
-          "horloge");
+              layout.items[6].bounds == Rect{915, 0, 985, 50},
+          "horloge collee au bouton du bureau");
+    Check(layout.items[5].kind == ZoneKind::SystemIcon &&
+              layout.items[5].bounds == Rect{887, 0, 911, 50},
+          "4 avant l'horloge, cases de 24");
+    Check(layout.items[0].bounds == Rect{767, 0, 791, 50}, "case de la fleche");
+    const auto noClock = LayoutRightZone(1000, 50, m, {false, 0, 1, 0});
+    Check(noClock.items.size() == 2 && noClock.items[0].bounds == Rect{957, 0, 981, 50},
+          "sans horloge : 4 avant le bouton du bureau");
     Check(layout.items[0].kind == ZoneKind::Arrow &&
               layout.items[1].kind == ZoneKind::TrayIcon && layout.items[1].index == 0 &&
               layout.items[3].kind == ZoneKind::SystemIcon && layout.items[3].index == 0,

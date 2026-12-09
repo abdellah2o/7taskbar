@@ -8,9 +8,11 @@
 namespace seventaskbar {
 
 inline constexpr int kBarHeightDip = 40;
-inline constexpr int kStartZoneWidthDip = 56;
-inline constexpr int kButtonWidthDip = 56;
-inline constexpr int kButtonGapDip = 1;
+// Mesuré sur la barre de Windows 7 à 100 % : premier bouton à 59, boutons de
+// 60 (avec des icônes de 32) séparés de 2.
+inline constexpr int kStartZoneWidthDip = 59;
+inline constexpr int kButtonWidthDip = 60;
+inline constexpr int kButtonGapDip = 2;
 inline constexpr int kIconSizeDip = 32;
 // Mode libellés.
 inline constexpr int kLabelIconSizeDip = 24;

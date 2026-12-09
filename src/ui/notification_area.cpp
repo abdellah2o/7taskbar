@@ -22,10 +22,7 @@ constexpr UINT kRevealPollMs = 150;
 // native est remasquée.
 constexpr ULONGLONG kRevealGraceMs = 1500;
 constexpr ULONGLONG kRevealMaxMs = 120000;
-constexpr int kClockPaddingDip = 8;
 constexpr int kTooltipGapDip = 4;  // entre les infobulles et la barre
-// Flèche : un bouton carré, comme sous Windows 7.
-constexpr int kArrowDip = 24;
 // Le réglage « affichée dans la barre » de Windows est relu au plus tard après.
 constexpr ULONGLONG kNotifySettingsMaxAgeMs = 3000;
 
@@ -342,9 +339,9 @@ std::vector<SystemIconKind> NotificationArea::SystemIcons() const {
 int NotificationArea::Layout(int width, int height, int dpi) noexcept {
     try {
         const RightZoneMetrics dip;
-        const RightZoneMetrics metrics{ScaleDip(kArrowDip, dpi), ScaleDip(dip.icon, dpi),
-                                       ScaleDip(dip.gap, dpi),
-                                       ScaleDip(dip.showDesktop, dpi)};
+        const RightZoneMetrics metrics{ScaleDip(dip.arrow, dpi),       ScaleDip(dip.icon, dpi),
+                                       ScaleDip(dip.gap, dpi),         ScaleDip(dip.showDesktop, dpi),
+                                       ScaleDip(dip.clockGap, dpi),    ScaleDip(dip.desktopGap, dpi)};
         RightZoneContent content;
         content.systemIcons = static_cast<int>(SystemIcons().size());
         content.trayIcons = std::min(barTrayIcons_, static_cast<int>(trayIcons_.size()));

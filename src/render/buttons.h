@@ -28,10 +28,24 @@ struct ButtonVisual {
 void DrawIconHalo(ID2D1DeviceContext* context, ID2D1Bitmap* icon, const D2D1_RECT_F& box,
                   float u, float strength) noexcept;
 
-// Petite lueur blanche elliptique au bas d'un élément survolé (`box`), comme
-// sous les icônes de la zone de notification de Windows 7.
+// Lueur blanche posée sur le bord bas d'un élément survolé (`box`), comme sous
+// Windows 7 : demi-ellipse d'environ 10 unités de rayon (14 au plus pour un
+// élément large), 9 de haut, presque blanche au ras du bord.
 void DrawBottomGlow(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float u,
-                    float strength, bool pressed = false) noexcept;
+                    float strength) noexcept;
+
+// Forme des filets d'une case gravée.
+enum class EngravedShape {
+    Button,  // épingle non lancée : filets en pointe, trait sombre puis clair de chaque côté
+    Slot,    // icônes et horloge de la zone de droite : filets en plateau, trait sombre à l'extérieur
+};
+
+// Case survolée sans cadre, mesurée sous Windows 7 : un filet gravé de chaque
+// côté (trait sombre et trait clair) estompé vers ses extrémités, et la lueur
+// du bas. Enfoncée : un creux sombre sur toute la case et des filets plus
+// marqués. `strength` : fondu du survol, 0 à 1.
+void DrawEngravedHover(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float line,
+                       float u, EngravedShape shape, float strength, bool pressed) noexcept;
 
 // `line` : épaisseur d'un filet en pixels. `icon` peut être nul.
 void DrawTaskButton(ID2D1DeviceContext* context, const ButtonVisual& button,
