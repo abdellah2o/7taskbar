@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(7taskbar VERSION 0.1.0 LANGUAGES CXX)
+project(7taskbar VERSION 1.1.0 LANGUAGES CXX)
 
 if(NOT MSVC)
     message(FATAL_ERROR "7taskbar se compile uniquement avec MSVC (Visual Studio 2022).")

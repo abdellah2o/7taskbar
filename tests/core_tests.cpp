@@ -829,8 +829,8 @@ void LabelAndStartupTests() {
 
 void BackdropTests() {
     // Valeurs par défaut choisies par l'utilisateur (30/11/2026).
-    Check(Config{}.blur && Config{}.barOpacity == 60 && Config{}.blurRadius == 4 &&
-              Config{}.iconSize == 28,
+    Check(Config{}.blur && Config{}.barOpacity == 100 && Config{}.blurRadius == 4 &&
+              Config{}.iconSize == 32,
           "fond par defaut");
     const auto clear = ParseConfig("{\"backdrop\": \"clear\", \"barOpacity\": 0}");
     Check(clear && !clear->blur && clear->barOpacity == 0, "barre transparente");

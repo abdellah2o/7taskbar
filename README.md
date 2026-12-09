@@ -31,9 +31,9 @@ C'est un programme natif (C++, Win32, Direct2D), léger (environ 45 Mo de mémoi
 
 ## Installer
 
-1. Fermez TranslucentTB et les outils qui modifient la barre des tâches.
+1. Fermez toute application qui modifie votre barre des tâches.
 2. Installez [Open-Shell](https://github.com/Open-Shell/Open-Shell-Menu) si ce n'est pas déjà fait (recommandé, pas obligatoire).
-3. Téléchargez `7taskbar-1.0.0-setup.exe` depuis la [page des versions](https://github.com/abdellah2o/7taskbar/releases/latest) et lancez-le.
+3. Téléchargez `7taskbar-1.1.0-setup.exe` depuis la [page des versions](https://github.com/abdellah2o/7taskbar/releases/latest) et lancez-le.
 
 L'installation se fait pour votre compte seulement, sans droits administrateur, dans `%LOCALAPPDATA%\Programs\7taskbar`. Une case propose de lancer 7taskbar à l'ouverture de session. L'application apparaît ensuite dans **Paramètres > Applications > Applications installées**, d'où on la désinstalle : la barre de Windows est rétablie, et l'on choisit de garder ou non ses réglages.
 
@@ -134,13 +134,13 @@ Les réglages sont dans `%APPDATA%\7taskbar\config.json`, modifiable par la fen�
 | Clé | Défaut | Valeurs | Effet |
 |---|---|---|---|
 | `barHeight` | `40` | 30 à 80 | Hauteur de la barre. |
-| `iconSize` | `28` | 16 à 48 | Taille des icônes (24 au plus avec `labels`). |
+| `iconSize` | `32` | 16 à 48 | Taille des icônes (24 au plus avec `labels`). |
 | `labels` | `false` | booléen | Titre des fenêtres à côté des icônes. |
 | `startZoneWidth` | `59` | 0 à 200 | Largeur du bouton Démarrer ; 0 le retire. |
 | `startButton` | `"auto"` | `"auto"`, `"orb"` | Image du bouton d'Open-Shell, ou toujours l'orbe « 7 ». |
 | `backdrop` | `"blur"` | `"blur"`, `"clear"` | Fond flouté ou transparent net. |
 | `blurRadius` | `4` | 0 à 64 | Intensité du flou. |
-| `barOpacity` | `60` | 0 à 100 | Dose du verre. |
+| `barOpacity` | `100` | 0 à 100 | Dose du verre. |
 | `color` | `"auto"` | `"auto"`, `"openshell"`, `"#RRGGBB"` | Couleur de Windows, du menu d'Open-Shell, ou au choix. |
 | `thumbnails` | `true` | booléen | Miniatures au survol. |
 | `aeroPeek` | `true` | booléen | Aperçu au survol d'une miniature ou d'« Afficher le bureau ». |
@@ -171,7 +171,7 @@ Remplies par la barre elle-même ; on peut aussi les écrire à la main. Chaque 
 ## Dépannage
 
 - **La barre de Windows ne revient pas** : lancez `7taskbar.exe --restore` (dans `%LOCALAPPDATA%\Programs\7taskbar`).
-- **Deux barres ou des clignotements** : fermez TranslucentTB et les outils similaires.
+- **Deux barres ou des clignotements** : fermez toute application qui modifie votre barre des tâches.
 - **Une icône d'application manque** : activez l'option *Icônes de notification des applications*, ou ouvrez la barre de Windows depuis le panneau de la flèche.
 - **Journal** : `%LOCALAPPDATA%\7taskbar\journal.txt` note les événements rares (démarrage, arrêt et relance des icônes de notification). Rien n'est envoyé nulle part.
 

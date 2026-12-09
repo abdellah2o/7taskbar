@@ -1791,6 +1791,14 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
         case WM_WINDOWPOSCHANGED:
             appBar_.NotifyPositionChanged();
             break;
+        case WM_SIZE:
+            // Rétablie après une réduction (imposée par un autre programme), la
+            // barre doit replacer sa zone de droite, calculée à la taille réduite.
+            if (wParam != SIZE_MINIMIZED && active_) {
+                LayoutNotificationArea();
+                Redraw();
+            }
+            return 0;
         case WM_DISPLAYCHANGE:
         case WM_DPICHANGED:
             Reposition();
