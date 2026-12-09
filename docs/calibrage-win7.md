@@ -44,6 +44,12 @@ Mesures sur les survols et appuis de la flèche, d'une icône (réseau), de l'ho
 
 Un Bloc-notes glissé sous la barre de la VM donne un bord net au-dessus de la barre et le même bord flouté dans la barre. En ajustant un flou gaussien (puis une teinte par canal) entre les deux profils, l'écart type qui reproduit le mieux la barre vaut **4** pixels (3,75 à 4,5 selon les lignes). Notre `blurRadius` est cet écart type, en unités : 4, déjà la valeur par défaut.
 
+## Valeurs par défaut (version 1.1.0)
+
+Les valeurs par défaut de `config.json` reprennent maintenant ces mesures : icônes de 32 (`iconSize`, au lieu de 28 : boutons de 60 comme sous Windows 7), verre Aero complet (`barOpacity` 100 au lieu de 60), flou de 4, premier bouton à 59, fond flouté, couleur de Windows. Une clé déjà écrite dans un `config.json` existant garde sa valeur.
+
+Essais de la version 1.1.0 (barre lancée sur un dossier de configuration vide, donc avec ces valeurs par défaut) : boutons et zone de droite aux positions mesurées ; halo de survol d'un bouton ; menu du bouton de langue avec les trois langues installées, passage à l'anglais puis retour au français dans la fenêtre active ; panneau de la flèche ouvert par un clic, refermé par un second ; infobulle de l'horloge. Trouvé pendant ces essais : réduite par un autre programme puis rétablie, la barre ne replaçait pas sa zone de droite (calculée à la taille réduite) ; elle le fait maintenant à chaque changement de taille (`WM_SIZE`).
+
 ## Bouton de langue
 
 Windows 7 affiche, à gauche de la flèche, l'abréviation de la langue de saisie de la fenêtre active (« FR »). Mesures : texte blanc sans lueur, haut des capitales à 13 sur 40 ; bouton de 20 sur 24 (largeur du texte plus 6), à 6 du haut, 6 avant la case de la flèche. Survolé, et tant que son menu est ouvert : un anneau clair d'un filet en haut et en bas, un contour sombre, un verre opaque coupé net au milieu, bleu acier en haut (82,130,164 vers 62,112,142), cyan en bas (5,86,120 vers 20,150,180), liseré plus clair. Enfoncé : le même dessin presque noir. Un clic ouvre le menu des langues : abréviation et nom de chaque langue, coche sur la langue en cours, puis (à la place de « Afficher la Barre de langue », sans équivalent ici) « Préférences linguistiques... », qui ouvre les réglages de Windows.

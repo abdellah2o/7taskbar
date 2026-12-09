@@ -13,7 +13,7 @@ namespace seventaskbar {
 // Contenu de config.json. Les longueurs sont en unités indépendantes du DPI.
 struct Config {
     int barHeight = 40;       // 30 à 80
-    int iconSize = 28;        // 16 à 48
+    int iconSize = 32;        // 16 à 48 (32 : Windows 7)
     int startZoneWidth = 59;  // 0 à 200 ; 0 masque le bouton Démarrer
     // "startButton": "auto" reprend l'image du bouton personnalisé d'Open-Shell
     // s'il y en a une ; "orb" garde toujours l'orbe interne.
@@ -23,7 +23,7 @@ struct Config {
     bool openShellColor = false;
     // Fond de la barre : flou derrière elle, ou transparence nette.
     bool blur = true;      // "backdrop": "blur" ou "clear"
-    int barOpacity = 60;   // 0 à 100 : teinte, ombre et reflet ; 100 = verre Aero
+    int barOpacity = 100;  // 0 à 100 : teinte, ombre et reflet ; 100 = verre Aero
     // Flou calculé sur l'image du fond d'écran : écart type en unités, 0 = net.
     int blurRadius = 4;    // 0 à 64
     // Petites icônes (24 au plus) suivies du titre de la fenêtre.

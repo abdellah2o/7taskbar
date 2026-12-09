@@ -1,11 +1,11 @@
 {
   "barHeight": 40,
-  "iconSize": 28,
+  "iconSize": 32,
   "startZoneWidth": 59,
   "startButton": "auto",
   "color": "auto",
   "backdrop": "blur",
-  "barOpacity": 60,
+  "barOpacity": 100,
   "blurRadius": 4,
   "labels": false,
   "thumbnails": true,
