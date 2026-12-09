@@ -10,7 +10,11 @@
 #include "appbar/native_taskbar.h"
 #include "core/geometry.h"
 #include "shell/journal.h"
+#include "shell/language.h"
 #include "tray/notify_settings_reader.h"
+#include "ui/popup_menu.h"
+
+#include <shellapi.h>
 
 namespace seventaskbar {
 namespace {
@@ -98,7 +102,74 @@ bool NotificationArea::Create(HINSTANCE instance, Host host) {
     peek_.Create(instance);
     clock_ = ReadClock();
     status_ = reader_.Read();
+    RefreshLanguage();
     return true;
+}
+
+bool NotificationArea::RefreshLanguage() noexcept {
+    try {
+        const HWND foreground = GetForegroundWindow();
+        DWORD process = 0;
+        if (foreground) {
+            GetWindowThreadProcessId(foreground, &process);
+        }
+        if (foreground && process != GetCurrentProcessId()) {
+            languageTarget_ = foreground;
+        }
+        if (languageTarget_ && !IsWindow(languageTarget_)) {
+            languageTarget_ = nullptr;
+        }
+        const InputLanguage current = DescribeLayout(LayoutOf(languageTarget_));
+        if (current.abbreviation == language_ && current.name == languageName_) {
+            return false;
+        }
+        language_ = current.abbreviation;
+        languageName_ = current.name;
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+void NotificationArea::ShowLanguageMenu(const ZoneItem& item) noexcept {
+    constexpr UINT kSettingsId = 1;
+    constexpr UINT kFirstLanguageId = 100;
+    try {
+        const std::vector<InputLanguage> languages = InputLanguages();
+        const HKL current = LayoutOf(languageTarget_);
+        std::vector<MenuItem> items;
+        for (std::size_t i = 0; i < languages.size(); ++i) {
+            const InputLanguage& language = languages[i];
+            items.push_back({kFirstLanguageId + static_cast<UINT>(i),
+                             MenuLabel(language.abbreviation + L"   " + language.name),
+                             language.layout == current});
+        }
+        items.push_back({0, L""});
+        items.push_back({kSettingsId, L"Préférences linguistiques..."});
+        const HWND target = languageTarget_;
+        languageMenu_ = true;  // le bouton reste allumé, comme sous Windows 7
+        if (host_.redraw) {
+            host_.redraw();
+        }
+        const UINT choice = ShowPopupMenu(host_.window, ScreenAnchor(item), items);
+        languageMenu_ = false;
+        if (choice == kSettingsId) {
+            ShellExecuteW(nullptr, L"open", L"ms-settings:regionlanguage", nullptr, nullptr,
+                          SW_SHOWNORMAL);
+        } else if (choice >= kFirstLanguageId &&
+                   choice - kFirstLanguageId < languages.size()) {
+            // La fenêtre reprend le premier plan, puis change de langue.
+            if (target && IsWindow(target)) {
+                SetForegroundWindow(target);
+                RequestLayout(target, languages[choice - kFirstLanguageId].layout);
+            }
+        }
+        if (host_.redraw) {
+            host_.redraw();
+        }
+    } catch (...) {
+        languageMenu_ = false;
+    }
 }
 
 void NotificationArea::Shutdown() noexcept {
@@ -303,6 +374,7 @@ bool NotificationArea::Update() noexcept {
         status_ = status;
         changed = true;
     }
+    changed = RefreshLanguage() || changed;
     if (tray_ && tray_->Prune()) {
         RefreshHostIcons();
         changed = true;
@@ -341,7 +413,8 @@ int NotificationArea::Layout(int width, int height, int dpi) noexcept {
         const RightZoneMetrics dip;
         const RightZoneMetrics metrics{ScaleDip(dip.arrow, dpi),       ScaleDip(dip.icon, dpi),
                                        ScaleDip(dip.gap, dpi),         ScaleDip(dip.showDesktop, dpi),
-                                       ScaleDip(dip.clockGap, dpi),    ScaleDip(dip.desktopGap, dpi)};
+                                       ScaleDip(dip.clockGap, dpi),    ScaleDip(dip.desktopGap, dpi),
+                                       ScaleDip(dip.languageGap, dpi)};
         RightZoneContent content;
         content.systemIcons = static_cast<int>(SystemIcons().size());
         content.trayIcons = std::min(barTrayIcons_, static_cast<int>(trayIcons_.size()));
@@ -349,6 +422,8 @@ int NotificationArea::Layout(int width, int height, int dpi) noexcept {
             static_cast<int>(std::ceil(
                 MeasureClock(text_, clock_.time, clock_.date, dpi))) +
             ScaleDip(kClockPaddingDip, dpi);
+        // Le bouton de langue accompagne les indicateurs système.
+        content.languageWidth = showSystemIcons_ ? LanguageButtonWidth(text_, language_, dpi) : 0;
         RightZoneLayout next = LayoutRightZone(width, height, metrics, content);
         if (next.items.size() != layout_.items.size()) {
             hover_ = pressed_ = -1;
@@ -366,6 +441,7 @@ NotificationVisual NotificationArea::Visual() const {
     NotificationVisual visual;
     visual.time = clock_.time;
     visual.date = clock_.date;
+    visual.language = language_;
     visual.status = status_;
     const std::vector<SystemIconKind> system = SystemIcons();
     for (std::size_t i = 0; i < layout_.items.size(); ++i) {
@@ -377,6 +453,10 @@ NotificationVisual NotificationArea::Visual() const {
         // panneau est ouvert.
         if (item.item.kind == ZoneKind::Arrow && overflow_.visible()) {
             item.hover = true;
+        }
+        if (item.item.kind == ZoneKind::Language && languageMenu_) {
+            item.hover = true;
+            item.pressed = false;
         }
         const auto index = static_cast<std::size_t>(item.item.index);
         if (item.item.kind == ZoneKind::SystemIcon && index < system.size()) {
@@ -489,6 +569,11 @@ void NotificationArea::Click(const ZoneItem& item, UINT button) noexcept {
                 ToggleOverflow();
             } else {
                 RevealNative();
+            }
+            break;
+        case ZoneKind::Language:
+            if (left) {
+                ShowLanguageMenu(item);
             }
             break;
         case ZoneKind::TrayIcon:
@@ -622,6 +707,8 @@ std::wstring NotificationArea::TooltipText(std::size_t index) const {
             return L"Afficher le bureau";
         case ZoneKind::Arrow:
             return L"Afficher les icônes cachées";
+        case ZoneKind::Language:
+            return languageName_;
         case ZoneKind::TrayIcon:
             return position < trayIcons_.size() ? trayIcons_[position].tip : L"";
         case ZoneKind::SystemIcon: {

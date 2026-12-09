@@ -77,6 +77,9 @@ public:
     void RestartHost() noexcept;
     // Hébergement actif : demande de nouveau leurs icônes aux applications.
     void AskForIconsAgain() noexcept;
+    // La langue de saisie ou la fenêtre active a changé. Renvoie true si le
+    // bouton de langue change de texte.
+    bool RefreshLanguage() noexcept;
 
     // Diagnostic en lecture seule pour les essais.
     LRESULT Query(UINT message, std::size_t index) const noexcept;
@@ -96,6 +99,8 @@ private:
     void RevealNative() noexcept;
     void EndReveal() noexcept;
     void ToggleOverflow() noexcept;
+    // Menu des langues de saisie, comme sous Windows 7.
+    void ShowLanguageMenu(const ZoneItem& item) noexcept;
     void PointPeek(bool overShowDesktop) noexcept;
     void UpdatePeek() noexcept;
     void UpdateTooltips() noexcept;
@@ -110,6 +115,12 @@ private:
     SystemStatusReader reader_;
     SystemStatus status_;
     ClockText clock_;
+    // Bouton de langue : langue de la dernière fenêtre active d'une autre
+    // application (la barre prend le premier plan quand on clique dessus).
+    std::wstring language_;
+    std::wstring languageName_;
+    HWND languageTarget_ = nullptr;
+    bool languageMenu_ = false;
     std::unique_ptr<TrayHost> tray_;
     std::vector<TrayHost::Icon> trayIcons_;
     OverflowWindow overflow_;

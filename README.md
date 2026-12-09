@@ -96,6 +96,7 @@ Survolez le bouton d'une application ouverte : ses fenêtres apparaissent en min
 
 - **Flèche** : un clic ouvre le panneau des icônes cachées ; un clic sur la flèche ou en dehors du panneau le ferme. En bas du panneau, l'icône à flèche montante fait remonter la barre de Windows (utile pour ce que 7taskbar ne montre pas). Clic droit sur la flèche : la barre de Windows directement.
 - **Icônes des applications** (Discord, Steam…) : avec l'option *Icônes de notification des applications*, celles que Windows affiche dans sa barre (Paramètres > Personnalisation > Barre des tâches > autres icônes de la barre des tâches) sont dans la barre, les autres dans le panneau. Clic et clic droit fonctionnent comme d'habitude. Option expérimentale : sans elle, ces icônes restent accessibles par la barre de Windows.
+- **Langue** (« FR », à gauche de la flèche) : la langue de saisie de la fenêtre active ; un clic ouvre la liste des langues installées pour en changer.
 - **Son, réseau, batterie** : leur infobulle donne le volume, le nom de la connexion et la charge ; un clic ouvre les réglages rapides de Windows.
 - **Horloge** : l'infobulle donne la date complète ; un clic ouvre le calendrier et les notifications.
 - **Afficher le bureau** (le rectangle tout à droite) : un clic réduit toutes les fenêtres, un second les rétablit ; au survol, les fenêtres s'effacent pour montrer le bureau.

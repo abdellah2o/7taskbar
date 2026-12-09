@@ -38,15 +38,17 @@ enum class TextAlign { Left, Center };
 // Texte Segoe UI 9 pt blanc avec une lueur sombre.
 class GlowText {
 public:
+    // `glow` : sans elle, le texte blanc seul (bouton de langue, comme sous
+    // Windows 7).
     void Draw(ID2D1DeviceContext* context, const std::wstring& text, const D2D1_RECT_F& box,
-              int dpi, TextAlign align = TextAlign::Left) noexcept;
+              int dpi, TextAlign align = TextAlign::Left, bool glow = true) noexcept;
     // Largeur du texte sur une ligne, en pixels.
     float Measure(const std::wstring& text, int dpi) noexcept;
 
 private:
     bool Prepare(int dpi) noexcept;
     void Render(ID2D1RenderTarget* target, const std::wstring& text, const D2D1_RECT_F& box,
-                int dpi) noexcept;
+                int dpi, bool glow) noexcept;
 
     // Lignes déjà dessinées avec leur lueur.
     struct Cached {
@@ -54,6 +56,7 @@ private:
         UINT32 width = 0;
         UINT32 height = 0;
         TextAlign align = TextAlign::Left;
+        bool glow = true;
         Microsoft::WRL::ComPtr<ID2D1Bitmap> bitmap;
     };
     std::vector<Cached> cache_;

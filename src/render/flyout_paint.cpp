@@ -141,7 +141,7 @@ float GlowText::Measure(const std::wstring& text, int dpi) noexcept {
 }
 
 void GlowText::Draw(ID2D1DeviceContext* context, const std::wstring& text,
-                    const D2D1_RECT_F& box, int dpi, TextAlign align) noexcept {
+                    const D2D1_RECT_F& box, int dpi, TextAlign align, bool glow) noexcept {
     if (!Prepare(dpi)) {
         return;
     }
@@ -160,7 +160,7 @@ void GlowText::Draw(ID2D1DeviceContext* context, const std::wstring& text,
         ComPtr<ID2D1Bitmap> bitmap;
         for (const Cached& entry : cache_) {
             if (entry.width == width && entry.height == height && entry.align == align &&
-                entry.text == text) {
+                entry.glow == glow && entry.text == text) {
                 bitmap = entry.bitmap;
                 break;
             }
@@ -178,14 +178,14 @@ void GlowText::Draw(ID2D1DeviceContext* context, const std::wstring& text,
             Render(offscreen.Get(), text,
                    D2D1::RectF(margin, margin, margin + static_cast<float>(width),
                                margin + static_cast<float>(height)),
-                   dpi);
+                   dpi, glow);
             if (FAILED(offscreen->EndDraw()) || FAILED(offscreen->GetBitmap(&bitmap))) {
                 return;
             }
             if (cache_.size() >= 48) {
                 cache_.clear();
             }
-            cache_.push_back({text, width, height, align, bitmap});
+            cache_.push_back({text, width, height, align, glow, bitmap});
         }
         // Position entière : le texte reste net.
         const float x = std::floor(box.left) - margin;
@@ -198,7 +198,7 @@ void GlowText::Draw(ID2D1DeviceContext* context, const std::wstring& text,
 }
 
 void GlowText::Render(ID2D1RenderTarget* target, const std::wstring& text,
-                      const D2D1_RECT_F& box, int dpi) noexcept {
+                      const D2D1_RECT_F& box, int dpi, bool glow) noexcept {
     ComPtr<ID2D1SolidColorBrush> brush;
     if (FAILED(target->CreateSolidColorBrush(Black(0.16f), &brush))) {
         return;
@@ -207,7 +207,7 @@ void GlowText::Render(ID2D1RenderTarget* target, const std::wstring& text,
     const float line = LineWidth(dpi);
     // Lueur sombre : le texte répété tout autour, à faible opacité.
     target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-    for (int ring = 1; ring <= 2; ++ring) {
+    for (int ring = 1; glow && ring <= 2; ++ring) {
         const float d = line * static_cast<float>(ring);
         for (int dx = -1; dx <= 1; ++dx) {
             for (int dy = -1; dy <= 1; ++dy) {

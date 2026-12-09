@@ -40,4 +40,14 @@ Mesures sur les survols et appuis de la flèche, d'une icône (réseau), de l'ho
 
 Écarts restants : 0,05 environ sur les cases et l'horloge, 0,1 au plus sur la flèche. Les symboles eux-mêmes (batterie, réseau, son) restent nos dessins.
 
+## Flou
+
+Un Bloc-notes glissé sous la barre de la VM donne un bord net au-dessus de la barre et le même bord flouté dans la barre. En ajustant un flou gaussien (puis une teinte par canal) entre les deux profils, l'écart type qui reproduit le mieux la barre vaut **4** pixels (3,75 à 4,5 selon les lignes). Notre `blurRadius` est cet écart type, en unités : 4, déjà la valeur par défaut.
+
+## Bouton de langue
+
+Windows 7 affiche, à gauche de la flèche, l'abréviation de la langue de saisie de la fenêtre active (« FR »). Mesures : texte blanc sans lueur, haut des capitales à 13 sur 40 ; bouton de 20 sur 24 (largeur du texte plus 6), à 6 du haut, 6 avant la case de la flèche. Survolé, et tant que son menu est ouvert : un anneau clair d'un filet en haut et en bas, un contour sombre, un verre opaque coupé net au milieu, bleu acier en haut (82,130,164 vers 62,112,142), cyan en bas (5,86,120 vers 20,150,180), liseré plus clair. Enfoncé : le même dessin presque noir. Un clic ouvre le menu des langues : abréviation et nom de chaque langue, coche sur la langue en cours, puis (à la place de « Afficher la Barre de langue », sans équivalent ici) « Préférences linguistiques... », qui ouvre les réglages de Windows.
+
+Fonctionnement : la langue est celle de la dernière fenêtre active d'une autre application (`GetKeyboardLayout` de son fil), relue à chaque activation de fenêtre et à chaque changement de langue (`HSHELL_LANGUAGE`), et au plus tard toutes les secondes. Le choix d'une langue rend le premier plan à cette fenêtre et lui envoie `WM_INPUTLANGCHANGEREQUEST`, comme le menu de langue de Windows : ni crochet ni injection. Le bouton suit le réglage `systemIcons`. Position dans l'aperçu : 1676 à 1695, comme sous Windows 7 ; texte sur les mêmes pixels.
+
 Au passage : le halo des symboles et celui des icônes passent par une liste de commandes qui enregistre la transformation courante ; elle était appliquée une seconde fois au dessin. Sans effet dans la barre (aucune transformation), mais faux dès qu'il y en a une, comme dans l'aperçu : corrigé.
