@@ -246,21 +246,122 @@ void PaintFlyout(ID2D1DeviceContext* context, const FlyoutVisual& visual, float 
     }
 }
 
-void PaintGlassOutline(ID2D1DeviceContext* context, const D2D1_RECT_F& rect,
-                       float line) noexcept {
+// Plaque de verre d'une fenêtre pendant l'aperçu, d'après l'Aero Peek de
+// Windows 7 (mesuré par différence entre l'aperçu et le bureau seul) : le bureau
+// reste net, très légèrement éclairci (4 %), traversé de larges bandes
+// diagonales en dents de scie (+1,5 % à -7 %, remontée douce) et, au-delà d'un grand arc de
+// cercle, plus clair vers les coins hauts de l'écran (12 %). Ces reflets sont
+// fixes par rapport à l'écran : ils se prolongent d'une fenêtre à l'autre.
+// Bord : filet clair à l'intérieur, filet sombre à l'extérieur, ombre portée.
+// Tout est dessiné par code.
+void PaintGlassOutline(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float line,
+                       const D2D1_RECT_F& screen) noexcept {
     ComPtr<ID2D1SolidColorBrush> brush;
-    if (FAILED(context->CreateSolidColorBrush(D2D1::ColorF(0.75f, 0.88f, 1.0f, 0.07f),
-                                              &brush))) {
+    if (FAILED(context->CreateSolidColorBrush(Black(0.0f), &brush))) {
         return;
     }
-    const D2D1_ROUNDED_RECT shape =
-        D2D1::RoundedRect(Inset(rect, line), line * 6.0f, line * 6.0f);
-    context->FillRoundedRectangle(shape, brush.Get());
-    brush->SetColor(Black(0.45f));
-    context->DrawRoundedRectangle(shape, brush.Get(), line * 2.0f);
+    const float radius = line * 6.0f;
+    const D2D1_ROUNDED_RECT outer = D2D1::RoundedRect(rect, radius, radius);
+
+    ComPtr<ID2D1Factory> factory;
+    context->GetFactory(&factory);
+    ComPtr<ID2D1RoundedRectangleGeometry> clip;
+    ComPtr<ID2D1Layer> layer;
+    const bool clipped =
+        factory && SUCCEEDED(factory->CreateRoundedRectangleGeometry(outer, &clip)) &&
+        SUCCEEDED(context->CreateLayer(&layer));
+
+    // Ombre portée, seulement hors de la plaque : plus marquée en bas et à
+    // droite, sur une dizaine d'unités.
+    constexpr int kShadowSteps = 10;
+    const float shadowReach = line * static_cast<float>(kShadowSteps);
+    ComPtr<ID2D1RectangleGeometry> extent;
+    ComPtr<ID2D1PathGeometry> ring;
+    ComPtr<ID2D1GeometrySink> sink;
+    bool shadowMasked = false;
+    if (clipped &&
+        SUCCEEDED(factory->CreateRectangleGeometry(
+            D2D1::RectF(rect.left - shadowReach, rect.top - shadowReach,
+                        rect.right + shadowReach, rect.bottom + shadowReach),
+            &extent)) &&
+        SUCCEEDED(factory->CreatePathGeometry(&ring)) && SUCCEEDED(ring->Open(&sink)) &&
+        SUCCEEDED(extent->CombineWithGeometry(clip.Get(), D2D1_COMBINE_MODE_EXCLUDE, nullptr,
+                                              sink.Get())) &&
+        SUCCEEDED(sink->Close())) {
+        context->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), ring.Get()),
+                           layer.Get());
+        shadowMasked = true;
+    }
+    if (shadowMasked) {
+        for (int i = kShadowSteps; i >= 1; --i) {
+            const float t = static_cast<float>(i) / static_cast<float>(kShadowSteps + 1);
+            const float spread = line * static_cast<float>(i);
+            const D2D1_RECT_F around =
+                D2D1::RectF(rect.left - spread * 0.4f, rect.top - spread * 0.3f,
+                            rect.right + spread, rect.bottom + spread);
+            brush->SetColor(Black(0.18f * (1.0f - t) * (1.0f - t)));
+            context->FillRoundedRectangle(
+                D2D1::RoundedRect(around, radius + spread, radius + spread), brush.Get());
+        }
+        context->PopLayer();
+    }
+
+    if (clipped) {
+        context->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), clip.Get()),
+                           layer.Get());
+    }
+    brush->SetColor(White(0.04f));
+    context->FillRectangle(rect, brush.Get());
+
+    const float width = screen.right - screen.left;
+    const float height = screen.bottom - screen.top;
+    // Bandes : à 35 degrés de la verticale, une période de 0,213 hauteur d'écran.
+    const float period = 0.213f * height;
+    const float angle = 35.0f * 3.14159265f / 180.0f;
+    const D2D1_POINT_2F along = D2D1::Point2F(std::cos(angle), -std::sin(angle));
+    const D2D1_POINT_2F origin = D2D1::Point2F(screen.left, screen.top);
+    // Profil mesuré : un plateau clair sur la moitié de la période, une descente
+    // vers le sombre, puis une remontée douce (un huitième de la période).
+    const D2D1_GRADIENT_STOP saw[] = {
+        {0.0f, White(0.015f)},
+        {0.45f, White(0.012f)},
+        {0.88f, Black(0.07f)},
+        {1.0f, White(0.015f)},
+    };
+    ComPtr<ID2D1GradientStopCollection> sawStops;
+    ComPtr<ID2D1LinearGradientBrush> bands;
+    if (SUCCEEDED(context->CreateGradientStopCollection(
+            saw, static_cast<UINT32>(std::size(saw)), D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_WRAP,
+            &sawStops)) &&
+        SUCCEEDED(context->CreateLinearGradientBrush(
+            D2D1::LinearGradientBrushProperties(
+                origin, D2D1::Point2F(origin.x + along.x * period, origin.y + along.y * period)),
+            sawStops.Get(), &bands))) {
+        context->FillRectangle(rect, bands.Get());
+    }
+    // Grand arc : plus clair au-delà d'un cercle centré vers le bas et la gauche.
+    const D2D1_POINT_2F center =
+        D2D1::Point2F(screen.left + 0.297f * width, screen.top + 0.784f * height);
+    const float arc = 0.718f * height;
+    const float reach = arc + 0.06f * height;
+    const D2D1_GRADIENT_STOP corner[] = {
+        {0.0f, White(0.0f)},
+        {(arc - 0.03f * height) / reach, White(0.0f)},
+        {1.0f, White(0.12f)},
+    };
+    if (const auto highlight = RadialGradient(context, center, reach, reach, corner)) {
+        context->FillRectangle(rect, highlight.Get());
+    }
+    if (clipped) {
+        context->PopLayer();
+    }
+
+    brush->SetColor(Black(0.60f));
+    context->DrawRoundedRectangle(D2D1::RoundedRect(Inset(rect, line * 0.5f), radius, radius),
+                                  brush.Get(), line);
     brush->SetColor(White(0.75f));
     context->DrawRoundedRectangle(
-        D2D1::RoundedRect(Inset(rect, line * 2.5f), line * 5.0f, line * 5.0f), brush.Get(),
+        D2D1::RoundedRect(Inset(rect, line * 1.5f), radius - line, radius - line), brush.Get(),
         line);
 }
 
