@@ -33,7 +33,7 @@ C'est un programme natif (C++, Win32, Direct2D), léger (environ 45 Mo de mémoi
 
 1. Fermez toute application qui modifie votre barre des tâches.
 2. Installez [Open-Shell](https://github.com/Open-Shell/Open-Shell-Menu) si ce n'est pas déjà fait (recommandé, pas obligatoire).
-3. Téléchargez `7taskbar-1.1.0-setup.exe` depuis la [page des versions](https://github.com/abdellah2o/7taskbar/releases/latest) et lancez-le.
+3. Téléchargez `7taskbar-1.1.1-setup.exe` depuis la [page des versions](https://github.com/abdellah2o/7taskbar/releases/latest) et lancez-le.
 
 L'installation se fait pour votre compte seulement, sans droits administrateur, dans `%LOCALAPPDATA%\Programs\7taskbar`. Une case propose de lancer 7taskbar à l'ouverture de session. L'application apparaît ensuite dans **Paramètres > Applications > Applications installées**, d'où on la désinstalle : la barre de Windows est rétablie, et l'on choisit de garder ou non ses réglages.
 
