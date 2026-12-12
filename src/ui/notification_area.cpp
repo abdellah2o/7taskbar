@@ -599,16 +599,27 @@ std::vector<TrayHost::Icon> NotificationArea::HiddenIcons() const {
 void NotificationArea::ShowOverflow() noexcept {
     try {
         const std::vector<TrayHost::Icon> rest = HiddenIcons();
+        // La flèche est copiée avant d'ouvrir le panneau : en s'ouvrant, il fait
+        // redessiner la barre, qui recalcule la zone et remplace layout_.items.
+        // Ouvrir le panneau pendant le parcours de cette liste lisait ensuite
+        // une liste libérée, et rouvrait le panneau à une position aléatoire
+        // (une ouverture sur deux, loin à gauche).
+        std::optional<Rect> arrow;
         for (const ZoneItem& item : layout_.items) {
             if (item.kind == ZoneKind::Arrow) {
-                POINT topLeft{item.bounds.left, item.bounds.top};
-                POINT bottomRight{item.bounds.right, item.bounds.bottom};
-                ClientToScreen(host_.window, &topLeft);
-                ClientToScreen(host_.window, &bottomRight);
-                overflow_.Show(rest, {topLeft.x, topLeft.y, bottomRight.x, bottomRight.y},
-                               BarRect().top, colorization_);
+                arrow = item.bounds;
+                break;
             }
         }
+        if (!arrow) {
+            return;
+        }
+        POINT topLeft{arrow->left, arrow->top};
+        POINT bottomRight{arrow->right, arrow->bottom};
+        ClientToScreen(host_.window, &topLeft);
+        ClientToScreen(host_.window, &bottomRight);
+        overflow_.Show(rest, {topLeft.x, topLeft.y, bottomRight.x, bottomRight.y},
+                       BarRect().top, colorization_);
     } catch (...) {
     }
 }
