@@ -8,7 +8,7 @@ Pour chaque état (survol, appui, bouton actif...), on compare la capture à cel
 
 ## Barre
 
-- Hauteur 40 (confirmée). Ligne 0 : filet sombre (environ 0,6 de noir sur le corps), ligne 1 : liseré clair (environ 0,4 de blanc), puis le corps.
+- Hauteur 40 (confirmée). Ligne 0 : filet sombre (environ 0,6 de noir sur le corps), ligne 1 : liseré clair (environ 0,4 de blanc), puis le corps. *Depuis le 17/12/2026, ces deux lignes ne sont plus dessinées : voir [demarrage.md](demarrage.md#autres-demandes-du-même-jour).*
 - Le corps est **uniforme** sur toute la hauteur : sur un fond uni, la couleur est la même de la ligne 2 à la ligne 39. Notre barre avait un reflet sur la moitié haute qui s'arrêtait net à mi-hauteur, et un assombrissement en dégradé : remplacés par un assombrissement constant (0,31, la moyenne de l'ancien dégradé). Le panneau des miniatures garde son dégradé.
 
 ## Boutons
