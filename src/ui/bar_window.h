@@ -35,8 +35,11 @@ public:
     BarWindow(const BarWindow&) = delete;
     BarWindow& operator=(const BarWindow&) = delete;
 
+    // Crée la fenêtre et réserve aussitôt sa place en bas de l'écran (zone de
+    // travail), avant le reste de l'initialisation : à l'ouverture de session,
+    // les icônes du bureau suivent la zone de travail.
     bool Create(HINSTANCE instance) noexcept;
-    // Masque la barre native, enregistre l'AppBar et affiche la fenêtre.
+    // Masque la barre native, finit de placer l'AppBar et affiche la fenêtre.
     bool Activate() noexcept;
     // Retire l'AppBar puis restaure la barre native. Peut être appelé deux fois.
     void Deactivate() noexcept;
@@ -57,6 +60,9 @@ private:
     LRESULT HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noexcept;
     LRESULT HandleQuery(UINT message, std::size_t index) noexcept;
     void Reposition() noexcept;
+    // Enregistre l'AppBar si besoin et réserve la bande du bas de l'écran
+    // principal, sans afficher la fenêtre ni rien redessiner.
+    bool ReserveWorkArea() noexcept;
     void Redraw() noexcept;
     void RefreshColorization() noexcept;
     void ApplyConfig(const Config& previous) noexcept;
