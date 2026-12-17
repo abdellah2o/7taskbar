@@ -36,8 +36,12 @@
 - Barre de Windows visible au lancement : 1032 → 1080 pendant environ 290 ms → 1040, comme avant. Ce délai appartient à l'Explorateur, une fois le masquage fini.
 - Builds Release et Debug sans avertissement, tests verts.
 
+## Ouverture de session réelle (17/12/2026, build de dev inscrite par la tâche)
+- Ouverture de session à 22:44:44, Explorateur lancé à 22:44:45,020, 7taskbar à 22:44:45,067 : **47 ms après l'Explorateur**, contre environ 9,7 s avec la clé Run.
+- Ce jour-là, la barre de Windows était visible au départ (zone de travail 1032) : icônes à leur place pendant l'attente. Barre prête 5,1 s après son lancement, l'Explorateur venant de démarrer (« Barre activée » à 22:44:48,0). Constat de l'utilisateur : la barre arrive tôt.
+- Le cas « barre de Windows déjà masquée » n'est vérifié que par simulation (voir plus haut).
+
 ## Pas encore vérifié
-- **Une vraie ouverture de session.** Il faut savoir quand la tâche part par rapport à l'Explorateur, et combien de temps dure le désordre. La ligne « Lancement » du journal le dira après un redémarrage.
 - Un compte sans droits d'administrateur. L'essai a été fait depuis un processus non élevé d'un compte administrateur.
 
 ## Point ouvert
