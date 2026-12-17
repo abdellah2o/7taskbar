@@ -279,6 +279,17 @@ bool BarWindow::Activate() noexcept {
     Redraw();
 
     StartEnforcing();
+    // Sans ce suivi, la barre fonctionne : une fenêtre pourra passer dessous.
+    resizeGuard_.Start([this](int& barTop, HMONITOR& monitor) {
+        RECT bar{};
+        if (!active_ || belowFullscreen_ || !IsWindowVisible(window_) ||
+            !GetWindowRect(window_, &bar)) {
+            return false;
+        }
+        barTop = bar.top;
+        monitor = MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST);
+        return true;
+    });
     // Sortie d'urgence ; ignorée si la combinaison est déjà prise.
     RegisterHotKey(window_, kQuitHotKeyId, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
                    'Q');
@@ -422,6 +433,7 @@ void BarWindow::Deactivate() noexcept {
     if (notification_) {
         notification_->Shutdown();
     }
+    resizeGuard_.Stop();
     KillTimer(window_, kEnforceTimerId);
     KillTimer(window_, kSweepTimerId);
     KillTimer(window_, kFrameTimerId);

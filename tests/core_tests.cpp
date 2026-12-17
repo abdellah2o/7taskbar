@@ -24,6 +24,7 @@
 #include "core/notify_settings.h"
 #include "core/overflow_layout.h"
 #include "core/restore_state.h"
+#include "core/resize_clamp.h"
 #include "core/start_button.h"
 #include "core/startup_approved.h"
 #include "core/startup_report.h"
@@ -817,6 +818,27 @@ void LabelAndStartupTests() {
     Check(!ShouldMigrateRunEntry(false, true, false),
           "tache : entree desactivee dans le Gestionnaire gardee");
     Check(!ShouldMigrateRunEntry(false, false, true), "tache : rien a convertir");
+    {
+        // Fenetre avec bordures invisibles de 8 (cadre visible : 8 de moins de
+        // chaque cote sauf en haut), barre a 1040.
+        const Rect start{100, 100, 916, 708};
+        const Rect pulled{100, 100, 916, 1068};  // bord bas tire jusqu'a 1068
+        const Rect frame{108, 100, 908, 1060};
+        const auto clamped = ClampBottomResize(start, pulled, frame, 1040);
+        Check(clamped && *clamped == Rect{100, 100, 916, 1048},
+              "bord bas : ramene au haut de la barre (cadre visible)");
+        Check(!ClampBottomResize(start, Rect{100, 100, 916, 1000}, Rect{108, 100, 908, 992}, 1040),
+              "bord bas : au-dessus de la barre, rien");
+        Check(!ClampBottomResize(start, Rect{100, 460, 916, 1068}, Rect{108, 460, 908, 1060}, 1040),
+              "bord bas : simple deplacement, rien");
+        Check(!ClampBottomResize(Rect{100, 400, 916, 1068}, Rect{100, 300, 916, 1068},
+                                 Rect{108, 300, 908, 1060}, 1040),
+              "bord bas : agrandie par le haut, rien");
+        Check(!ClampBottomResize(Rect{100, 1045, 916, 1070}, Rect{100, 1045, 916, 1078},
+                                 Rect{108, 1045, 908, 1070}, 1040),
+              "bord bas : fenetre deja dans la barre, rien");
+        Check(!ClampBottomResize(start, pulled, frame, 1060), "bord bas : pile au bord, rien");
+    }
     {
         StartupReport report;
         report.explorerAgeMs = 1500;

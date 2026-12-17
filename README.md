@@ -49,7 +49,7 @@ Configuration requise : Windows 11, 64 bits.
 | **Miniatures et aperçu** | Miniatures vivantes au survol ; au survol d'une miniature, seule sa fenêtre reste visible. |
 | **Zone de notification** | Flèche et panneau des icônes cachées, icônes des applications (option), son, réseau, batterie, horloge, « Afficher le bureau » avec aperçu du bureau. |
 | **Apparence** | Verre flouté ou transparent, intensité et opacité réglables, couleur de Windows, d'Open-Shell ou au choix. |
-| **Confort** | Fenêtre Paramètres, démarrage avec Windows, barre cachée pendant les jeux en plein écran, rétablissement automatique de la barre de Windows. |
+| **Confort** | Fenêtre Paramètres, démarrage avec Windows dès l'ouverture de session, barre cachée pendant les jeux en plein écran, fenêtre agrandie jusque sous la barre ramenée au-dessus, rétablissement automatique de la barre de Windows. |
 
 ## Guide
 

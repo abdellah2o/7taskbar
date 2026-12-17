@@ -79,6 +79,7 @@ add_executable(7taskbar WIN32
     src/ui/peek_window.cpp
     src/ui/thumbnail_flyout.cpp
     src/ui/popup_menu.cpp
+    src/ui/resize_guard.cpp
     src/ui/settings_window.cpp
     src/7taskbar.manifest
     src/7taskbar.rc)
