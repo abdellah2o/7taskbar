@@ -24,6 +24,7 @@
 #include "ui/settings_window.h"
 #include "ui/notification_area.h"
 #include "ui/thumbnail_flyout.h"
+#include "ui/resize_guard.h"
 
 namespace seventaskbar {
 
@@ -173,6 +174,8 @@ private:
     WindowCapturer capturer_;
     FramePacer behindPacer_;
     SettingsWindow settings_;
+    // Fenêtre agrandie vers le bas jusque sous la barre : ramenée au-dessus.
+    ResizeGuard resizeGuard_;
     std::vector<HWND> behindWindows_;  // repérées à la dernière recherche
     std::uint64_t behindFrames_ = 0;  // images composées, pour les essais
     std::wstring wallpaperKey_;  // ce qui a servi à la dernière lecture
