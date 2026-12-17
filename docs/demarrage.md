@@ -1,0 +1,48 @@
+# Démarrage avec Windows : lancement plus tôt, icônes du bureau à leur place
+
+## Constat (17/12/2026)
+À l'allumage, la barre mettait du temps à apparaître et, pendant ce temps, les icônes du bureau étaient en désordre. Aucune barre n'était visible pendant l'attente (constat de l'utilisateur).
+
+## Mesures
+- **Délai.** Journaux de Windows (ouverture de session, Winlogon 7001) et de 7taskbar (« Barre activée ») sur sept démarrages : 7taskbar s'activait 10 à 18 s après l'ouverture de session. Le 17/12 : Explorateur lancé à 08:59:09, barre activée à 08:59:18,8. Environ 8,5 s viennent du retard que Windows impose aux programmes de la clé Run ; 1,2 s venait de 7taskbar.
+- **Barre de Windows à l'ouverture de session.** Le registre de l'Explorateur (`StuckRects3`) indique le masquage automatique pendant que 7taskbar tourne. 7taskbar le retire à la fermeture de session, mais Windows n'enregistre pas ce retour à temps (voir [native-taskbar.md](native-taskbar.md#réglage-périmé-après-un-plantage-de-lexplorateur)). La session suivante démarre donc barre masquée, avec une zone de travail égale à tout l'écran (1080 sur 1080).
+- **Icônes du bureau.** Script local `suivi_demarrage.ps1` : toutes les 50 ms, zone de travail, barre de Windows, bas des fenêtres maximisées et position de chaque icône. Les positions sont lues par `IFolderView` du bureau, en lecture seule. L'Explorateur garde **une disposition par hauteur de zone de travail**. À 1040 (7taskbar) et 1032 (barre de Windows), les 40 icônes sont rangées comme l'utilisateur les a placées, à 1032 en proportion. À 1080, il ressort une ancienne disposition sans rapport : c'est le désordre observé. Il durait donc de l'ouverture de session jusqu'à la réservation de la place par 7taskbar. Le rangement automatique est désactivé sur cette machine.
+- Au lancement de 7taskbar, même barre de Windows visible, la zone passait aussi par 1080 pendant environ 300 ms (masquage de la barre de Windows avant la réservation de notre place) : icônes brièvement déplacées.
+
+## Corrections
+1. **Tâche planifiée au lieu de la clé Run** (`src/shell/startup.cpp`). La tâche « 7taskbar (*compte*) » a un déclencheur « à l'ouverture de session » limité au compte courant et s'exécute avec ses droits normaux (`TASK_RUNLEVEL_LUA`). Ses réglages : sans limite de durée, priorité 4 (processus en priorité normale ; celle d'une tâche est basse par défaut), pas d'arrêt sur batterie, une seule instance. Créée par l'API du Planificateur sans droits administrateur (vérifié ; `schtasks /sc onlogon` est en revanche refusé). Le nom est calculé par `StartupTaskName` (`src/core/startup_task.h`, testé).
+   - La case des Paramètres, le menu de la barre, `--enable-startup` et `--disable-startup` gardent leur rôle. L'installateur, qui appelle ces options, n'a pas changé.
+   - Si le Planificateur refuse la tâche, 7taskbar revient à la clé Run.
+   - Une ancienne entrée Run active est convertie au lancement suivant (`ShouldMigrateRunEntry`, testé). Une entrée désactivée dans le Gestionnaire des tâches est laissée telle quelle.
+   - La tâche n'apparaît plus dans l'onglet Démarrage du Gestionnaire des tâches (compromis accepté par l'utilisateur).
+   - Comme la tâche peut partir avant que l'Explorateur réponde, l'activation est retentée jusqu'à 20 fois, à 500 ms d'intervalle.
+2. **Place réservée en premier** (`BarWindow::Create`). Si la barre de Windows est en masquage automatique au lancement (le cas de l'ouverture de session), 7taskbar réserve sa bande dès la création de sa fenêtre. Seule la configuration est lue avant : pas de dessin, de surveillance ni d'icônes. La zone de travail passe alors **directement de 1080 à 1040**.
+   - Si la barre de Windows est visible, cet ordre est évité : notre barre, encore invisible, se poserait au-dessus d'elle pendant toute l'animation de masquage. Mesuré : 1 s de bande vide de 40 px, fenêtres maximisées raccourcies d'autant.
+   - Dans ce cas, la place est réservée juste après le masquage, avant les rafraîchissements de couleurs et d'images.
+3. **Journal** : une ligne « Lancement » donne :
+   - l'âge de l'Explorateur au lancement de 7taskbar ;
+   - l'état trouvé : barre de Windows masquée ou non, bas de la zone de travail ;
+   - le délai de la réservation et celui de la barre prête.
+   La mise en forme est dans `FormatStartupReport` (`src/core/startup_report.h`, testé).
+
+## Vérifié
+- Inscription : `--enable-startup` crée la tâche (compte, priorité 4, durée illimitée, déclencheur à l'ouverture de session, lu dans son XML) et retire l'entrée Run. `--disable-startup` retire les deux.
+- Conversion : avec l'entrée Run d'origine, le lancement de la nouvelle version l'a remplacée par la tâche. L'inscription d'origine a été rétablie ensuite.
+- Barre de Windows déjà masquée (simulée par l'arrêt forcé de la surveillance puis de la barre ; l'état d'origine restait sur disque), relevé du script :
+  - zone de travail 1080 → 1040 sans état intermédiaire ;
+  - icônes passées directement de la disposition « 1080 » à la bonne ;
+  - fenêtres maximisées à 1040 dans les 70 ms suivantes.
+- Repères temporaires (retirés ensuite) : 7taskbar commence sa réservation 21 ms après le lancement de son processus. L'appel à l'Explorateur (`ABM_NEW`, `ABM_QUERYPOS`, `ABM_SETPOS`) dure ensuite environ 525 ms, temps pendant lequel l'Explorateur recalcule la zone de travail et redimensionne les fenêtres. Le journal donne : place réservée après 620 à 633 ms, barre prête après 1,1 à 1,2 s.
+- Barre de Windows visible au lancement : 1032 → 1080 pendant environ 290 ms → 1040, comme avant. Ce délai appartient à l'Explorateur, une fois le masquage fini.
+- Builds Release et Debug sans avertissement, tests verts.
+
+## Pas encore vérifié
+- **Une vraie ouverture de session.** Il faut savoir quand la tâche part par rapport à l'Explorateur, et combien de temps dure le désordre. La ligne « Lancement » du journal le dira après un redémarrage.
+- Un compte sans droits d'administrateur. L'essai a été fait depuis un processus non élevé d'un compte administrateur.
+
+## Point ouvert
+À l'ouverture de session, la barre de Windows est en masquage automatique sans que 7taskbar l'ait demandé dans cette session. Son fichier d'état ayant été rangé à la fermeture précédente, 7taskbar prend cet état pour l'état d'origine : quitter 7taskbar laisserait alors la barre de Windows en masquage automatique. `--restore` rétablit l'état d'avant (voir [native-taskbar.md](native-taskbar.md)). Déduit du code et des mesures, non reproduit.
+
+## Autres demandes du même jour
+- **« Marge » entre une fenêtre maximisée et la barre.** Aucune bande vide mesurée : Chrome, Claude et IntelliJ s'arrêtent à 1040, le haut de la barre. Le Bloc-notes descend 2 px sous la barre et éclaircit son haut à travers le flou. Le filet constaté par l'utilisateur, sombre contre une fenêtre claire et clair contre une fenêtre sombre, est le bord haut de la barre : un filet sombre (0,55) puis un liseré clair (0,38), calibrés sur Windows 7, qui a les mêmes. Laissé tel quel.
+- **Agrandir une fenêtre vers le bas, sous la barre.** L'empêcher demanderait un abonnement aux évènements de toutes les fenêtres (`SetWinEventHook`), contraire à la règle « pas de crochet global ». Windows 7 le permettait aussi. Choix de l'utilisateur : ne rien faire.

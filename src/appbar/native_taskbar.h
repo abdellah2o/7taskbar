@@ -13,6 +13,9 @@ inline constexpr wchar_t kOwnWindowProperty[] = L"7taskbar.OwnTrayWindow";
 // La barre principale de Windows, ou nullptr.
 HWND FindNative() noexcept;
 
+// La barre native est en masquage automatique (elle ne réserve alors aucune place).
+bool IsAutoHide() noexcept;
+
 // Fait reculer notre fenêtre d'hébergement le temps d'un appel SHAppBarMessage
 // fait par 7taskbar lui-même. Lors des essais, ces appels passés à travers elle
 // répondaient « succès » sans effet (ceux des autres programmes passaient). Sans
