@@ -147,7 +147,7 @@ bool Render(const wchar_t* output, int dpi, std::uint32_t color,
     }
     const float line = LineWidth(dpi);
     PaintBarBackground(context.Get(), static_cast<float>(width), static_cast<float>(height),
-                       line, color, 1.0f);
+                       color, 1.0f);
     DrawOrb(context.Get(),
             D2D1::Point2F(static_cast<float>(startZone) * 0.5f,
                           static_cast<float>(height) * 0.5f),
@@ -327,11 +327,10 @@ bool RenderMenu(const wchar_t* output, int dpi, std::uint32_t color, const IconP
             D2D1::RectF(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height)),
             brush.Get());
     }
-    const float line = LineWidth(dpi);
     context->SetTransform(
         D2D1::Matrix3x2F::Translation(0.0f, static_cast<float>(height - barHeight)));
     PaintBarBackground(context.Get(), static_cast<float>(width),
-                       static_cast<float>(barHeight), line, color, 1.0f);
+                       static_cast<float>(barHeight), color, 1.0f);
 
     int left = margin;
     for (std::size_t m = 0; m < layouts.size(); ++m) {
@@ -474,7 +473,7 @@ bool RenderStates(const wchar_t* output, int dpi, int width, std::uint32_t color
                                    fill.Get());
         }
         PaintBarBackground(context.Get(), static_cast<float>(width), static_cast<float>(height),
-                           line, color, 1.0f);
+                           color, 1.0f);
 
         ButtonVisual button;
         button.bounds = {startZone, 0, startZone + buttonWidth, height};
