@@ -3,7 +3,9 @@
 #include <objbase.h>
 #include <shellapi.h>
 
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -11,6 +13,8 @@
 #include "appbar/native_taskbar.h"
 #include "appbar/watchdog.h"
 #include "core/command_line.h"
+#include "core/startup_report.h"
+#include "shell/journal.h"
 #include "shell/startup.h"
 #include "ui/bar_window.h"
 #include "ui/settings_window.h"
@@ -30,6 +34,63 @@ constexpr DWORD kCloseTimeoutMs = 5000;
 // À l'ouverture de session, la barre de Windows peut ne pas exister encore.
 constexpr int kShellWaitAttempts = 240;
 constexpr DWORD kShellWaitDelayMs = 250;
+constexpr int kActivateAttempts = 20;
+constexpr DWORD kActivateDelayMs = 500;
+
+std::int64_t FileTimeMs(const FILETIME& time) noexcept {
+    ULARGE_INTEGER value{};
+    value.LowPart = time.dwLowDateTime;
+    value.HighPart = time.dwHighDateTime;
+    return static_cast<std::int64_t>(value.QuadPart / 10000);
+}
+
+std::int64_t NowMs() noexcept {
+    FILETIME now{};
+    GetSystemTimeAsFileTime(&now);
+    return FileTimeMs(now);
+}
+
+std::optional<std::int64_t> ProcessStartMs(HANDLE process) noexcept {
+    FILETIME creation{}, exit{}, kernel{}, user{};
+    if (!GetProcessTimes(process, &creation, &exit, &kernel, &user)) {
+        return std::nullopt;
+    }
+    return FileTimeMs(creation);
+}
+
+std::int64_t MillisecondsSinceLaunch() noexcept {
+    const std::optional<std::int64_t> start = ProcessStartMs(GetCurrentProcess());
+    return start ? NowMs() - *start : 0;
+}
+
+// État de l'écran avant que 7taskbar n'y touche, pour le journal.
+seventaskbar::StartupReport ObserveScreen() noexcept {
+    seventaskbar::StartupReport report;
+    report.nativeAutoHide = seventaskbar::native_taskbar::IsAutoHide();
+    RECT work{};
+    if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0)) {
+        report.workAreaBottom = work.bottom;
+    }
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info)) {
+        report.screenBottom = info.rcMonitor.bottom;
+    }
+    DWORD explorerId = 0;
+    if (const HWND native = seventaskbar::native_taskbar::FindNative()) {
+        GetWindowThreadProcessId(native, &explorerId);
+    }
+    const UniqueHandle explorer(
+        explorerId ? OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, explorerId)
+                   : nullptr);
+    const std::optional<std::int64_t> ourStart = ProcessStartMs(GetCurrentProcess());
+    if (explorer && ourStart) {
+        if (const std::optional<std::int64_t> started = ProcessStartMs(explorer.get())) {
+            report.explorerAgeMs = *ourStart - *started;
+        }
+    }
+    return report;
+}
 
 struct LocalMemoryFreer {
     void operator()(void* memory) const noexcept { LocalFree(memory); }
@@ -96,17 +157,44 @@ int RunBar(HINSTANCE instance) noexcept {
         Sleep(kShellWaitDelayMs);
     }
 
+    seventaskbar::StartupReport report = ObserveScreen();
     seventaskbar::BarWindow bar;
     if (!bar.Create(instance)) {
         return kExitError;
     }
+    // Place réservée dès la création si la barre native n'en réservait aucune ;
+    // sinon à l'activation (compté alors au moment où elle s'achève).
+    if (report.nativeAutoHide) {
+        report.reservedAfterMs = MillisecondsSinceLaunch();
+    }
     // Sans filet de sécurité, on ne touche pas à la barre native.
-    if (!seventaskbar::watchdog::Start() || !bar.Activate()) {
+    bool activated = seventaskbar::watchdog::Start();
+    if (activated) {
+        // Lancée dès l'ouverture de session, la barre peut arriver avant que
+        // l'Explorateur réponde : quelques nouvelles tentatives.
+        activated = bar.Activate();
+        for (int attempt = 0; !activated && attempt < kActivateAttempts; ++attempt) {
+            Sleep(kActivateDelayMs);
+            activated = bar.Activate();
+        }
+    }
+    if (!activated) {
         MessageBoxW(nullptr,
                     L"7taskbar n'a pas pu démarrer. La barre des tâches de Windows "
                     L"n'a pas été remplacée.",
                     L"7taskbar", MB_ICONERROR | MB_OK);
         return kExitError;
+    }
+    report.activatedAfterMs = MillisecondsSinceLaunch();
+    if (!report.nativeAutoHide) {
+        report.reservedAfterMs = report.activatedAfterMs;
+    }
+    seventaskbar::WriteJournal(seventaskbar::FormatStartupReport(report));
+    // Ancienne inscription par la clé Run : remplacée par la tâche planifiée,
+    // lancée plus tôt.
+    if (seventaskbar::startup::MigrateFromRunKey()) {
+        seventaskbar::WriteJournal(
+            L"Démarrage avec Windows : entrée Run remplacée par une tâche planifiée");
     }
 
     MSG message{};

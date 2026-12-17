@@ -10,7 +10,7 @@
 namespace seventaskbar {
 
 // Imitation d'Aero Peek avec la seule API officielle des miniatures : un voile
-// sur la zone de travail montre le bureau, des contours de verre à la place des
+// sur la zone de travail montre le bureau, des plaques de verre à la place des
 // autres fenêtres, et la fenêtre visée à sa taille réelle.
 //
 // DWM compose les miniatures au-dessus du contenu de leur fenêtre. Il en faut
@@ -47,7 +47,8 @@ private:
     Rect desktopSource_;  // zone de travail, en coordonnées de la fenêtre du bureau
     bool hasDesktopSource_ = false;
     Rect targetRect_;
-    std::vector<Rect> outlines_;
+    std::vector<Rect> outlines_;  // de l'arrière vers l'avant
+    Rect screenRect_;             // l'écran, en coordonnées de l'aperçu
     ULONGLONG shownAt_ = 0;
     bool visible_ = false;
 };

@@ -138,6 +138,21 @@ bool BarWindow::Create(HINSTANCE instance) noexcept {
                          nullptr, instance, this)) {
         return false;
     }
+    // La place de la barre d'abord quand la barre native n'en réserve aucune
+    // (masquage automatique, cas de l'ouverture de session) : la zone de travail
+    // passe directement de tout l'écran à la hauteur voulue. Si la barre native
+    // est visible, la nôtre se poserait au-dessus d'elle jusqu'à l'activation :
+    // Activate la réserve juste après l'avoir masquée. Seule la configuration
+    // (hauteur) est nécessaire ; un échec n'empêche rien, Activate réessaiera.
+    try {
+        config_ = std::make_unique<ConfigStore>();
+        config_->Reload();
+        if (native_taskbar::IsAutoHide()) {
+            ReserveWorkArea();
+        }
+    } catch (...) {
+        config_.reset();
+    }
     try {
         flyout_ = std::make_unique<ThumbnailFlyout>();
         if (!flyout_->Create(instance, [this](std::uint64_t id) {
@@ -218,19 +233,26 @@ bool BarWindow::InNotificationArea(int x, int y) const noexcept {
 
 bool BarWindow::Activate() noexcept {
     try {
-        config_ = std::make_unique<ConfigStore>();
-        config_->Reload();
+        if (!config_) {
+            config_ = std::make_unique<ConfigStore>();
+            config_->Reload();
+        }
         list_ = std::make_unique<ButtonList>();
     } catch (...) {
         return false;
     }
+    // Barre native visible jusqu'ici (sinon Create a déjà réservé la place) : la
+    // réserver avant de la masquer poserait la nôtre au-dessus d'elle pendant
+    // toute l'animation de masquage (environ 1 s, mesuré). Elle est réservée
+    // aussitôt après.
     if (!native_taskbar::Hide()) {
         return false;
     }
     active_ = true;
     knownNative_ = native_taskbar::FindNative();
     WriteJournal(L"Barre activée");
-    if (!appBar_.Register(window_, kAppBarMessage)) {
+    // La barre native libère sa place : la nôtre descend tout de suite au bord.
+    if (!ReserveWorkArea()) {
         Deactivate();
         return false;
     }
@@ -257,6 +279,17 @@ bool BarWindow::Activate() noexcept {
     Redraw();
 
     StartEnforcing();
+    // Sans ce suivi, la barre fonctionne : une fenêtre pourra passer dessous.
+    resizeGuard_.Start([this](int& barTop, HMONITOR& monitor) {
+        RECT bar{};
+        if (!active_ || belowFullscreen_ || !IsWindowVisible(window_) ||
+            !GetWindowRect(window_, &bar)) {
+            return false;
+        }
+        barTop = bar.top;
+        monitor = MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST);
+        return true;
+    });
     // Sortie d'urgence ; ignorée si la combinaison est déjà prise.
     RegisterHotKey(window_, kQuitHotKeyId, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
                    'Q');
@@ -400,6 +433,7 @@ void BarWindow::Deactivate() noexcept {
     if (notification_) {
         notification_->Shutdown();
     }
+    resizeGuard_.Stop();
     KillTimer(window_, kEnforceTimerId);
     KillTimer(window_, kSweepTimerId);
     KillTimer(window_, kFrameTimerId);
@@ -426,26 +460,7 @@ void BarWindow::Reposition() noexcept {
     if (flyout_) {
         flyout_->Dismiss();
     }
-
-    const HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
-    MONITORINFO info{};
-    info.cbSize = sizeof(info);
-    if (GetMonitorInfoW(monitor, &info)) {
-        // Le DPI se lit sur la fenêtre : elle doit être sur l'écran visé. On ne la
-        // déplace que si nécessaire, sinon elle sauterait à l'écran un instant.
-        if (!IsWindowVisible(window_) ||
-            MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST) != monitor) {
-            SetWindowPos(window_, nullptr, info.rcMonitor.left, info.rcMonitor.top, 0, 0,
-                         SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-        }
-        const Rect screen{info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right,
-                          info.rcMonitor.bottom};
-        const Rect bar =
-            appBar_.Reserve(screen, ScaleDip(config_->config().barHeight, Dpi()));
-        SetWindowPos(window_, belowFullscreen_ ? HWND_BOTTOM : HWND_TOPMOST, bar.left,
-                     bar.top, bar.right - bar.left, bar.bottom - bar.top, SWP_NOACTIVATE);
-    }
-
+    ReserveWorkArea();
     positioning_ = false;
     RefreshWallpaper();
     // Les icônes sont chargées à la taille en pixels : à refaire si le DPI change.
@@ -473,6 +488,34 @@ void BarWindow::Reposition() noexcept {
         native_taskbar::EnforceHidden();
         StartEnforcing();
     }
+}
+
+bool BarWindow::ReserveWorkArea() noexcept {
+    if (!window_ || !config_) {
+        return false;
+    }
+    if (!appBar_.registered() && !appBar_.Register(window_, kAppBarMessage)) {
+        return false;
+    }
+    const HMONITOR monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (!GetMonitorInfoW(monitor, &info)) {
+        return false;
+    }
+    // Le DPI se lit sur la fenêtre : elle doit être sur l'écran visé. On ne la
+    // déplace que si nécessaire, sinon elle sauterait à l'écran un instant.
+    if (!IsWindowVisible(window_) ||
+        MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST) != monitor) {
+        SetWindowPos(window_, nullptr, info.rcMonitor.left, info.rcMonitor.top, 0, 0,
+                     SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    const Rect screen{info.rcMonitor.left, info.rcMonitor.top, info.rcMonitor.right,
+                      info.rcMonitor.bottom};
+    const Rect bar = appBar_.Reserve(screen, ScaleDip(config_->config().barHeight, Dpi()));
+    SetWindowPos(window_, belowFullscreen_ ? HWND_BOTTOM : HWND_TOPMOST, bar.left, bar.top,
+                 bar.right - bar.left, bar.bottom - bar.top, SWP_NOACTIVATE);
+    return true;
 }
 
 void BarWindow::Redraw() noexcept {

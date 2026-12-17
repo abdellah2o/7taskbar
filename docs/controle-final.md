@@ -17,6 +17,7 @@ En cas de problème : `Ctrl+Alt+Maj+Q` pour quitter, puis au besoin, depuis le d
 
 ## 2. Usage réel
 - [ ] Une journée d'utilisation avec vos applications habituelles.
+- [ ] Redémarrage avec « Lancer 7taskbar à l'ouverture de session » coché : la barre arrive vite, les icônes du bureau ne se déplacent pas ; lire la ligne « Lancement » du journal ([demarrage.md](demarrage.md)).
 - [ ] Une application lancée en administrateur : bouton, clic, réduction, miniature.
 - [ ] Une application du Store : miniature et aperçu.
 - [ ] Un dialogue modal (« Enregistrer sous ») : clic sur le bouton de l'application.

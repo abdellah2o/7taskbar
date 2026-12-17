@@ -24,8 +24,11 @@
 #include "core/notify_settings.h"
 #include "core/overflow_layout.h"
 #include "core/restore_state.h"
+#include "core/resize_clamp.h"
 #include "core/start_button.h"
 #include "core/startup_approved.h"
+#include "core/startup_report.h"
+#include "core/startup_task.h"
 #include "core/right_zone.h"
 #include "core/tasks.h"
 #include "core/thumbnail_layout.h"
@@ -806,6 +809,54 @@ void LabelAndStartupTests() {
     Check(!StartupApprovedAllows(disabled, 12) && !StartupApprovedAllows(disabledToo, 12),
           "demarrage : desactive (03, 07)");
     Check(StartupApprovedAllows(disabled, 0), "demarrage : valeur vide, actif");
+    Check(StartupTaskName(L"PC\\aagam") == L"7taskbar (aagam)", "tache : nom sans le domaine");
+    Check(StartupTaskName(L"aagam") == L"7taskbar (aagam)", "tache : nom simple");
+    Check(StartupTaskName(L"a:b|c") == L"7taskbar (a_b_c)", "tache : caracteres interdits");
+    Check(StartupTaskName(L"") == L"7taskbar", "tache : compte inconnu");
+    Check(ShouldMigrateRunEntry(false, true, true), "tache : entree Run active convertie");
+    Check(!ShouldMigrateRunEntry(true, true, true), "tache : deja presente, pas de conversion");
+    Check(!ShouldMigrateRunEntry(false, true, false),
+          "tache : entree desactivee dans le Gestionnaire gardee");
+    Check(!ShouldMigrateRunEntry(false, false, true), "tache : rien a convertir");
+    {
+        // Fenetre avec bordures invisibles de 8 (cadre visible : 8 de moins de
+        // chaque cote sauf en haut), barre a 1040.
+        const Rect start{100, 100, 916, 708};
+        const Rect pulled{100, 100, 916, 1068};  // bord bas tire jusqu'a 1068
+        const Rect frame{108, 100, 908, 1060};
+        const auto clamped = ClampBottomResize(start, pulled, frame, 1040);
+        Check(clamped && *clamped == Rect{100, 100, 916, 1048},
+              "bord bas : ramene au haut de la barre (cadre visible)");
+        Check(!ClampBottomResize(start, Rect{100, 100, 916, 1000}, Rect{108, 100, 908, 992}, 1040),
+              "bord bas : au-dessus de la barre, rien");
+        Check(!ClampBottomResize(start, Rect{100, 460, 916, 1068}, Rect{108, 460, 908, 1060}, 1040),
+              "bord bas : simple deplacement, rien");
+        Check(!ClampBottomResize(Rect{100, 400, 916, 1068}, Rect{100, 300, 916, 1068},
+                                 Rect{108, 300, 908, 1060}, 1040),
+              "bord bas : agrandie par le haut, rien");
+        Check(!ClampBottomResize(Rect{100, 1045, 916, 1070}, Rect{100, 1045, 916, 1078},
+                                 Rect{108, 1045, 908, 1070}, 1040),
+              "bord bas : fenetre deja dans la barre, rien");
+        Check(!ClampBottomResize(start, pulled, frame, 1060), "bord bas : pile au bord, rien");
+    }
+    {
+        StartupReport report;
+        report.explorerAgeMs = 1500;
+        report.nativeAutoHide = true;
+        report.workAreaBottom = 1080;
+        report.screenBottom = 1080;
+        report.reservedAfterMs = 120;
+        report.activatedAfterMs = 900;
+        Check(FormatStartupReport(report) ==
+                  L"Lancement : Explorateur lancé depuis 1500 ms ; barre de Windows en "
+                  L"masquage automatique, zone de travail jusqu'à 1080 sur 1080 ; place "
+                  L"réservée après 120 ms, barre prête après 900 ms",
+              "journal de lancement");
+        report.explorerAgeMs.reset();
+        report.nativeAutoHide = false;
+        Check(FormatStartupReport(report).starts_with(L"Lancement : barre de Windows visible"),
+              "journal de lancement sans Explorateur");
+    }
 
     const std::vector<ButtonSize> sizes{{1.0f, 200, 50}, {1.0f, 50, 50}, {1.0f, 200, 50}};
     const auto wide = LayoutButtons(0, 1000, 50, sizes, 0);

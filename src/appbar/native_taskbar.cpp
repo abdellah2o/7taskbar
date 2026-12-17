@@ -140,6 +140,8 @@ void ShowAllTaskbarWindows(int command) noexcept {
 
 HWND FindNative() noexcept { return NextForeignWindow(nullptr, kPrimaryClass); }
 
+bool IsAutoHide() noexcept { return (QueryAppBarState() & ABS_AUTOHIDE) != 0; }
+
 DirectShellCall::DirectShellCall() noexcept {
     HWND window = nullptr;
     while ((window = FindWindowExW(nullptr, window, kPrimaryClass, nullptr)) != nullptr) {

@@ -33,7 +33,7 @@ C'est un programme natif (C++, Win32, Direct2D), léger (environ 45 Mo de mémoi
 
 1. Fermez toute application qui modifie votre barre des tâches.
 2. Installez [Open-Shell](https://github.com/Open-Shell/Open-Shell-Menu) si ce n'est pas déjà fait (recommandé, pas obligatoire).
-3. Téléchargez `7taskbar-1.1.1-setup.exe` depuis la [page des versions](https://github.com/abdellah2o/7taskbar/releases/latest) et lancez-le.
+3. Téléchargez `7taskbar-1.2.0-setup.exe` depuis la [page des versions](https://github.com/abdellah2o/7taskbar/releases/latest) et lancez-le.
 
 L'installation se fait pour votre compte seulement, sans droits administrateur, dans `%LOCALAPPDATA%\Programs\7taskbar`. Une case propose de lancer 7taskbar à l'ouverture de session. L'application apparaît ensuite dans **Paramètres > Applications > Applications installées**, d'où on la désinstalle : la barre de Windows est rétablie, et l'on choisit de garder ou non ses réglages.
 
@@ -49,7 +49,7 @@ Configuration requise : Windows 11, 64 bits.
 | **Miniatures et aperçu** | Miniatures vivantes au survol ; au survol d'une miniature, seule sa fenêtre reste visible. |
 | **Zone de notification** | Flèche et panneau des icônes cachées, icônes des applications (option), son, réseau, batterie, horloge, « Afficher le bureau » avec aperçu du bureau. |
 | **Apparence** | Verre flouté ou transparent, intensité et opacité réglables, couleur de Windows, d'Open-Shell ou au choix. |
-| **Confort** | Fenêtre Paramètres, démarrage avec Windows, barre cachée pendant les jeux en plein écran, rétablissement automatique de la barre de Windows. |
+| **Confort** | Fenêtre Paramètres, démarrage avec Windows dès l'ouverture de session, barre cachée pendant les jeux en plein écran, fenêtre agrandie jusque sous la barre ramenée au-dessus, rétablissement automatique de la barre de Windows. |
 
 ## Guide
 
@@ -115,7 +115,9 @@ Clic droit sur une zone vide de la barre → **Paramètres…** : tous les régl
 
 ### Démarrage avec Windows
 
-Dans **Paramètres**, groupe *Démarrage*, cochez **Lancer 7taskbar à l'ouverture de session Windows**. La case montre l'état réel, même si le démarrage a été désactivé dans le Gestionnaire des tâches, et la recocher le réactive.
+Dans **Paramètres**, groupe *Démarrage*, cochez **Lancer 7taskbar à l'ouverture de session Windows**. 7taskbar s'inscrit alors comme tâche planifiée « 7taskbar (votre nom de compte) », limitée à votre compte et sans droits administrateur : elle part dès l'ouverture de session, plusieurs secondes avant les programmes du Gestionnaire des tâches (onglet Démarrage), où elle n'apparaît donc pas. La case montre l'état réel, même si la tâche a été désactivée dans le Planificateur de tâches, et la recocher la réactive. Une ancienne inscription (versions 1.1.1 et précédentes) est convertie au lancement suivant.
+
+Au lancement, 7taskbar réserve sa place en bas de l'écran avant tout le reste : les icônes du bureau restent à leur place.
 
 ### Jeux en plein écran
 

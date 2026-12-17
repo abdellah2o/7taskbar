@@ -46,6 +46,19 @@ Placement VisiblePlacement(HWND window) noexcept {
     return result;
 }
 
+// Rang d'une fenêtre dans l'ordre d'empilement (0 : tout devant). Une fenêtre
+// introuvable passe derrière les autres.
+int ZOrderRank(HWND window) noexcept {
+    int rank = 0;
+    for (HWND w = GetTopWindow(nullptr); w && rank < 4096; w = GetWindow(w, GW_HWNDNEXT)) {
+        if (w == window) {
+            return rank;
+        }
+        ++rank;
+    }
+    return 4096;
+}
+
 }  // namespace
 
 PeekWindow::~PeekWindow() {
@@ -121,15 +134,25 @@ void PeekWindow::Show(HWND target, const std::vector<HWND>& others, HWND below) 
             desktop_ = DwmThumbnail(backdrop_, desktop);
         }
 
-        outlines_.clear();
+        // Les plaques sont dessinées de l'arrière vers l'avant, comme les
+        // fenêtres : celle du dessus recouvre les autres de son verre et de son
+        // ombre.
+        std::vector<std::pair<int, Rect>> sheets;
         for (const HWND other : others) {
             if (other != target && !IsIconic(other)) {
                 const Placement placement = VisiblePlacement(other);
                 if (placement.valid) {
-                    outlines_.push_back(local(placement.bounds));
+                    sheets.emplace_back(ZOrderRank(other), local(placement.bounds));
                 }
             }
         }
+        std::stable_sort(sheets.begin(), sheets.end(),
+                         [](const auto& a, const auto& b) { return a.first > b.first; });
+        outlines_.clear();
+        for (const auto& sheet : sheets) {
+            outlines_.push_back(sheet.second);
+        }
+        screenRect_ = local(monitor.rcMonitor);
 
         target_ = target ? DwmThumbnail(overlay_, target) : DwmThumbnail();
         targetRect_ = {};
@@ -201,13 +224,13 @@ void PeekWindow::Paint(int width, int height) noexcept {
                 context->Clear(D2D1::ColorF(0.05f, 0.10f, 0.18f, 1.0f));
             }
         });
+        const auto toF = [](const Rect& r) {
+            return D2D1::RectF(static_cast<float>(r.left), static_cast<float>(r.top),
+                               static_cast<float>(r.right), static_cast<float>(r.bottom));
+        };
         overlaySurface_.Draw(overlay_, width, height, [&](ID2D1DeviceContext* context) {
             for (const Rect& r : outlines_) {
-                PaintGlassOutline(
-                    context,
-                    D2D1::RectF(static_cast<float>(r.left), static_cast<float>(r.top),
-                                static_cast<float>(r.right), static_cast<float>(r.bottom)),
-                    line);
+                PaintGlassOutline(context, toF(r), line, toF(screenRect_));
             }
         });
     } catch (...) {

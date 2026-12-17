@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(7taskbar VERSION 1.1.1 LANGUAGES CXX)
+project(7taskbar VERSION 1.2.0 LANGUAGES CXX)
 
 if(NOT MSVC)
     message(FATAL_ERROR "7taskbar se compile uniquement avec MSVC (Visual Studio 2022).")
@@ -79,10 +79,12 @@ add_executable(7taskbar WIN32
     src/ui/peek_window.cpp
     src/ui/thumbnail_flyout.cpp
     src/ui/popup_menu.cpp
+    src/ui/resize_guard.cpp
     src/ui/settings_window.cpp
     src/7taskbar.manifest
     src/7taskbar.rc)
-target_link_libraries(7taskbar PRIVATE taskbar_render comctl32 comdlg32 iphlpapi oleaut32)
+target_link_libraries(7taskbar PRIVATE taskbar_render comctl32 comdlg32 iphlpapi oleaut32
+    taskschd secur32)
 
 # Surveillance : programme séparé, à côté de 7taskbar.exe, qui restaure la barre
 # native si 7taskbar est arrêté de force.

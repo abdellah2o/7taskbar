@@ -40,8 +40,8 @@ bool Renderer::Draw(HWND window, int width, int height, const BarVisual& visual,
         }
         const float line = LineWidth(visual.dpi);
         const float barHeight = static_cast<float>(height);
-        PaintBarBackground(context, static_cast<float>(width), barHeight, line,
-                           visual.colorization, visual.strength);
+        PaintBarBackground(context, static_cast<float>(width), barHeight, visual.colorization,
+                           visual.strength);
         if (visual.startZoneWidth > 0 && visual.startImage) {
             PaintStartImage(context, visual, height);
         } else if (visual.startZoneWidth > 0) {

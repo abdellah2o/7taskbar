@@ -16,6 +16,7 @@ public:
 
     bool Register(HWND window, UINT callbackMessage) noexcept;
     void Unregister() noexcept;
+    bool registered() const noexcept { return window_ != nullptr; }
     // Oublie l'enregistrement sans prévenir le système (Explorateur redémarré).
     void Forget() noexcept { window_ = nullptr; }
 
