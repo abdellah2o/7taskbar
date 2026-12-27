@@ -72,10 +72,4 @@ private:
 void PaintFlyout(ID2D1DeviceContext* context, const FlyoutVisual& visual, float width,
                  float height, GlowText& text) noexcept;
 
-// Plaque de verre d'une fenêtre pendant l'aperçu (contour, verre et ombre).
-// `screen` : l'écran dans les coordonnées du dessin, auquel les reflets du verre
-// sont attachés.
-void PaintGlassOutline(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float line,
-                       const D2D1_RECT_F& screen) noexcept;
-
 }  // namespace seventaskbar
