@@ -2,12 +2,16 @@
 
 ## Numéro de version
 
-Tout changement de l'application s'accompagne d'une montée de version, **dans la même branche**, sans attendre que l'utilisateur la demande :
+Le numéro change **au moment de publier**, pas à chaque correction. Les changements s'accumulent sur `dev` sans toucher au numéro. Quand l'utilisateur demande de publier, choisir le numéro d'après **le plus gros changement du lot** depuis le dernier tag, sans attendre qu'il le rappelle :
 
 - **X.Y.Z+1** : corrections et petits changements ;
 - **X.Y+1.0** : nouvelles fonctionnalités qui changent vraiment l'application ;
 - **X+1.0.0** : refonte totale de l'application.
 
-Une seule montée par version publiée : si la version en préparation n'a pas encore de tag, on la garde, ou on la relève au niveau supérieur si le nouveau changement le mérite. Une modification de la documentation ou des outils seuls ne change pas la version.
+Dix corrections publiées ensemble donnent donc une seule montée.
 
-À mettre à jour ensemble : `project(... VERSION ...)` dans `CMakeLists.txt`, le nom de l'installateur dans `README.md`, et le script d'installation local s'il existe (`local/installateur/installateur.iss`, non versionné).
+À la publication :
+
+1. commit « Version X.Y.Z » qui met à jour ensemble `project(... VERSION ...)` dans `CMakeLists.txt`, le nom de l'installateur dans `README.md`, et le script d'installation local s'il existe (`local/installateur/installateur.iss`, non versionné) ;
+2. fusion dans `dev` puis `main`, CI verte sur les deux ;
+3. tag `vX.Y.Z` sur `main`, puis release avec l'installateur.
