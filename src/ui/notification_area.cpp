@@ -12,6 +12,7 @@
 #include "shell/journal.h"
 #include "shell/language.h"
 #include "tray/notify_settings_reader.h"
+#include "ui/maximized_refresh.h"
 #include "ui/popup_menu.h"
 
 #include <shellapi.h>
@@ -21,6 +22,10 @@ namespace {
 
 constexpr UINT_PTR kPeekTimerId = 20;
 constexpr UINT_PTR kRevealTimerId = 21;
+// Contrôles des fenêtres déjà agrandies après un démarrage de l'hébergement, un par
+// seconde. Plusieurs : pendant les 5 premières secondes, des questions posées à
+// l'hôte arrivent encore à la barre de Windows (DirectShellCall).
+constexpr int kWindowRefreshes = 8;
 constexpr UINT kRevealPollMs = 150;
 // Sans prise de focus après ce délai, ou au bout de la durée maximale, la barre
 // native est remasquée.
@@ -218,6 +223,7 @@ bool NotificationArea::StartHost(std::wstring_view reason) noexcept {
         }
         tray_ = std::move(host);
         startFailing_ = false;
+        windowRefreshesLeft_ = kWindowRefreshes;
         WriteJournal(std::wstring(L"Hébergement démarré (") + std::wstring(reason) + L")");
         // La barre ne doit pas prendre notre diffusion pour un redémarrage de
         // l'Explorateur.
@@ -323,6 +329,13 @@ void NotificationArea::EnforceHost() noexcept {
     }
     if (tray_ && native) {
         tray_->Place(BarRect());
+    }
+}
+
+void NotificationArea::RefreshWindowsAfterHostStart() noexcept {
+    if (tray_ && windowRefreshesLeft_ > 0) {
+        --windowRefreshesLeft_;
+        RefreshMaximizedWindows();
     }
 }
 
