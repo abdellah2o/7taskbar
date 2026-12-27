@@ -33,6 +33,7 @@
 #include "core/tasks.h"
 #include "core/thumbnail_layout.h"
 #include "core/tray_icons.h"
+#include "core/appbar_protocol.h"
 #include "core/tray_protocol.h"
 #include "core/wallpaper_layout.h"
 
@@ -655,6 +656,32 @@ std::vector<std::byte> TrayBytes(std::uint32_t operation, std::uint32_t window,
     return bytes;
 }
 
+void AppBarProtocolTests() {
+    std::vector<std::byte> bytes(64, std::byte{0});
+    const auto write32 = [&bytes](std::size_t offset, std::uint32_t value) {
+        std::memcpy(bytes.data() + offset, &value, sizeof(value));
+    };
+    write32(0, 40);
+    write32(40, 7);
+    write32(56, 0x60B4);
+    const auto request = ParseAppBarRequest(bytes);
+    Check(request && request->message == 7 && request->process == 0x60B4,
+          "message d'AppBar");
+    Check(!ParseAppBarRequest(std::span(bytes).first(60)), "message d'AppBar tronque");
+    write32(0, 48);
+    Check(!ParseAppBarRequest(bytes), "message d'AppBar d'un autre format");
+
+    Check(HideNativeAutoHide(4, 1, false) == 0 && HideNativeAutoHide(4, 3, false) == 2,
+          "masquage automatique tu, autres drapeaux gardes");
+    Check(HideNativeAutoHide(7, 0x103D6, true) == 0 &&
+              HideNativeAutoHide(0xB, 0x103D6, true) == 0,
+          "barre native masquee non annoncee");
+    Check(HideNativeAutoHide(7, 0x103D6, false) == 0x103D6,
+          "barre masquee d'un autre programme annoncee");
+    Check(HideNativeAutoHide(3, 1, true) == 1 && HideNativeAutoHide(0, 1, true) == 1,
+          "autres messages d'AppBar inchanges");
+}
+
 void TrayProtocolTests() {
     const auto bytes = TrayBytes(0, 0x1234, 7, 0x07, L"Infobulle");
     const auto message = ParseTrayMessage(bytes);
@@ -1047,6 +1074,7 @@ int main() {
     HoverIntentTests();
     ThumbnailLayoutTests();
     FlagTests();
+    AppBarProtocolTests();
     TrayProtocolTests();
     RightZoneTests();
     LanguageTests();

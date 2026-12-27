@@ -19,7 +19,7 @@ Windows 11 n'offre **aucune API publique** pour héberger la zone de notificatio
 ### Détail de l'essai d'hébergement
 Une fenêtre au premier plan, de classe `Shell_TrayWnd`, est trouvée avant la vraie par `FindWindow`. Elle a reçu :
 - l'ajout et le retrait d'une icône de test, en `WM_COPYDATA` : `dwData = 1`, 1 484 octets, signature `0x34753423`, puis le code d'opération ;
-- un appel `SHAppBarMessage`, en `WM_COPYDATA` avec `dwData = 0`.
+- un appel `SHAppBarMessage`, en `WM_COPYDATA` avec `dwData = 0` : 64 octets, identiques en 32 et 64 bits ; en 0 la taille (40), en 4 la fenêtre, en 12 le bord, en 16 le rectangle, en 40 le message `ABM_*`, en 56 le processus appelant. La valeur que rend la fenêtre revient telle quelle à l'appelant (relevé sur un bureau Windows séparé, pour `ABM_GETSTATE`, `ABM_GETAUTOHIDEBAR` et `ABM_GETAUTOHIDEBAREX`).
 
 Chaque message a été retransmis à la vraie barre, et les appels ont réussi chez l'appelant. La fenêtre détruite, `FindWindow` retrouve la vraie barre. **Non essayé :** diffusion de `TaskbarCreated`, notifications, clics sur une icône, applications élevées, durée.
 

@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "appbar/native_taskbar.h"
+#include "core/appbar_protocol.h"
 
 namespace seventaskbar {
 namespace {
@@ -28,6 +29,15 @@ std::wstring ProcessPath(HWND window) {
     CloseHandle(process);
     return ok ? std::wstring(path, length) : std::wstring();
 }
+
+// Une des barres des tâches de Windows (écran principal ou secondaire).
+bool IsNativeTaskbar(HWND window) noexcept {
+    wchar_t name[32] = {};
+    return window && GetClassNameW(window, name, static_cast<int>(std::size(name))) > 0 &&
+           (wcscmp(name, kTrayClass) == 0 || wcscmp(name, L"Shell_SecondaryTrayWnd") == 0);
+}
+
+constexpr ULONG_PTR kCopyDataAppBar = 0;
 constexpr ULONG_PTR kCopyDataNotifyIcon = 1;
 constexpr UINT kForwardTimeoutMs = 3000;
 
@@ -195,6 +205,17 @@ LRESULT TrayHost::OnCopyData(WPARAM wParam, LPARAM lParam) noexcept {
     // a réussi.
     if (accepted) {
         result = TRUE;
+    }
+    if (data && data->dwData == kCopyDataAppBar && data->lpData) {
+        const std::optional<AppBarRequest> request = ParseAppBarRequest(
+            {static_cast<const std::byte*>(data->lpData), data->cbData});
+        DWORD explorer = 0;
+        GetWindowThreadProcessId(native_taskbar::FindNative(), &explorer);
+        // L'Explorateur (et Open-Shell, qui y vit) garde la vraie réponse.
+        if (request && request->process != explorer) {
+            result = HideNativeAutoHide(request->message, result,
+                                        IsNativeTaskbar(reinterpret_cast<HWND>(result)));
+        }
     }
     if (changed && onChange_) {
         try {
