@@ -680,6 +680,11 @@ void AppBarProtocolTests() {
           "barre masquee d'un autre programme annoncee");
     Check(HideNativeAutoHide(3, 1, true) == 1 && HideNativeAutoHide(0, 1, true) == 1,
           "autres messages d'AppBar inchanges");
+
+    Check(KeepsAutoHideGap(1038, 1040), "fenetre agrandie avec 2 px vides");
+    Check(!KeepsAutoHideGap(1040, 1040) && !KeepsAutoHideGap(1039, 1040) &&
+              !KeepsAutoHideGap(1030, 1040) && !KeepsAutoHideGap(1042, 1040),
+          "autres hauteurs laissees telles quelles");
 }
 
 void TrayProtocolTests() {

@@ -58,4 +58,11 @@ constexpr std::intptr_t HideNativeAutoHide(std::uint32_t message, std::intptr_t 
     return result;
 }
 
+// Une fenêtre agrandie dont le contenu s'arrête juste 2 px au-dessus du bas de la
+// zone de travail a gardé la place d'une barre masquée (Chromium :
+// kAutoHideTaskbarThicknessPx, en pixels quelle que soit l'échelle).
+constexpr bool KeepsAutoHideGap(int clientBottom, int workBottom) noexcept {
+    return workBottom - clientBottom == 2;
+}
+
 }  // namespace seventaskbar

@@ -74,6 +74,7 @@ add_executable(7taskbar WIN32
     src/ui/button_tip.cpp
     src/ui/frame_pacer.cpp
     src/ui/jump_menu.cpp
+    src/ui/maximized_refresh.cpp
     src/ui/notification_area.cpp
     src/ui/overflow_window.cpp
     src/ui/peek_window.cpp

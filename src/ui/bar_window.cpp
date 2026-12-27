@@ -1893,6 +1893,9 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
                     Redraw();
                 }
                 RefreshButtons();
+                if (notification_ && active_) {
+                    notification_->RefreshWindowsAfterHostStart();
+                }
             }
             if (notification_ && active_) {
                 notification_->OnTimer(wParam);
