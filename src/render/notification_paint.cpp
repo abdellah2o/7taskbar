@@ -23,149 +23,316 @@ D2D1_RECT_F ToF(const Rect& r) noexcept {
                        static_cast<float>(r.right), static_cast<float>(r.bottom));
 }
 
-// Trace les symboles en blanc ; leur ombre est ajoutée après coup (GlyphLayer).
-struct Pen {
-    ID2D1DeviceContext* context;
-    ID2D1SolidColorBrush* brush;
-    float u;  // une unité indépendante du DPI, en pixels
-    float cx;
-    float cy;
+// Symboles de la zone de notification, redessinés par code d'après ceux de Windows 7
+// (mesures : docs/calibrage-win7.md) : blancs et nets, sur une grille de 16 unités,
+// cernés d'un filet noir à moitié opaque. Les bords droits tombent sur des pixels
+// entiers à toutes les échelles.
+constexpr D2D1_COLOR_F kWhite{1.0f, 1.0f, 1.0f, 1.0f};
+constexpr D2D1_COLOR_F kGray{0.5f, 0.5f, 0.5f, 1.0f};
+constexpr float kRimAlpha = 0.5f;
 
-    D2D1_POINT_2F At(float x, float y, float shift) const noexcept {
-        return D2D1::Point2F(cx + x * u + shift, cy + y * u + shift);
+struct Glyph {
+    ID2D1DeviceContext* context;
+    ID2D1Factory* factory;
+    ID2D1SolidColorBrush* brush;
+    float u;     // une unité, en pixels
+    float line;  // épaisseur du contour : un nombre entier de pixels
+    float x0;    // coin de la grille
+    float y0;
+
+    float X(float x) const noexcept { return x0 + std::round(x * u); }
+    float Y(float y) const noexcept { return y0 + std::round(y * u); }
+    D2D1_POINT_2F At(float x, float y) const noexcept {
+        return D2D1::Point2F(x0 + x * u, y0 + y * u);
     }
-    template <typename Draw>
-    void Shadowed(const Draw& draw) const noexcept {
-        brush->SetColor(White(0.95f));
-        draw(0.0f);
+    void Box(float left, float top, float right, float bottom,
+             const D2D1_COLOR_F& color) const noexcept {
+        brush->SetColor(color);
+        context->FillRectangle(D2D1::RectF(X(left), Y(top), X(right), Y(bottom)), brush);
     }
-    void Fill(float left, float top, float right, float bottom) const noexcept {
-        Shadowed([&](float s) {
-            const D2D1_POINT_2F a = At(left, top, s);
-            const D2D1_POINT_2F b = At(right, bottom, s);
-            context->FillRectangle(D2D1::RectF(a.x, a.y, b.x, b.y), brush);
-        });
+    // Le rectangle et son contour, coins adoucis de `round` filets.
+    void Rim(float left, float top, float right, float bottom, float round) const noexcept {
+        const float radius = round * line;
+        context->FillRoundedRectangle(
+            D2D1::RoundedRect(D2D1::RectF(X(left) - line, Y(top) - line, X(right) + line,
+                                          Y(bottom) + line),
+                              radius, radius),
+            brush);
     }
-    void Line(float x1, float y1, float x2, float y2, float width) const noexcept {
-        Shadowed([&](float s) {
-            context->DrawLine(At(x1, y1, s), At(x2, y2, s), brush, width * u);
-        });
+    // Contour d'un ensemble de formes : dessinées en noir plein sur un calque à
+    // moitié opaque, elles ne se cumulent pas.
+    template <typename Paint>
+    void Outline(const Paint& paint) const noexcept {
+        brush->SetColor(Black(1.0f));
+        context->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), nullptr,
+                                                 D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                                                 D2D1::IdentityMatrix(), kRimAlpha),
+                           nullptr);
+        paint();
+        context->PopLayer();
     }
-    void Polygon(const D2D1_POINT_2F* points, UINT count) const noexcept {
-        ComPtr<ID2D1Factory> factory;
-        context->GetFactory(&factory);
-        Shadowed([&](float s) {
-            ComPtr<ID2D1PathGeometry> path;
-            ComPtr<ID2D1GeometrySink> sink;
-            if (FAILED(factory->CreatePathGeometry(&path)) || FAILED(path->Open(&sink))) {
-                return;
-            }
-            sink->BeginFigure(At(points[0].x, points[0].y, s), D2D1_FIGURE_BEGIN_FILLED);
-            for (UINT i = 1; i < count; ++i) {
-                sink->AddLine(At(points[i].x, points[i].y, s));
-            }
-            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-            if (SUCCEEDED(sink->Close())) {
-                context->FillGeometry(path.Get(), brush);
-            }
-        });
-    }
-    // Arc de cercle ouvert vers la droite ou vers le haut.
-    void Arc(float x, float y, float radius, float fromDegrees, float toDegrees,
-             float width) const noexcept {
-        constexpr int kSteps = 10;
-        float previousX = 0.0f;
-        float previousY = 0.0f;
-        for (int i = 0; i <= kSteps; ++i) {
-            const float angle = (fromDegrees + (toDegrees - fromDegrees) *
-                                                   static_cast<float>(i) / kSteps) *
-                                3.14159265f / 180.0f;
-            const float px = x + radius * std::cos(angle);
-            const float py = y + radius * std::sin(angle);
-            if (i > 0) {
-                Line(previousX, previousY, px, py, width);
-            }
-            previousX = px;
-            previousY = py;
+    ComPtr<ID2D1PathGeometry> Shape(const D2D1_POINT_2F* points, UINT count) const noexcept {
+        ComPtr<ID2D1PathGeometry> path;
+        ComPtr<ID2D1GeometrySink> sink;
+        if (FAILED(factory->CreatePathGeometry(&path)) || FAILED(path->Open(&sink))) {
+            return nullptr;
         }
+        sink->BeginFigure(At(points[0].x, points[0].y), D2D1_FIGURE_BEGIN_FILLED);
+        for (UINT i = 1; i < count; ++i) {
+            sink->AddLine(At(points[i].x, points[i].y));
+        }
+        sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+        return SUCCEEDED(sink->Close()) ? path : nullptr;
+    }
+    // Arc ouvert vers la gauche, d'une hauteur de deux fois `reach`.
+    void Arc(float x, float y, float radius, float reach, float width,
+             const D2D1_COLOR_F& color) const noexcept {
+        ComPtr<ID2D1PathGeometry> path;
+        ComPtr<ID2D1GeometrySink> sink;
+        if (FAILED(factory->CreatePathGeometry(&path)) || FAILED(path->Open(&sink))) {
+            return;
+        }
+        const float dx = std::sqrt(std::max(0.0f, radius * radius - reach * reach));
+        sink->BeginFigure(At(x + dx, y - reach), D2D1_FIGURE_BEGIN_HOLLOW);
+        sink->AddArc(D2D1::ArcSegment(At(x + dx, y + reach),
+                                      D2D1::SizeF(radius * u, radius * u), 0.0f,
+                                      D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+        sink->EndFigure(D2D1_FIGURE_END_OPEN);
+        if (SUCCEEDED(sink->Close())) {
+            brush->SetColor(color);
+            context->DrawGeometry(path.Get(), brush, width * u);
+        }
+    }
+    void Stroke(float x1, float y1, float x2, float y2, float width,
+                const D2D1_COLOR_F& color) const noexcept {
+        brush->SetColor(color);
+        context->DrawLine(At(x1, y1), At(x2, y2), brush, width * u);
+    }
+    void Disc(float x, float y, float radius, const D2D1_COLOR_F& color) const noexcept {
+        brush->SetColor(color);
+        context->FillEllipse(D2D1::Ellipse(At(x, y), radius * u, radius * u), brush);
+    }
+    // Câble qui s'efface vers le bas de la grille.
+    void Cable(float left, float right, float top) const noexcept {
+        Box(left, top, right, 14.0f, kWhite);
+        Box(left, 14.0f, right, 15.0f, White(0.67f));
+        Box(left, 15.0f, right, 16.0f, White(0.41f));
     }
 };
 
-void PaintCross(const Pen& pen) noexcept {
-    pen.brush->SetColor(D2D1::ColorF(0.90f, 0.20f, 0.14f));
-    const auto line = [&pen](float x1, float y1, float x2, float y2) {
-        pen.context->DrawLine(pen.At(x1, y1, 0.0f), pen.At(x2, y2, 0.0f), pen.brush,
-                              1.6f * pen.u);
-    };
-    line(1.5f, 1.5f, 7.0f, 7.0f);
-    line(7.0f, 1.5f, 1.5f, 7.0f);
-}
-
-void PaintVolume(const Pen& pen, const SystemStatus& status) noexcept {
-    const D2D1_POINT_2F speaker[] = {{-7.0f, -2.5f}, {-4.0f, -2.5f}, {0.0f, -6.5f},
-                                     {0.0f, 6.5f},   {-4.0f, 2.5f},  {-7.0f, 2.5f}};
-    pen.Polygon(speaker, static_cast<UINT>(std::size(speaker)));
-    if (status.muted || !status.hasAudio) {
-        PaintCross(pen);
+void PaintVolume(const Glyph& g, const SystemStatus& status) noexcept {
+    const bool silent = status.muted || !status.hasAudio;
+    // Zéro à trois ondes selon le niveau. Le haut-parleur se recentre quand il y a
+    // moins d'ondes.
+    const int waves =
+        silent || status.volume == 0 ? 0 : 1 + std::min(2, status.volume * 3 / 101);
+    Glyph s = g;
+    if (!silent && waves < 2) {
+        s.x0 += std::round((waves == 0 ? 4.0f : 2.0f) * g.u);
+    }
+    const D2D1_POINT_2F points[] = {{1.0f, 5.0f},  {3.0f, 5.0f},   {7.0f, 1.0f},
+                                    {7.0f, 15.0f}, {3.0f, 11.0f}, {1.0f, 11.0f}};
+    const ComPtr<ID2D1PathGeometry> speaker =
+        s.Shape(points, static_cast<UINT>(std::size(points)));
+    if (!speaker) {
         return;
     }
-    // Une à trois ondes selon le niveau.
-    const int waves = status.volume == 0 ? 0 : 1 + std::min(2, status.volume * 3 / 101);
-    for (int i = 0; i < waves; ++i) {
-        pen.Arc(0.0f, 0.0f, 2.8f + 2.4f * static_cast<float>(i), -45.0f, 45.0f, 0.9f);
-    }
-}
+    ComPtr<ID2D1StrokeStyle> round;
+    g.factory->CreateStrokeStyle(
+        D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
+                                    D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND),
+        nullptr, 0, &round);
+    s.Outline([&] {
+        g.context->FillGeometry(speaker.Get(), g.brush);
+        g.context->DrawGeometry(speaker.Get(), g.brush, 2.0f * g.line, round.Get());
+    });
+    g.brush->SetColor(kWhite);
+    g.context->FillGeometry(speaker.Get(), g.brush);
+    s.Box(2.0f, 5.0f, 3.0f, 11.0f, kGray);
 
-void PaintNetwork(const Pen& pen, NetworkKind kind) noexcept {
-    if (kind == NetworkKind::Wireless) {
-        for (int i = 0; i < 5; ++i) {
-            const float x = -7.0f + 3.0f * static_cast<float>(i);
-            pen.Fill(x, 3.0f - 2.2f * static_cast<float>(i), x + 1.6f, 6.0f);
+    if (silent) {
+        // Pastille rouge : sens interdit (son coupé) ou croix (aucune sortie).
+        s.Disc(11.0f, 11.0f, 5.0f, D2D1::ColorF(0.42f, 0.0f, 0.0f, 0.55f));
+        s.Disc(11.0f, 11.0f, 4.5f, D2D1::ColorF(0.96f, 0.08f, 0.05f));
+        if (status.muted && status.hasAudio) {
+            s.Disc(11.0f, 11.0f, 2.9f, kWhite);
+            s.Stroke(8.6f, 8.6f, 13.4f, 13.4f, 1.5f, D2D1::ColorF(0.93f, 0.02f, 0.02f));
+        } else {
+            s.Stroke(9.0f, 9.0f, 13.0f, 13.0f, 1.6f, kWhite);
+            s.Stroke(13.0f, 9.0f, 9.0f, 13.0f, 1.6f, kWhite);
         }
         return;
     }
-    // Écran sur pied, relié par un câble.
-    pen.Line(-6.5f, -5.5f, 4.5f, -5.5f, 1.0f);
-    pen.Line(-6.5f, 2.5f, 4.5f, 2.5f, 1.0f);
-    pen.Line(-6.0f, -5.5f, -6.0f, 2.5f, 1.0f);
-    pen.Line(4.0f, -5.5f, 4.0f, 2.5f, 1.0f);
-    pen.Fill(-1.75f, 2.5f, -0.25f, 5.0f);
-    pen.Fill(-4.5f, 5.0f, 2.5f, 6.1f);
-    pen.Line(6.5f, -1.0f, 6.5f, 6.0f, 1.0f);
-    pen.Fill(5.25f, -3.25f, 7.75f, -0.75f);
-    if (kind == NetworkKind::None) {
-        PaintCross(pen);
+    // Ondes : un arc blanc, doublé d'un arc sombre du côté extérieur. À trois ondes,
+    // la première n'est qu'un point contre le haut-parleur.
+    const float shift = waves == 2 ? -1.0f : 0.0f;
+    if (waves == 3) {
+        s.Box(8.0f, 7.0f, 9.0f, 9.0f, White(0.64f));
+        s.Box(9.0f, 7.0f, 10.0f, 9.0f, Black(0.36f));
+    }
+    const auto wave = [&](float radius, float reach) {
+        s.Arc(8.2f + shift, 8.0f, radius + 1.0f, reach + 0.7f, 1.0f, Black(kRimAlpha));
+        s.Arc(8.2f + shift, 8.0f, radius, reach, 1.15f, White(0.94f));
+    };
+    if (waves >= 1) {
+        wave(3.4f, 2.8f);
+    }
+    if (waves >= 2) {
+        wave(6.25f, 4.8f);
     }
 }
 
-void PaintBattery(const Pen& pen, const SystemStatus& status) noexcept {
-    pen.Line(-4.0f, -5.0f, 4.0f, -5.0f, 0.9f);
-    pen.Line(-4.0f, 7.0f, 4.0f, 7.0f, 0.9f);
-    pen.Line(-3.5f, -5.0f, -3.5f, 7.0f, 0.9f);
-    pen.Line(3.5f, -5.0f, 3.5f, 7.0f, 0.9f);
-    pen.Fill(-1.5f, -7.0f, 1.5f, -5.0f);
+void PaintWireless(const Glyph& g) noexcept {
+    const auto bars = [&g](const auto& paint) {
+        for (int i = 0; i < 5; ++i) {
+            const float x = 1.0f + 3.0f * static_cast<float>(i);
+            paint(x, 11.0f - 2.0f * static_cast<float>(i), x + 2.0f, 13.0f);
+        }
+    };
+    g.Outline([&] {
+        bars([&g](float l, float t, float r, float b) { g.Rim(l, t, r, b, 0.0f); });
+    });
+    bars([&g](float l, float t, float r, float b) { g.Box(l, t, r, b, kWhite); });
+}
+
+// Écran sur pied, une prise de câble devant.
+void PaintWired(const Glyph& g, bool connected) noexcept {
+    g.Outline([&g] {
+        g.Rim(5.0f, 3.0f, 15.0f, 13.0f, 1.4f);
+        g.Rim(5.0f, 14.0f, 13.0f, 15.0f, 1.4f);
+        // La dalle est plus transparente que le contour.
+        g.context->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+        g.Box(5.0f, 4.0f, 14.0f, 12.0f, Black(0.6f));
+        g.context->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+    });
+    g.Box(5.0f, 3.0f, 15.0f, 4.0f, kWhite);
+    g.Box(14.0f, 4.0f, 15.0f, 12.0f, kWhite);
+    g.Box(4.0f, 12.0f, 15.0f, 13.0f, kWhite);
+    g.Box(8.0f, 13.0f, 10.0f, 14.0f, kWhite);
+    g.Box(5.0f, 14.0f, 13.0f, 15.0f, kWhite);
+    // Reflet de la dalle, coupé en biais.
+    const D2D1_GRADIENT_STOP sheen[] = {
+        {0.10f, White(0.40f)}, {0.30f, White(0.243f)}, {0.50f, White(0.157f)},
+        {0.70f, White(0.11f)}, {0.90f, White(0.06f)},
+    };
+    const D2D1_POINT_2F corner[] = {{5.0f, 4.0f}, {14.0f, 4.0f}, {14.0f, 6.2f}, {5.0f, 9.2f}};
+    const auto shape = g.Shape(corner, static_cast<UINT>(std::size(corner)));
+    if (const auto light = VerticalGradient(g.context, g.Y(4.0f), g.Y(9.0f), sheen);
+        light && shape) {
+        g.context->FillGeometry(shape.Get(), light.Get());
+    }
+
+    g.Outline([&g] {
+        g.Rim(1.0f, 2.0f, 6.0f, 7.0f, 1.4f);
+        g.Rim(3.0f, 1.0f, 4.0f, 2.0f, 1.4f);
+        g.Rim(3.0f, 7.0f, 4.0f, 15.0f, 0.0f);
+    });
+    g.Box(1.0f, 2.0f, 6.0f, 7.0f, kWhite);
+    g.Box(2.0f, 2.0f, 5.0f, 6.0f, kGray);
+    g.Box(3.0f, 1.0f, 4.0f, 5.0f, kWhite);
+    g.Box(3.0f, 7.0f, 4.0f, 9.0f, kGray);
+    g.Cable(3.0f, 4.0f, 9.0f);
+
+    if (!connected) {
+        const D2D1_COLOR_F red = D2D1::ColorF(0.918f, 0.008f, 0.008f);
+        g.Stroke(7.2f, 7.2f, 15.8f, 15.8f, 1.8f, red);
+        g.Stroke(15.8f, 7.2f, 7.2f, 15.8f, 1.8f, red);
+    }
+}
+
+void PaintBattery(const Glyph& g, const SystemStatus& status) noexcept {
+    g.Outline([&g] {
+        g.Rim(1.0f, 3.0f, 10.0f, 14.0f, 1.0f);
+        g.Rim(2.0f, 2.0f, 9.0f, 15.0f, 1.0f);
+        g.Rim(4.0f, 1.0f, 7.0f, 2.0f, 1.0f);
+    });
+    g.Box(4.0f, 1.0f, 7.0f, 2.0f, kWhite);
+    g.Box(2.0f, 2.0f, 9.0f, 3.0f, kWhite);
+    g.Box(1.0f, 3.0f, 2.0f, 14.0f, kWhite);
+    g.Box(9.0f, 3.0f, 10.0f, 14.0f, kWhite);
+    g.Box(2.0f, 14.0f, 9.0f, 15.0f, kWhite);
     const float level = static_cast<float>(std::clamp(status.battery, 0, 100)) / 100.0f;
-    pen.Fill(-2.0f, 5.8f - 9.6f * level, 2.0f, 5.8f);
-    if (status.charging) {
-        const D2D1_POINT_2F bolt[] = {{5.5f, -6.0f}, {2.0f, 1.0f},  {4.5f, 1.0f},
-                                      {3.0f, 7.0f},  {8.0f, -1.0f}, {5.5f, -1.0f},
-                                      {8.0f, -6.0f}};
-        pen.Polygon(bolt, static_cast<UINT>(std::size(bolt)));
+    if (level > 0.0f) {
+        g.Box(3.0f, 13.0f - std::max(1.0f, 9.0f * level), 8.0f, 13.0f, kWhite);
     }
+    if (!status.charging) {
+        return;
+    }
+    // Sur secteur : une prise et son câble, devant la batterie.
+    g.Outline([&g] {
+        g.Rim(8.0f, 1.0f, 9.0f, 4.0f, 0.0f);
+        g.Rim(11.0f, 1.0f, 12.0f, 4.0f, 0.0f);
+        g.Rim(6.0f, 4.0f, 14.0f, 5.0f, 1.0f);
+        g.Rim(7.0f, 5.0f, 13.0f, 9.0f, 1.4f);
+        g.Rim(9.0f, 9.0f, 11.0f, 15.0f, 0.0f);
+    });
+    g.Box(8.0f, 1.0f, 9.0f, 4.0f, kWhite);
+    g.Box(11.0f, 1.0f, 12.0f, 4.0f, kWhite);
+    g.brush->SetColor(kWhite);
+    g.context->FillRoundedRectangle(
+        D2D1::RoundedRect(D2D1::RectF(g.X(7.0f), g.Y(5.0f), g.X(13.0f), g.Y(10.0f)),
+                          1.6f * g.u, 1.6f * g.u),
+        g.brush);
+    g.Box(6.0f, 4.0f, 14.0f, 5.0f, kWhite);
+    g.Box(7.0f, 5.0f, 13.0f, 6.0f, kGray);
+    g.Box(9.0f, 10.0f, 11.0f, 11.0f, kGray);
+    g.Cable(9.0f, 11.0f, 11.0f);
 }
 
-// Halo sombre et diffus autour des symboles blancs, comme sur la barre de
-// Windows 7 : les symboles sont tracés dans une liste de commandes, leur
-// silhouette est largement floutée et peinte en dessous, assez légère pour ne
-// pas ressortir de la barre.
+// Flèche : un petit triangle en escalier net, du blanc au gris bleuté, cerné d'une
+// ombre plus dense en dessous. Dessinée ligne de pixels par ligne de pixels.
+void PaintArrow(ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush, float centerX,
+                float top, float u) noexcept {
+    const auto span = [&](float y, float half, const D2D1_COLOR_F& color) {
+        if (half < 0.0f) {
+            return;
+        }
+        brush->SetColor(color);
+        context->FillRectangle(
+            D2D1::RectF(centerX - half, top + y, centerX + half + 1.0f, top + y + 1.0f), brush);
+    };
+    const int rows = static_cast<int>(std::lround(4.0f * u));
+    for (int row = -1; row < rows; ++row) {
+        const auto half = static_cast<float>(row);
+        const auto y = static_cast<float>(row);
+        for (const float side : {-1.0f, 1.0f}) {
+            for (const float away : {1.0f, 2.0f}) {
+                const float x = centerX + side * (half + away);
+                if (half + away == 0.0f && side > 0.0f) {
+                    continue;  // la pointe : un seul pixel au milieu
+                }
+                brush->SetColor(Black(away == 1.0f ? 0.24f : 0.13f));
+                context->FillRectangle(D2D1::RectF(x, top + y, x + 1.0f, top + y + 1.0f),
+                                       brush);
+            }
+        }
+        const float t = rows > 1 ? static_cast<float>(row) / static_cast<float>(rows - 1) : 0.0f;
+        // 255 en haut, 250, 229 puis 212 en bas, un peu plus bleu à mesure.
+        const float shade = 1.0f - 0.17f * std::pow(std::max(t, 0.0f), 1.5f);
+        span(y, half, D2D1::ColorF(shade, shade + 0.02f * t, shade + 0.045f * t));
+    }
+    const float base = static_cast<float>(rows);
+    span(base, base, Black(0.19f));
+    span(base, base - 1.0f, Black(0.27f));
+    span(base, base - 2.0f, Black(0.17f));
+    span(base + 1.0f, base - 1.0f, Black(0.10f));
+}
+
+// Halo sombre et diffus sous un symbole survolé ou enfoncé : le symbole est tracé
+// dans une liste de commandes, sa silhouette floutée est peinte en dessous. Au repos,
+// comme sous Windows 7, le symbole n'a que son contour net.
 constexpr float kGlyphShadowSigma = 1.6f;  // unités
 constexpr float kGlyphShadowAlpha = 0.85f;
 
-// `passes` : nombre de couches d'ombre (2 : halo renforcé, flèche enfoncée).
+// `passes` : nombre de couches d'ombre dense (flèche enfoncée).
 // `hover` : force d'un halo noir supplémentaire, très léger et diffus (survol).
 template <typename Paint>
 void PaintWithHalo(ID2D1DeviceContext* context, float u, const Paint& paint,
-                   int passes = 1, float hover = 0.0f) noexcept {
+                   int passes, float hover) noexcept {
+    if (passes == 0 && hover <= 0.0f) {
+        paint();
+        return;
+    }
     ComPtr<ID2D1CommandList> glyphs;
     ComPtr<ID2D1Image> previous;
     ComPtr<ID2D1Effect> shadow;
@@ -433,7 +600,9 @@ void PaintNotificationArea(ID2D1DeviceContext* context, const NotificationVisual
     const float line = LineWidth(dpi);
     const float u = static_cast<float>(dpi) / 96.0f;
     ComPtr<ID2D1SolidColorBrush> brush;
-    if (FAILED(context->CreateSolidColorBrush(White(1.0f), &brush))) {
+    ComPtr<ID2D1Factory> factory;
+    context->GetFactory(&factory);
+    if (!factory || FAILED(context->CreateSolidColorBrush(White(1.0f), &brush))) {
         return;
     }
     for (const ZoneItemVisual& v : visual.items) {
@@ -462,32 +631,43 @@ void PaintNotificationArea(ID2D1DeviceContext* context, const NotificationVisual
             // Icônes et horloge : case gravée, comme sous Windows 7.
             DrawEngravedHover(context, box, line, u, EngravedShape::Slot, 1.0f, v.pressed);
         }
-        // La flèche est centrée sur son bouton, un pixel sous le milieu.
-        const float arrowShift = v.item.kind == ZoneKind::Arrow ? std::round(u) : 0.0f;
-        const Pen pen{context, brush.Get(), u, std::floor((box.left + box.right) * 0.5f),
-                      std::floor((box.top + box.bottom) * 0.5f) + arrowShift};
+        const float centerX = std::floor((box.left + box.right) * 0.5f);
+        const float centerY = std::floor((box.top + box.bottom) * 0.5f);
         switch (v.item.kind) {
             case ZoneKind::Arrow:
                 PaintWithHalo(
                     context, u,
-                    [&pen] {
-                        const D2D1_POINT_2F up[] = {
-                            {0.0f, -2.4f}, {3.7f, 2.0f}, {-3.7f, 2.0f}};
-                        pen.Polygon(up, static_cast<UINT>(std::size(up)));
+                    [&] {
+                        PaintArrow(context, brush.Get(), centerX - 1.0f,
+                                   centerY - std::round(u), u);
                     },
-                    v.pressed ? 2 : 1);  // enfoncée : halo noir renforcé
+                    v.pressed ? 1 : 0, 0.0f);  // enfoncée : halo noir
                 break;
-            case ZoneKind::SystemIcon:
-                PaintWithHalo(context, u, [&pen, &v, &visual] {
-                    if (v.system == SystemIconKind::Volume) {
-                        PaintVolume(pen, visual.status);
-                    } else if (v.system == SystemIconKind::Network) {
-                        PaintNetwork(pen, visual.status.network);
-                    } else {
-                        PaintBattery(pen, visual.status);
-                    }
-                }, 1, v.hover ? 1.0f : 0.0f);
+            case ZoneKind::SystemIcon: {
+                // Grille de 16 unités, une unité sous le milieu de la barre.
+                const Glyph glyph{context,
+                                  factory.Get(),
+                                  brush.Get(),
+                                  u,
+                                  std::max(1.0f, std::floor(u)),
+                                  centerX - std::round(8.0f * u),
+                                  centerY - std::round(7.0f * u)};
+                PaintWithHalo(
+                    context, u,
+                    [&] {
+                        if (v.system == SystemIconKind::Volume) {
+                            PaintVolume(glyph, visual.status);
+                        } else if (v.system == SystemIconKind::Battery) {
+                            PaintBattery(glyph, visual.status);
+                        } else if (visual.status.network == NetworkKind::Wireless) {
+                            PaintWireless(glyph);
+                        } else {
+                            PaintWired(glyph, visual.status.network == NetworkKind::Wired);
+                        }
+                    },
+                    0, v.hover ? 1.0f : 0.0f);
                 break;
+            }
             case ZoneKind::Clock: {
                 const float middle = std::floor((box.top + box.bottom) * 0.5f);
                 const float row = 16.0f * u;
