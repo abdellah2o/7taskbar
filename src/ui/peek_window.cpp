@@ -5,14 +5,14 @@
 #include <algorithm>
 
 #include "app_ids.h"
-#include "render/flyout_paint.h"
 #include "render/metrics.h"
 
 namespace seventaskbar {
 namespace {
 
 constexpr UINT_PTR kFadeTimerId = 1;
-constexpr float kFadeMs = 150.0f;
+// Mesuré sous Windows 7 : environ 200 ms, à l'apparition comme à la disparition.
+constexpr float kFadeMs = 200.0f;
 
 struct Placement {
     RECT bounds{};  // contour visible de la fenêtre, en coordonnées d'écran
@@ -101,7 +101,7 @@ bool PeekWindow::Create(HINSTANCE instance) noexcept {
 
 void PeekWindow::Show(HWND target, const std::vector<HWND>& others, HWND below) noexcept {
     if (!backdrop_ || !overlay_ || (target && !IsWindow(target))) {
-        Hide();
+        HideNow();
         return;
     }
     MONITORINFO monitor{};
@@ -137,20 +137,30 @@ void PeekWindow::Show(HWND target, const std::vector<HWND>& others, HWND below) 
         // Les plaques sont dessinées de l'arrière vers l'avant, comme les
         // fenêtres : celle du dessus recouvre les autres de son verre et de son
         // ombre.
-        std::vector<std::pair<int, Rect>> sheets;
+        const auto toF = [](const Rect& r) {
+            return D2D1::RectF(static_cast<float>(r.left), static_cast<float>(r.top),
+                               static_cast<float>(r.right), static_cast<float>(r.bottom));
+        };
+        const HWND foreground = GetForegroundWindow();
+        const HWND active = foreground ? GetAncestor(foreground, GA_ROOTOWNER) : nullptr;
+        std::vector<std::pair<int, PeekSheet>> sheets;
         for (const HWND other : others) {
             if (other != target && !IsIconic(other)) {
                 const Placement placement = VisiblePlacement(other);
                 if (placement.valid) {
-                    sheets.emplace_back(ZOrderRank(other), local(placement.bounds));
+                    PeekSheet sheet;
+                    sheet.rect = toF(local(placement.bounds));
+                    sheet.active = other == foreground || other == active;
+                    sheet.maximized = IsZoomed(other) != FALSE;
+                    sheets.emplace_back(ZOrderRank(other), sheet);
                 }
             }
         }
         std::stable_sort(sheets.begin(), sheets.end(),
                          [](const auto& a, const auto& b) { return a.first > b.first; });
-        outlines_.clear();
+        sheets_.clear();
         for (const auto& sheet : sheets) {
-            outlines_.push_back(sheet.second);
+            sheets_.push_back(sheet.second);
         }
         screenRect_ = local(monitor.rcMonitor);
 
@@ -173,28 +183,46 @@ void PeekWindow::Show(HWND target, const std::vector<HWND>& others, HWND below) 
             }
         }
     } catch (...) {
-        Hide();
+        HideNow();
         return;
     }
 
+    const bool appearing = !visible_ || closing_;
     if (!visible_) {
-        visible_ = true;
-        shownAt_ = GetTickCount64();
-        SetTimer(overlay_, kFadeTimerId, 15, nullptr);
+        progress_ = 0.0f;
     }
+    visible_ = true;
+    closing_ = false;
+    // Avant de montrer les fenêtres : pas d'image déjà opaque.
+    ApplyOpacity();
     SetWindowPos(overlay_, below, area.left, area.top, width, height,
                  SWP_NOACTIVATE | SWP_SHOWWINDOW);
     SetWindowPos(backdrop_, overlay_, area.left, area.top, width, height,
                  SWP_NOACTIVATE | SWP_SHOWWINDOW);
     Paint(width, height);
     ApplyOpacity();
+    if (appearing) {
+        // Une fois l'image prête : la préparer peut durer presque autant que le
+        // fondu, qui passerait inaperçu.
+        StartFade();
+    }
 }
 
 void PeekWindow::Hide() noexcept {
+    if (!visible_ || closing_) {
+        return;
+    }
+    closing_ = true;
+    StartFade();
+}
+
+void PeekWindow::HideNow() noexcept {
     if (!visible_) {
         return;
     }
     visible_ = false;
+    closing_ = false;
+    progress_ = 0.0f;
     KillTimer(overlay_, kFadeTimerId);
     ShowWindow(overlay_, SW_HIDE);
     ShowWindow(backdrop_, SW_HIDE);
@@ -205,14 +233,34 @@ void PeekWindow::Hide() noexcept {
     backdropSurface_.Discard();
 }
 
-void PeekWindow::ApplyOpacity() noexcept {
-    const float progress =
-        std::min(1.0f, static_cast<float>(GetTickCount64() - shownAt_) / kFadeMs);
-    desktop_.Show(desktopRect_, progress, hasDesktopSource_ ? &desktopSource_ : nullptr);
-    target_.Show(targetRect_, 1.0f);
-    if (progress >= 1.0f) {
+void PeekWindow::StartFade() noexcept {
+    steppedAt_ = GetTickCount64();
+    SetTimer(overlay_, kFadeTimerId, 15, nullptr);
+}
+
+void PeekWindow::StepFade() noexcept {
+    const ULONGLONG now = GetTickCount64();
+    const float step = static_cast<float>(now - steppedAt_) / kFadeMs;
+    steppedAt_ = now;
+    progress_ = std::clamp(progress_ + (closing_ ? -step : step), 0.0f, 1.0f);
+    if (closing_ && progress_ <= 0.0f) {
+        HideNow();
+        return;
+    }
+    ApplyOpacity();
+    if (!closing_ && progress_ >= 1.0f) {
         KillTimer(overlay_, kFadeTimerId);
     }
+}
+
+void PeekWindow::ApplyOpacity() noexcept {
+    desktop_.Show(desktopRect_, progress_, hasDesktopSource_ ? &desktopSource_ : nullptr);
+    // La fenêtre visée est souvent déjà à l'écran : elle arrive plus vite que le
+    // bureau, sinon elle pâlirait à mi-course.
+    const float rest = 1.0f - progress_;
+    target_.Show(targetRect_, 1.0f - rest * rest);
+    backdropSurface_.SetOpacity(progress_);
+    overlaySurface_.SetOpacity(progress_);
 }
 
 void PeekWindow::Paint(int width, int height) noexcept {
@@ -229,9 +277,7 @@ void PeekWindow::Paint(int width, int height) noexcept {
                                static_cast<float>(r.right), static_cast<float>(r.bottom));
         };
         overlaySurface_.Draw(overlay_, width, height, [&](ID2D1DeviceContext* context) {
-            for (const Rect& r : outlines_) {
-                PaintGlassOutline(context, toF(r), line, toF(screenRect_));
-            }
+            PaintPeekGlass(context, sheets_, line, toF(screenRect_));
         });
     } catch (...) {
     }
@@ -245,7 +291,7 @@ LRESULT CALLBACK PeekWindow::WindowProc(HWND window, UINT message, WPARAM wParam
             return MA_NOACTIVATE;
         case WM_TIMER:
             if (self) {
-                self->ApplyOpacity();
+                self->StepFade();
             }
             return 0;
         case WM_PAINT:

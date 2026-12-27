@@ -4,6 +4,7 @@
 
 #include <vector>
 
+#include "render/peek_paint.h"
 #include "render/surface.h"
 #include "ui/dwm_thumbnail.h"
 
@@ -28,13 +29,17 @@ public:
     // sous `below` pour ne pas le recouvrir. Sans cible (nullptr), il montre le
     // bureau.
     void Show(HWND target, const std::vector<HWND>& others, HWND below) noexcept;
+    // Disparaît en fondu, comme sous Windows 7.
     void Hide() noexcept;
 
 private:
+    void HideNow() noexcept;
     static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
                                        LPARAM lParam) noexcept;
     HWND CreateLayer(HINSTANCE instance) noexcept;
     void Paint(int width, int height) noexcept;
+    void StartFade() noexcept;
+    void StepFade() noexcept;
     void ApplyOpacity() noexcept;
 
     HWND backdrop_ = nullptr;
@@ -47,10 +52,12 @@ private:
     Rect desktopSource_;  // zone de travail, en coordonnées de la fenêtre du bureau
     bool hasDesktopSource_ = false;
     Rect targetRect_;
-    std::vector<Rect> outlines_;  // de l'arrière vers l'avant
-    Rect screenRect_;             // l'écran, en coordonnées de l'aperçu
-    ULONGLONG shownAt_ = 0;
+    std::vector<PeekSheet> sheets_;  // de l'arrière vers l'avant
+    Rect screenRect_;                // l'écran, en coordonnées de l'aperçu
+    float progress_ = 0.0f;          // fondu : 0 invisible, 1 en place
+    ULONGLONG steppedAt_ = 0;
     bool visible_ = false;
+    bool closing_ = false;
 };
 
 }  // namespace seventaskbar

@@ -40,6 +40,7 @@ add_library(taskbar_render STATIC
     src/render/jump_menu_paint.cpp
     src/render/notification_paint.cpp
     src/render/orb.cpp
+    src/render/peek_paint.cpp
     src/render/surface.cpp
     src/shell/accent.cpp
     src/shell/icons.cpp)

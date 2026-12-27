@@ -74,6 +74,7 @@ void CompositionSurface::Discard() noexcept {
         compositionTarget_->SetRoot(nullptr);
     }
     visual_.Reset();
+    effect_.Reset();
     compositionTarget_.Reset();
     if (device_ && device_->composition) {
         device_->composition->Commit();
@@ -115,10 +116,28 @@ bool CompositionSurface::CreateDevice(HWND window, int width, int height) noexce
         return false;
     }
 
+    if (opacity_ < 1.0f) {
+        SetOpacity(opacity_);
+    }
     ++generation_;
     width_ = width;
     height_ = height;
     return CreateTargetBitmap();
+}
+
+void CompositionSurface::SetOpacity(float opacity) noexcept {
+    opacity_ = opacity;
+    if (!visual_ || !device_) {
+        return;  // appliquée à la création
+    }
+    IDCompositionDevice* composition = device_->composition.Get();
+    if (!effect_ && (FAILED(composition->CreateEffectGroup(&effect_)) ||
+                     FAILED(visual_->SetEffect(effect_.Get())))) {
+        effect_.Reset();
+        return;
+    }
+    effect_->SetOpacity(opacity);
+    composition->Commit();
 }
 
 bool CompositionSurface::CreateTargetBitmap() noexcept {
