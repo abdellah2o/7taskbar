@@ -707,6 +707,48 @@ int RunIco(int argc, wchar_t** argv) {
     return written ? 0 : 1;
 }
 
+// Rend `paint` hors écran sur un fond uni et l'enregistre.
+template <typename Paint>
+bool RenderOffscreen(const wchar_t* output, int width, int height, const D2D1_COLOR_F& back,
+                     const Paint& paint) {
+    ComPtr<ID3D11Device> d3d;
+    ComPtr<IDXGIDevice> dxgi;
+    ComPtr<ID2D1Device> device;
+    ComPtr<ID2D1DeviceContext> context;
+    if (width <= 0 || height <= 0 ||
+        FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr,
+                                 D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
+                                 D3D11_SDK_VERSION, &d3d, nullptr, nullptr)) ||
+        FAILED(d3d.As(&dxgi)) || FAILED(D2D1CreateDevice(dxgi.Get(), nullptr, &device)) ||
+        FAILED(device->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &context))) {
+        return false;
+    }
+    const D2D1_PIXEL_FORMAT format =
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
+    const D2D1_SIZE_U size = D2D1::SizeU(static_cast<UINT>(width), static_cast<UINT>(height));
+    ComPtr<ID2D1Bitmap1> target;
+    ComPtr<ID2D1Bitmap1> readback;
+    if (FAILED(context->CreateBitmap(
+            size, nullptr, 0, D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, format),
+            &target)) ||
+        FAILED(context->CreateBitmap(
+            size, nullptr, 0,
+            D2D1::BitmapProperties1(
+                D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, format),
+            &readback))) {
+        return false;
+    }
+    context->SetTarget(target.Get());
+    context->BeginDraw();
+    context->Clear(back);
+    paint(context.Get());
+    if (FAILED(context->EndDraw()) ||
+        FAILED(readback->CopyFromBitmap(nullptr, target.Get(), nullptr))) {
+        return false;
+    }
+    return SavePng(readback.Get(), size, output);
+}
+
 // render_preview --apercu <sortie.png> <largeur> <hauteur> <gris 0-255>
 //                <gauche,haut,droite,bas,a|i|m>... : plaques de l'aperçu (active,
 // inactive, maximisée), de l'arrière vers l'avant, sur un fond uni. Deux rendus, sur
@@ -731,44 +773,80 @@ int RunPeek(int argc, wchar_t** argv) {
         sheet.maximized = kind == L'm';
         sheets.push_back(sheet);
     }
-    ComPtr<ID3D11Device> d3d;
-    ComPtr<IDXGIDevice> dxgi;
-    ComPtr<ID2D1Device> device;
-    ComPtr<ID2D1DeviceContext> context;
-    if (width <= 0 || height <= 0 ||
-        FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr,
-                                 D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
-                                 D3D11_SDK_VERSION, &d3d, nullptr, nullptr)) ||
-        FAILED(d3d.As(&dxgi)) || FAILED(D2D1CreateDevice(dxgi.Get(), nullptr, &device)) ||
-        FAILED(device->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &context))) {
-        return 1;
+    const bool done = RenderOffscreen(
+        argv[2], width, height, D2D1::ColorF(gray, gray, gray), [&](ID2D1DeviceContext* context) {
+            PaintPeekGlass(context, sheets, 1.0f,
+                           D2D1::RectF(0.0f, 0.0f, static_cast<float>(width),
+                                       static_cast<float>(height)));
+        });
+    return done ? 0 : 1;
+}
+
+// render_preview --symboles <sortie.png> <ppp> [couleur RRVVBB] : la flèche et chaque
+// état des indicateurs de la zone de notification, une case de 24 unités chacun.
+int RunSymbols(int argc, wchar_t** argv) {
+    if (argc < 4) {
+        return 2;
     }
-    const D2D1_PIXEL_FORMAT format =
-        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
-    const D2D1_SIZE_U size = D2D1::SizeU(static_cast<UINT>(width), static_cast<UINT>(height));
-    ComPtr<ID2D1Bitmap1> target;
-    ComPtr<ID2D1Bitmap1> readback;
-    if (FAILED(context->CreateBitmap(
-            size, nullptr, 0, D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, format),
-            &target)) ||
-        FAILED(context->CreateBitmap(
-            size, nullptr, 0,
-            D2D1::BitmapProperties1(
-                D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, format),
-            &readback))) {
-        return 1;
+    const int dpi = static_cast<int>(std::wcstol(argv[3], nullptr, 10));
+    const auto back = static_cast<UINT32>(argc > 4 ? std::wcstoul(argv[4], nullptr, 16) : 0x144A80);
+    struct State {
+        ZoneKind kind = ZoneKind::SystemIcon;
+        SystemIconKind system = SystemIconKind::Network;
+        SystemStatus status;
+    };
+    std::vector<State> states;
+    states.push_back({ZoneKind::Arrow, SystemIconKind::Network, {}});
+    const auto battery = [&](int level, bool charging) {
+        State s{ZoneKind::SystemIcon, SystemIconKind::Battery, {}};
+        s.status.battery = level;
+        s.status.charging = charging;
+        states.push_back(s);
+    };
+    battery(100, true);
+    battery(100, false);
+    battery(50, false);
+    battery(10, false);
+    for (const NetworkKind kind :
+         {NetworkKind::Wireless, NetworkKind::Wired, NetworkKind::None}) {
+        State s{ZoneKind::SystemIcon, SystemIconKind::Network, {}};
+        s.status.network = kind;
+        states.push_back(s);
     }
-    context->SetTarget(target.Get());
-    context->BeginDraw();
-    context->Clear(D2D1::ColorF(gray, gray, gray));
-    PaintPeekGlass(context.Get(), sheets, 1.0f,
-                   D2D1::RectF(0.0f, 0.0f, static_cast<float>(width),
-                               static_cast<float>(height)));
-    if (FAILED(context->EndDraw()) ||
-        FAILED(readback->CopyFromBitmap(nullptr, target.Get(), nullptr))) {
-        return 1;
-    }
-    return SavePng(readback.Get(), size, argv[2]) ? 0 : 1;
+    const auto volume = [&](int level, bool muted, bool audio) {
+        State s{ZoneKind::SystemIcon, SystemIconKind::Volume, {}};
+        s.status.volume = level;
+        s.status.muted = muted;
+        s.status.hasAudio = audio;
+        states.push_back(s);
+    };
+    volume(0, false, true);
+    volume(20, false, true);
+    volume(50, false, true);
+    volume(90, false, true);
+    volume(50, true, true);
+    volume(0, false, false);
+
+    const int cell = ScaleDip(24, dpi);
+    const int height = ScaleDip(kBarHeightDip, dpi);
+    GlowText text;
+    const bool done = RenderOffscreen(
+        argv[2], cell * static_cast<int>(states.size()), height, D2D1::ColorF(back),
+        [&](ID2D1DeviceContext* context) {
+            int x = 0;
+            for (const State& state : states) {
+                NotificationVisual visual;
+                ZoneItemVisual item;
+                item.item.kind = state.kind;
+                item.item.bounds = {x, 0, x + cell, height};
+                item.system = state.system;
+                visual.items.push_back(item);
+                visual.status = state.status;
+                PaintNotificationArea(context, visual, dpi, text);
+                x += cell;
+            }
+        });
+    return done ? 0 : 1;
 }
 
 }  // namespace
@@ -784,7 +862,8 @@ int wmain(int argc, wchar_t** argv) {
                  : mode == L"--ico"   ? RunIco(argc, argv)
                  : mode == L"--etats" ? RunStates(argc, argv)
                  : mode == L"--apercu" ? RunPeek(argc, argv)
-                                       : Run(argc, argv);
+                 : mode == L"--symboles" ? RunSymbols(argc, argv)
+                                         : Run(argc, argv);
     } catch (...) {
     }
     CoUninitialize();
