@@ -73,13 +73,21 @@ private:
     LRESULT OnCopyData(WPARAM wParam, LPARAM lParam) noexcept;
     LRESULT Forward(UINT message, WPARAM wParam, LPARAM lParam) const noexcept;
 
+    // Application propriétaire de la fenêtre d'une icône, relevée à son dépôt.
+    struct Owner {
+        std::uint32_t window = 0;
+        DWORD process = 0;
+        std::wstring path;  // exécutable, vide s'il est illisible
+    };
+    static Owner OwnerOf(std::uint32_t window);
+
     HWND window_ = nullptr;
     HWND notifyChild_ = nullptr;
     HINSTANCE instance_ = nullptr;
     std::function<void()> onChange_;
     TrayIconList list_;
     std::unordered_map<std::uint64_t, IconPtr> images_;
-    std::unordered_map<std::uint64_t, std::wstring> paths_;
+    std::unordered_map<std::uint64_t, Owner> owners_;
     IconLoader loader_;
 };
 

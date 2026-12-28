@@ -48,7 +48,9 @@ class IconLoader {
 public:
     IconLoader() noexcept;
 
-    IconPtr FromIcon(HICON icon);
+    // Une image plus grande que `maxSize` est réduite, proportions gardées
+    // (0 : taille d'origine).
+    IconPtr FromIcon(HICON icon, unsigned maxSize = 0);
     // `parsingName` : chemin, ou shell:AppsFolder\<AUMID>.
     IconPtr FromShellItem(const std::wstring& parsingName, int size);
 

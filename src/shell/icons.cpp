@@ -131,7 +131,7 @@ IconLoader::IconLoader() noexcept {
                      IID_PPV_ARGS(&factory_));
 }
 
-IconPtr IconLoader::FromIcon(HICON icon) {
+IconPtr IconLoader::FromIcon(HICON icon, unsigned maxSize) {
     ComPtr<IWICBitmap> bitmap;
     ComPtr<IWICFormatConverter> converter;
     if (!factory_ || !icon || FAILED(factory_->CreateBitmapFromHICON(icon, &bitmap)) ||
@@ -146,8 +146,24 @@ IconPtr IconLoader::FromIcon(HICON icon) {
         image->height == 0 || image->width > 1024 || image->height > 1024) {
         return nullptr;
     }
+    ComPtr<IWICBitmapSource> source = converter;
+    const UINT longest = std::max(image->width, image->height);
+    if (maxSize != 0 && longest > maxSize) {
+        const auto reduced = [&](UINT side) { return std::max(1u, side * maxSize / longest); };
+        const UINT width = reduced(image->width);
+        const UINT height = reduced(image->height);
+        ComPtr<IWICBitmapScaler> scaler;
+        if (FAILED(factory_->CreateBitmapScaler(&scaler)) ||
+            FAILED(scaler->Initialize(converter.Get(), width, height,
+                                      WICBitmapInterpolationModeFant))) {
+            return nullptr;
+        }
+        image->width = width;
+        image->height = height;
+        source = scaler;
+    }
     image->pixels.resize(static_cast<std::size_t>(image->width) * image->height);
-    if (FAILED(converter->CopyPixels(
+    if (FAILED(source->CopyPixels(
             nullptr, image->width * 4, static_cast<UINT>(image->pixels.size() * 4),
             reinterpret_cast<BYTE*>(image->pixels.data())))) {
         return nullptr;
