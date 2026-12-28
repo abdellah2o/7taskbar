@@ -36,7 +36,6 @@ struct FlyoutStyle {
     bool peek = true;     // aperçu au survol d'une miniature
     // Fond identique à celui de la barre.
     float strength = 1.0f;  // barOpacity, 0 à 1
-    std::optional<std::uint32_t> menuGlass;  // mode "openshell"
     // Flou calculé ("backdrop": "blur") : ce qu'il y a derrière le panneau,
     // capturé à l'ouverture ; à défaut, le fond d'écran ; en dernier recours,
     // le flou de Windows.

@@ -10,7 +10,7 @@
 | `"backdrop": "clear"` | Vraie transparence : ce qu'il y a derrière se voit net, en direct, sans aucune capture. |
 | `"blurRadius"` | Intensité du flou de `"blur"` : écart type du flou gaussien, en unités indépendantes du DPI (×1,25 à 125 %). 0 = net, 64 au plus, 4 par défaut. |
 | `"barOpacity"` | Dose du verre dessiné par-dessus : teinte, assombrissement, reflet (0 à 100, 60 par défaut). |
-| `"color": "openshell"` | Verre **opaque** façon menu d'Open-Shell : `backdrop`, `blurRadius` et `barOpacity` sont ignorés (voir [m1.md](m1.md#aspect-du-menu-dopen-shell-en-mode-openshell-30112026)). |
+| `"color"` | Teinte du verre seulement, `"openshell"` compris depuis le 28/12/2026 : flou, transparence et dosage ne changent pas (voir [m1.md](m1.md#openshell-ne-change-plus-que-la-teinte-28122026)). |
 
 Tout est relu à chaud. Le panneau des miniatures prend toujours le même fond que la barre.
 
@@ -27,13 +27,13 @@ Quand on fait passer une fenêtre sous la barre, elle y apparaît floutée :
 - **Détection**, toutes les 100 ms (`WindowsBehindBar`) : fenêtres visibles, non réduites, non masquées par DWM, hors bureau, hors fenêtres traversables et hors 7taskbar, d'après leurs **bords visibles** (`DWMWA_EXTENDED_FRAME_BOUNDS` : le rectangle d'une fenêtre agrandie déborde de 9 px sous la barre).
 - **Capture fenêtre par fenêtre** (`WindowCapturer`, `src/shell/window_capture.cpp`, API Windows.Graphics.Capture) : une session par fenêtre, sans bordure de capture ni curseur, au plus 8 fenêtres. Seule la partie qui recouvre la barre est copiée en mémoire. Les fenêtres sont posées sur le fond d'écran de la plus basse à la plus haute, puis l'ensemble est flouté. La barre n'a jamais à être cachée des captures : elle reste visible dans les captures d'écran et les enregistrements de l'utilisateur.
 - **Cadence : celle de l'écran** (fréquence réglée dans les paramètres d'affichage, `EnumDisplaySettingsW` ; 60 si inconnue). Les minuteurs ordinaires ne descendant pas sous environ 15,6 ms, un fil dédié attend sur un minuteur haute résolution (`FramePacer`, `src/ui/frame_pacer.cpp`) et prévient la barre, sans accumulation de messages. Il ne tourne que tant qu'une fenêtre est sous la barre. Entre deux détections, chaque image ne reprend que les fenêtres déjà repérées ; rien n'est recomposé si aucune image n'a changé.
-- Pas de capture en `"clear"` (transparence déjà réelle), en `"openshell"` (opaque) ni sous un jeu en plein écran.
+- Pas de capture en `"clear"` (transparence déjà réelle) ni sous un jeu en plein écran.
 
 ### Rendu
 `BackdropCache` (`src/render/backdrop.cpp`) : bords prolongés (effet Border), flou gaussien Direct2D, résultat gardé tant que l'image, le flou, la zone et le périphérique ne changent pas ; seule la zone affichée et la marge du flou sont envoyées à la carte graphique. Par-dessus, les couches de verre (`PaintGlassLayers`, `src/render/bar_background.cpp`) dosées par `barOpacity`.
 
 ## Le panneau des miniatures
-Même fond que la barre (mêmes couches de verre, même couleur, mode `"openshell"` compris) :
+Même fond que la barre (mêmes couches de verre, même couleur) :
 - `"blur"` : à chaque ouverture, la zone de l'écran située sous le panneau (avec la course de son glissement et la marge du flou, sans la barre) est capturée (`CaptureScreen`, `src/shell/screen_capture.cpp`), puis floutée avec le même `blurRadius`. On voit donc les vraies fenêtres derrière lui. Si le panneau est déjà affiché (passage d'un bouton à l'autre), il est retiré des captures (`WDA_EXCLUDEFROMCAPTURE`) seulement le temps de la sienne (`DwmFlush`), puis remis. L'image est figée à l'ouverture.
 - `"clear"` : net, transparent en direct.
 - Si la capture est impossible : flou de Windows.
