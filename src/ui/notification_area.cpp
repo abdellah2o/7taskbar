@@ -203,7 +203,7 @@ void NotificationArea::ApplyConfig(const Config& config,
 
 bool NotificationArea::StartHost(std::wstring_view reason) noexcept {
     try {
-        auto host = std::make_unique<TrayHost>();
+        auto host = std::make_shared<TrayHost>();
         if (!host->Start(instance_, BarRect(), [this] {
                 RefreshHostIcons();
                 if (host_.redraw) {
@@ -247,7 +247,11 @@ void NotificationArea::StopHost(std::wstring_view reason) noexcept {
         } catch (...) {
         }
     }
-    tray_.reset();
+    // Arrêt explicite : un message en cours de traitement peut garder l'objet en
+    // vie un peu plus longtemps.
+    if (const std::shared_ptr<TrayHost> host = std::exchange(tray_, nullptr)) {
+        host->Stop();
+    }
     trayIcons_.clear();
     barTrayIcons_ = 0;
 }

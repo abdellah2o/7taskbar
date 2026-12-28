@@ -6,3 +6,12 @@ target_compile_definitions(core_tests PRIVATE
     SEVENTASKBAR_EXAMPLE_CONFIG="${PROJECT_SOURCE_DIR}/config.example.json")
 
 add_test(NAME core_tests COMMAND core_tests)
+
+# Hôte de la zone de notification, avec de vraies fenêtres sur un bureau séparé.
+add_executable(tray_host_tests
+    tray_host_tests.cpp
+    ../src/appbar/native_taskbar.cpp
+    ../src/tray/tray_host.cpp)
+target_link_libraries(tray_host_tests PRIVATE taskbar_render)
+add_test(NAME tray_host_tests COMMAND tray_host_tests)
+set_tests_properties(tray_host_tests PROPERTIES TIMEOUT 60)
