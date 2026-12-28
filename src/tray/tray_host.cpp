@@ -15,10 +15,8 @@ namespace {
 constexpr wchar_t kTrayClass[] = L"Shell_TrayWnd";
 constexpr wchar_t kNotifyClass[] = L"TrayNotifyWnd";
 
-// Exécutable du processus propriétaire d'une fenêtre, ou chaîne vide.
-std::wstring ProcessPath(HWND window) {
-    DWORD id = 0;
-    GetWindowThreadProcessId(window, &id);
+// Exécutable d'un processus, ou chaîne vide.
+std::wstring ProcessPath(DWORD id) {
     const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
     if (!process) {
         return {};
@@ -40,6 +38,9 @@ bool IsNativeTaskbar(HWND window) noexcept {
 constexpr ULONG_PTR kCopyDataAppBar = 0;
 constexpr ULONG_PTR kCopyDataNotifyIcon = 1;
 constexpr UINT kForwardTimeoutMs = 3000;
+// Les icônes sont dessinées sur 16 unités : 80 pixels à 500 %, l'agrandissement
+// maximal de Windows. Plus grandes, elles sont réduites à leur arrivée.
+constexpr unsigned kMaxIconPixels = 80;
 
 // Les handles du protocole sont sur 32 bits, étendus avec leur signe.
 HANDLE FromWire(std::uint32_t value) noexcept {
@@ -89,8 +90,10 @@ bool TrayHost::Start(HINSTANCE instance, const Rect& barRect,
     SetWindowLongPtrW(window_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
     notifyChild_ = CreateWindowExW(0, kNotifyClass, L"", WS_CHILD, 0, 0, 0, 0, window_,
                                    nullptr, instance, nullptr);
-    // Les applications élevées doivent pouvoir nous écrire.
-    ChangeWindowMessageFilterEx(window_, WM_COPYDATA, MSGFLT_ALLOW, nullptr);
+    // Pas de ChangeWindowMessageFilterEx ici : comme la barre de Windows, cette
+    // fenêtre doit refuser les messages des programmes bridés (bacs à sable). Nous
+    // les transmettrions sinon à l'Explorateur avec nos propres droits. Les
+    // applications élevées, elles, n'ont besoin d'aucune autorisation.
     Place(barRect);
     return true;
 }
@@ -109,7 +112,7 @@ void TrayHost::Stop() noexcept {
     onChange_ = nullptr;
     list_.Clear();
     images_.clear();
-    paths_.clear();
+    owners_.clear();
 }
 
 void TrayHost::AskForIcons() noexcept {
@@ -138,7 +141,7 @@ bool TrayHost::Prune() noexcept {
             return true;
         };
         std::erase_if(images_, gone);
-        std::erase_if(paths_, gone);
+        std::erase_if(owners_, gone);
     }
     return removed;
 }
@@ -148,13 +151,21 @@ std::vector<TrayHost::Icon> TrayHost::VisibleIcons() const {
     for (const TrayEntry& entry : list_.entries()) {
         const auto image = images_.find(entry.key);
         if (!entry.hidden && image != images_.end()) {
-            const auto path = paths_.find(entry.key);
+            const auto owner = owners_.find(entry.key);
             icons.push_back({entry.key, entry.tip, image->second,
-                             path != paths_.end() ? path->second : std::wstring(), entry.id,
-                             entry.hasGuid, entry.guid});
+                             owner != owners_.end() ? owner->second.path : std::wstring(),
+                             entry.id, entry.hasGuid, entry.guid});
         }
     }
     return icons;
+}
+
+TrayHost::Owner TrayHost::OwnerOf(std::uint32_t window) {
+    Owner owner;
+    owner.window = window;
+    GetWindowThreadProcessId(static_cast<HWND>(FromWire(window)), &owner.process);
+    owner.path = ProcessPath(owner.process);
+    return owner;
 }
 
 LRESULT TrayHost::Forward(UINT message, WPARAM wParam, LPARAM lParam) const noexcept {
@@ -179,20 +190,24 @@ LRESULT TrayHost::OnCopyData(WPARAM wParam, LPARAM lParam) noexcept {
             if (message) {
                 const TrayChange change = list_.Apply(*message);
                 changed = change.changed;
-                accepted = message->operation == TrayOperation::Add;
+                accepted = change.entry && message->operation == TrayOperation::Add;
                 if (change.removed != 0) {
                     images_.erase(change.removed);
-                    paths_.erase(change.removed);
+                    owners_.erase(change.removed);
                 }
-                if (change.entry && !paths_.contains(change.entry->key)) {
-                    paths_[change.entry->key] =
-                        ProcessPath(static_cast<HWND>(FromWire(change.entry->window)));
+                if (change.entry) {
+                    // Une icône identifiée par GUID peut changer de fenêtre.
+                    Owner& owner = owners_[change.entry->key];
+                    if (owner.window != change.entry->window) {
+                        owner = OwnerOf(change.entry->window);
+                    }
                 }
                 // L'application peut détruire son icône dès notre retour : elle
                 // est copiée tout de suite.
                 if (change.entry && (message->flags & kTrayHasIcon)) {
                     IconPtr image =
-                        loader_.FromIcon(static_cast<HICON>(FromWire(message->icon)));
+                        loader_.FromIcon(static_cast<HICON>(FromWire(message->icon)),
+                                         kMaxIconPixels);
                     if (image) {
                         images_[change.entry->key] = std::move(image);
                     }
@@ -234,12 +249,19 @@ LRESULT TrayHost::OnCopyData(WPARAM wParam, LPARAM lParam) noexcept {
 
 void TrayHost::SendMouse(std::uint64_t key, UINT message, POINT anchor) noexcept {
     for (const TrayEntry& entry : list_.entries()) {
-        if (entry.key != key || entry.callback == 0) {
+        if (entry.key != key) {
             continue;
         }
         const HWND target = static_cast<HWND>(FromWire(entry.window));
         DWORD process = 0;
         GetWindowThreadProcessId(target, &process);
+        // Windows réattribue les numéros des fenêtres fermées : le clic ne doit pas
+        // partir chez une autre application que celle qui a déposé l'icône.
+        const auto owner = owners_.find(key);
+        if (!IsTrayCallback(entry.callback) || process == 0 || owner == owners_.end() ||
+            owner->second.process != process) {
+            return;
+        }
         // Permet à l'application d'afficher son menu au premier plan.
         AllowSetForegroundWindow(process);
         const UINT callback = entry.callback;

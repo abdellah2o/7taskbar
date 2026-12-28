@@ -735,6 +735,31 @@ void TrayProtocolTests() {
           "fenetre disparue");
 }
 
+void TrayLimitTests() {
+    TrayIconList list;
+    const auto add = [&list](std::uint32_t window, std::uint32_t id) {
+        return list.Apply(*ParseTrayMessage(TrayBytes(0, window, id, 1)));
+    };
+    for (std::uint32_t id = 0; id < 1000; ++id) {
+        add(1, id);
+    }
+    Check(list.entries().size() == kMaxTrayIconsPerWindow, "icones d'une fenetre bornees");
+    Check(!add(1, 5000).changed && add(1, 0).changed, "au-dela : refus, mise a jour permise");
+    Check(add(2, 1).entry != nullptr, "place gardee pour les autres fenetres");
+    for (std::uint32_t window = 3; window < 1000; ++window) {
+        add(window, 1);
+    }
+    Check(list.entries().size() == kMaxTrayIcons, "nombre total d'icones borne");
+    list.Apply(*ParseTrayMessage(TrayBytes(2, 1, 0, 0)));
+    Check(add(5000, 1).changed, "place rendue par un retrait");
+
+    Check(IsTrayCallback(0x0400) && IsTrayCallback(0x8001) && IsTrayCallback(0xC123),
+          "messages d'application acceptes pour les clics");
+    Check(!IsTrayCallback(0) && !IsTrayCallback(0x0010) && !IsTrayCallback(0x0111) &&
+              !IsTrayCallback(0x03FF) && !IsTrayCallback(0x10000),
+          "messages de Windows refuses pour les clics");
+}
+
 void RightZoneTests() {
     const RightZoneMetrics m;
     const auto layout = LayoutRightZone(1000, 50, m, {true, 2, 3, 70});
@@ -1078,6 +1103,7 @@ int main() {
     FlagTests();
     AppBarProtocolTests();
     TrayProtocolTests();
+    TrayLimitTests();
     RightZoneTests();
     LanguageTests();
     TrayConfigTests();

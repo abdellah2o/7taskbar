@@ -128,6 +128,26 @@ LRESULT Send(HWND host, const IconMessage& icon) {
                         reinterpret_cast<LPARAM>(&data));
 }
 
+// Messages reçus par la fenêtre de la fausse application.
+std::vector<UINT> received;
+
+LRESULT CALLBACK ApplicationProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    if (message == WM_CLOSE || message >= WM_USER) {
+        received.push_back(message);
+        return 0;
+    }
+    return DefWindowProcW(window, message, wParam, lParam);
+}
+
+void RegisterWindowClass(const wchar_t* name, WNDPROC procedure) {
+    WNDCLASSEXW windowClass{};
+    windowClass.cbSize = sizeof(windowClass);
+    windowClass.lpfnWndProc = procedure;
+    windowClass.lpszClassName = name;
+    windowClass.hInstance = GetModuleHandleW(nullptr);
+    RegisterClassExW(&windowClass);
+}
+
 HWND CreateHidden(const wchar_t* className) {
     const HWND window = CreateWindowExW(0, className, L"", WS_POPUP, 0, 0, 1, 1, nullptr,
                                         nullptr, GetModuleHandleW(nullptr), nullptr);
@@ -143,7 +163,7 @@ void RunApplication(const std::function<void(HWND)>& application) {
     const DWORD bar = GetCurrentThreadId();
     std::thread thread([&] {
         JoinDesktop();
-        const HWND window = CreateHidden(L"Static");
+        const HWND window = CreateHidden(L"7taskbar.Application");
         application(window);
         DestroyWindow(window);
         PostThreadMessageW(bar, WM_QUIT, 0, 0);
@@ -157,12 +177,12 @@ void RunApplication(const std::function<void(HWND)>& application) {
 
 // --- Fausse fenêtre 7taskbar ---
 
-constexpr UINT kExplorerRestarted = WM_APP + 1;
-std::function<void()> onExplorerRestarted;
+// Exécute la fonction pointée par lParam sur le fil de la barre.
+constexpr UINT kRunOnBar = WM_APP + 1;
 
 LRESULT CALLBACK BarProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
-    if (message == kExplorerRestarted && onExplorerRestarted) {
-        onExplorerRestarted();
+    if (message == kRunOnBar) {
+        (*reinterpret_cast<const std::function<void()>*>(lParam))();
         return 0;
     }
     return DefWindowProcW(window, message, wParam, lParam);
@@ -191,14 +211,15 @@ void StopDuringForwardTest(HWND barWindow) {
     const std::weak_ptr<TrayHost> watched = bar.host;
     bool stopped = false;
     bool aliveAfterStop = false;
-    onExplorerRestarted = [&] {
+    const std::function<void()> explorerRestarted = [&] {
         const std::shared_ptr<TrayHost> host = std::exchange(bar.host, nullptr);
         host->Stop();
         stopped = true;
     };
     duringForward = [&] {
         // Message « envoyé » : reçu pendant l'attente, contrairement à un message posté.
-        SendNotifyMessageW(barWindow, kExplorerRestarted, 0, 0);
+        SendNotifyMessageW(barWindow, kRunOnBar, 0,
+                           reinterpret_cast<LPARAM>(&explorerRestarted));
         for (int i = 0; i < 300 && !stopped; ++i) {
             Sleep(10);
         }
@@ -209,7 +230,6 @@ void StopDuringForwardTest(HWND barWindow) {
     RunApplication([&](HWND window) {
         answer = Send(bar.window, {TrayOperation::Add, window, 1, WM_APP + 1, nullptr});
     });
-    onExplorerRestarted = nullptr;
     Check(stopped, "arret recu pendant la retransmission");
     Check(aliveAfterStop, "hote garde en vie jusqu'a la fin du message");
     Check(watched.expired(), "hote detruit ensuite");
@@ -232,6 +252,72 @@ void AddAndRemoveTest() {
     Check(bar.host->Prune() && bar.host->VisibleIcons().empty(), "application fermee");
 }
 
+// Comme la barre de Windows, l'hôte refuse les messages des programmes bridés.
+void FilterTest() {
+    Bar bar;
+    CHANGEFILTERSTRUCT status{};
+    status.cbSize = sizeof(status);
+    // Demander l'autorisation dit si elle était déjà donnée.
+    const bool asked =
+        ChangeWindowMessageFilterEx(bar.window, WM_COPYDATA, MSGFLT_ALLOW, &status) != FALSE;
+    Check(asked && status.ExtStatus == MSGFLTINFO_NONE, "programmes brides refuses");
+}
+
+HICON SquareIcon(int side) {
+    const std::vector<std::uint8_t> pixels(static_cast<std::size_t>(side) * side * 4, 0xFF);
+    const std::vector<std::uint8_t> mask(static_cast<std::size_t>(side) * side / 8, 0);
+    ICONINFO info{};
+    info.fIcon = TRUE;
+    info.hbmColor = CreateBitmap(side, side, 1, 32, pixels.data());
+    info.hbmMask = CreateBitmap(side, side, 1, 1, mask.data());
+    const HICON icon = CreateIconIndirect(&info);
+    DeleteObject(info.hbmColor);
+    DeleteObject(info.hbmMask);
+    if (!icon) {
+        Abandon("icône d'essai");
+    }
+    return icon;
+}
+
+void ImageSizeTest() {
+    Bar bar;
+    RunApplication([&](HWND window) {
+        const HICON large = SquareIcon(512);
+        const HICON normal = SquareIcon(32);
+        Send(bar.window, {TrayOperation::Add, window, 1, WM_APP + 1, large});
+        Send(bar.window, {TrayOperation::Add, window, 2, WM_APP + 1, normal});
+        DestroyIcon(large);
+        DestroyIcon(normal);
+    });
+    const std::vector<TrayHost::Icon> icons = bar.host->VisibleIcons();
+    Check(icons.size() == 2 && icons[0].image->width == 80 && icons[0].image->height == 80 &&
+              icons[0].image->pixels.size() == 80u * 80u,
+          "grande image reduite");
+    Check(icons.size() == 2 && icons[1].image->width == 32 && icons[1].image->height == 32,
+          "image normale gardee telle quelle");
+}
+
+void ClickTest(HWND barWindow) {
+    Bar bar;
+    received.clear();
+    RunApplication([&](HWND window) {
+        const HICON icon = LoadIconW(nullptr, IDI_APPLICATION);
+        Send(bar.window, {TrayOperation::Add, window, 1, WM_APP + 7, icon});
+        Send(bar.window, {TrayOperation::Add, window, 2, WM_CLOSE, icon});
+        const std::function<void()> click = [&] {
+            for (const TrayHost::Icon& shown : bar.host->VisibleIcons()) {
+                bar.host->SendMouse(shown.key, WM_LBUTTONUP, {5, 5});
+            }
+        };
+        SendMessageW(barWindow, kRunOnBar, 0, reinterpret_cast<LPARAM>(&click));
+        MSG message;
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+            DispatchMessageW(&message);
+        }
+    });
+    Check(received == std::vector<UINT>{WM_APP + 7}, "clic transmis, message de Windows refuse");
+}
+
 }  // namespace
 
 int main() {
@@ -244,16 +330,15 @@ int main() {
         Abandon("COM");
     }
     StartNativeBar();
-    WNDCLASSEXW windowClass{};
-    windowClass.cbSize = sizeof(windowClass);
-    windowClass.lpfnWndProc = BarProc;
-    windowClass.lpszClassName = L"7taskbar.Essais";
-    windowClass.hInstance = GetModuleHandleW(nullptr);
-    RegisterClassExW(&windowClass);
-    const HWND barWindow = CreateHidden(windowClass.lpszClassName);
+    RegisterWindowClass(L"7taskbar.Application", ApplicationProc);
+    RegisterWindowClass(L"7taskbar.Essais", BarProc);
+    const HWND barWindow = CreateHidden(L"7taskbar.Essais");
 
     AddAndRemoveTest();
     StopDuringForwardTest(barWindow);
+    FilterTest();
+    ImageSizeTest();
+    ClickTest(barWindow);
 
     std::printf("%s\n", failures == 0 ? "tout est bon" : "des essais ont echoue");
     std::fflush(stdout);
