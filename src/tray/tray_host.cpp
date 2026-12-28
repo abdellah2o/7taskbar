@@ -196,9 +196,12 @@ LRESULT TrayHost::OnCopyData(WPARAM wParam, LPARAM lParam) noexcept {
                     owners_.erase(change.removed);
                 }
                 if (change.entry) {
-                    // Une icône identifiée par GUID peut changer de fenêtre.
+                    // Relevé à chaque dépôt : le numéro de fenêtre d'une application
+                    // fermée a pu passer à une autre. Une icône identifiée par GUID
+                    // peut aussi changer de fenêtre.
                     Owner& owner = owners_[change.entry->key];
-                    if (owner.window != change.entry->window) {
+                    if (message->operation == TrayOperation::Add ||
+                        owner.window != change.entry->window) {
                         owner = OwnerOf(change.entry->window);
                     }
                 }
