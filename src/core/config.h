@@ -19,7 +19,7 @@ struct Config {
     // s'il y en a une ; "orb" garde toujours l'orbe interne.
     bool openShellButton = true;
     std::optional<std::uint32_t> color;  // 0xRRGGBB ; absent : couleur de Windows
-    // "color": "openshell" : couleur du menu Démarrer choisie dans Open-Shell.
+    // "color": "openshell" : teinte du verre reprise du menu Démarrer d'Open-Shell.
     bool openShellColor = false;
     // Fond de la barre : flou derrière elle, ou transparence nette.
     bool blur = true;      // "backdrop": "blur" ou "clear"

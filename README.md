@@ -143,7 +143,7 @@ Les réglages sont dans `%APPDATA%\7taskbar\config.json`, modifiable par la fen�
 | `backdrop` | `"blur"` | `"blur"`, `"clear"` | Fond flouté ou transparent net. |
 | `blurRadius` | `4` | 0 à 64 | Intensité du flou. |
 | `barOpacity` | `100` | 0 à 100 | Dose du verre. |
-| `color` | `"auto"` | `"auto"`, `"openshell"`, `"#RRGGBB"` | Couleur de Windows, du menu d'Open-Shell, ou au choix. |
+| `color` | `"auto"` | `"auto"`, `"openshell"`, `"#RRGGBB"` | Teinte du verre : couleur de Windows, du menu d'Open-Shell, ou au choix. |
 | `thumbnails` | `true` | booléen | Miniatures au survol. |
 | `aeroPeek` | `true` | booléen | Aperçu au survol d'une miniature ou d'« Afficher le bureau ». |
 | `systemIcons` | `true` | booléen | Indicateurs son, réseau, batterie. |

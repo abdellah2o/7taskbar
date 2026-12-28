@@ -26,20 +26,15 @@ D2D1_RECT_F Inset(const D2D1_RECT_F& r, float by) noexcept {
     return D2D1::RectF(r.left + by, r.top + by, r.right - by, r.bottom - by);
 }
 
-// Même verre que la barre (fond d'écran flouté, teinte, ombre, reflet ; ou
-// verre opaque façon menu d'Open-Shell), puis les bords du panneau.
+// Même verre que la barre (fond d'écran flouté, teinte, ombre, reflet), puis les
+// bords du panneau.
 void PaintBackground(ID2D1DeviceContext* context, const D2D1_RECT_F& panel, float line,
                      const FlyoutVisual& visual) noexcept {
-    if (visual.menuGlass) {
-        PaintMenuGlass(context, panel.right - panel.left, panel.bottom - panel.top,
-                       *visual.menuGlass);
-    } else {
-        if (visual.backdrop) {
-            context->DrawBitmap(visual.backdrop, panel, 1.0f,
-                                D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
-        }
-        PaintGlassLayers(context, panel, visual.colorization, visual.strength);
+    if (visual.backdrop) {
+        context->DrawBitmap(visual.backdrop, panel, 1.0f,
+                            D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
     }
+    PaintGlassLayers(context, panel, visual.colorization, visual.strength);
     ComPtr<ID2D1SolidColorBrush> brush;
     if (FAILED(context->CreateSolidColorBrush(Black(0.65f), &brush))) {
         return;

@@ -529,12 +529,7 @@ void BarWindow::Redraw() noexcept {
         visual.colorization = GlassColor();
         visual.strength = static_cast<float>(config_->config().barOpacity) / 100.0f;
         RECT window{};
-        if (config_->config().openShellColor) {
-            // Comme le menu d'Open-Shell : opaque ; seuls les liserés du verre
-            // habituel sont gardés.
-            visual.menuGlass = GlassColor();
-            visual.strength = 0.0f;
-        } else if (config_->config().blur && wallpaper_ && GetWindowRect(window_, &window)) {
+        if (config_->config().blur && wallpaper_ && GetWindowRect(window_, &window)) {
             visual.wallpaper = behind_ ? behind_.get() : wallpaper_.get();
             visual.barLeft = window.left;
             visual.barTop = window.top;
@@ -850,7 +845,7 @@ void BarWindow::RefreshColorization() noexcept {
 void BarWindow::ApplyBackdrop() noexcept {
     // Flou calculé sur le fond d'écran ; s'il est illisible, flou de Windows ;
     // sans flou disponible, la barre reste simplement transparente.
-    if (config_->config().blur && !config_->config().openShellColor && !wallpaper_) {
+    if (config_->config().blur && !wallpaper_) {
         EnableBlurBehind(window_);
     } else {
         DisableBlurBehind(window_);
@@ -932,8 +927,8 @@ bool BarWindow::RefreshBehind(bool enumerate) noexcept {
     static std::uint64_t nextId = 0x2000000000000000ull;  // à part des autres images
     const Config* config = config_ ? &config_->config() : nullptr;
     RECT window{};
-    const bool wanted = active_ && config && config->blur && !config->openShellColor &&
-                        !belowFullscreen_ && wallpaper_ && GetWindowRect(window_, &window);
+    const bool wanted = active_ && config && config->blur && !belowFullscreen_ &&
+                        wallpaper_ && GetWindowRect(window_, &window);
     const Rect bar{window.left, window.top, window.right, window.bottom};
     std::vector<HWND> windows;
     if (wanted) {
@@ -1061,8 +1056,7 @@ bool BarWindow::RefreshWallpaper() noexcept {
         return false;
     }
     const bool had = wallpaper_ != nullptr;
-    // Le verre façon Open-Shell est opaque : pas de fond d'écran à lire.
-    if (!config_->config().blur || config_->config().openShellColor) {
+    if (!config_->config().blur) {
         wallpaperKey_.clear();
         wallpaper_.reset();
         if (had) {
@@ -1132,16 +1126,11 @@ void BarWindow::UpdateFlyoutStyle() noexcept {
     style.colorization = GlassColor();
     style.enabled = config.thumbnails;
     style.peek = config.aeroPeek;
-    if (config.openShellColor) {
-        style.menuGlass = GlassColor();
-        style.strength = 0.0f;
-    } else {
-        style.strength = static_cast<float>(config.barOpacity) / 100.0f;
-        if (config.blur) {
-            style.computedBlur = true;
-            style.wallpaper = wallpaper_;
-            style.blurSigma = static_cast<float>(BlurSigma());
-        }
+    style.strength = static_cast<float>(config.barOpacity) / 100.0f;
+    if (config.blur) {
+        style.computedBlur = true;
+        style.wallpaper = wallpaper_;
+        style.blurSigma = static_cast<float>(BlurSigma());
     }
     flyout_->SetStyle(style);
 }
@@ -1199,8 +1188,7 @@ void BarWindow::ApplyConfig(const Config& previous) noexcept {
         RefreshStartImage();
     }
     RefreshOpenShellColor();
-    if (config.blur != previous.blur || config.blurRadius != previous.blurRadius ||
-        config.openShellColor != previous.openShellColor) {
+    if (config.blur != previous.blur || config.blurRadius != previous.blurRadius) {
         RefreshWallpaper();
         ApplyBackdrop();
     }
