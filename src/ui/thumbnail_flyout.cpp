@@ -181,7 +181,7 @@ void ThumbnailFlyout::OnIntentChanged() noexcept {
 
 void ThumbnailFlyout::CaptureBehind(const Rect& screen, int slide) noexcept {
     behind_.reset();
-    if (!excludedFromCapture_ || !style_.computedBlur || style_.menuGlass) {
+    if (!excludedFromCapture_ || !style_.computedBlur) {
         return;
     }
     // La zone du panneau, sa course de glissement et de quoi nourrir le flou,
@@ -354,7 +354,6 @@ void ThumbnailFlyout::Redraw() noexcept {
         visual.dpi = static_cast<int>(GetDpiForWindow(window_));
         visual.colorization = style_.colorization;
         visual.strength = style_.strength;
-        visual.menuGlass = style_.menuGlass;
         for (std::size_t i = 0; i < items_.size() && i < layout_.cells.size(); ++i) {
             const bool hover = static_cast<int>(i) == hoverItem_;
             visual.items.push_back({layout_.cells[i], items_[i].title,
@@ -367,7 +366,7 @@ void ThumbnailFlyout::Redraw() noexcept {
         GetWindowRect(window_, &screen);  // position réelle, glissement compris
         surface_.Draw(window_, width, height, [&](ID2D1DeviceContext* context) {
             const WallpaperStrip* behind = behind_.get();
-            if (!style_.menuGlass && style_.computedBlur && behind) {
+            if (style_.computedBlur && behind) {
                 visual.backdrop = backdrop_.Get(context, surface_.generation(), behind,
                                                 style_.blurSigma, screen.left, screen.top,
                                                 width, height);

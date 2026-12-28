@@ -38,7 +38,7 @@ Mesures sur les survols et appuis de la flèche, d'une icône (réseau), de l'ho
 - **Bureau** : trait sombre de chaque côté (0,28), liseré clair d'un filet (0,6 en haut, 0,12 au milieu, 0,38 en bas), reflet sur le cinquième haut. Survolé : 0,40 de blanc en haut à 0,07 en bas ; enfoncé : 0,74 à 0,50 (avant : enfoncé était plus terne que survolé).
 - **Horloge** : la date descend d'un pixel ; les deux lignes tombent sur celles de Windows 7 (haut des chiffres à 8 et à 25).
 
-Écarts restants : 0,05 environ sur les cases et l'horloge, 0,1 au plus sur la flèche. Les symboles eux-mêmes (batterie, réseau, son) restent nos dessins.
+Écarts restants : 0,05 environ sur les cases et l'horloge, 0,1 au plus sur la flèche. Les symboles eux-mêmes ont été refaits le 27/12/2026 (voir plus bas).
 
 ## Flou
 
@@ -57,3 +57,17 @@ Windows 7 affiche, à gauche de la flèche, l'abréviation de la langue de saisi
 Fonctionnement : la langue est celle de la dernière fenêtre active d'une autre application (`GetKeyboardLayout` de son fil), relue à chaque activation de fenêtre et à chaque changement de langue (`HSHELL_LANGUAGE`), et au plus tard toutes les secondes. Le choix d'une langue rend le premier plan à cette fenêtre et lui envoie `WM_INPUTLANGCHANGEREQUEST`, comme le menu de langue de Windows : ni crochet ni injection. Le bouton suit le réglage `systemIcons`. Position dans l'aperçu : 1676 à 1695, comme sous Windows 7 ; texte sur les mêmes pixels.
 
 Au passage : le halo des symboles et celui des icônes passent par une liste de commandes qui enregistre la transformation courante ; elle était appliquée une seconde fois au dessin. Sans effet dans la barre (aucune transformation), mais faux dès qu'il y en a une, comme dans l'aperçu : corrigé.
+
+## Flèche, batterie, réseau et son (27/12/2026)
+Les anciens symboles étaient lissés et posés sur une ombre floue ; ceux de Windows 7 sont nets et cernés d'un filet. Mesures dans la VM : la barre elle-même (flèche, batterie sur secteur, réseau filaire, son), et les états qu'elle n'affiche pas (Wi-Fi, niveaux de son, coupures) dessinés en 16 pixels sur fond noir puis blanc, ce qui donne couleur et opacité. Tout est redessiné par code (`src/render/notification_paint.cpp`), aucune image de Windows n'est reprise.
+
+- **Commun** : grille de 16 unités au milieu de la case de 24, une unité sous le milieu de la barre ; formes blanches opaques, contour noir d'un pixel à 50 %, gris moyen pour les creux. L'ombre floue ne sert plus qu'au survol et à l'appui sur la flèche.
+- **Flèche** : triangle en escalier de 7 sur 4, du blanc au gris bleuté (212, 217, 224), ombre plus dense en dessous.
+- **Batterie** : corps de 9 sur 14 et niveau de 9 lignes ; sur secteur, une prise et son câble devant, au lieu de l'éclair.
+- **Wi-Fi** : cinq barres de 2, espacées de 1, hautes de 2 à 10.
+- **Réseau filaire** : écran sur pied avec un reflet coupé en biais, prise devant ; croix rouge sans connexion.
+- **Son** : une, deux ou trois ondes (la première n'est alors qu'un point) ; le haut-parleur se recentre quand il y a moins de deux ondes. Coupé : pastille rouge « sens interdit » ; sans sortie audio : pastille à croix.
+
+Vérifié avec `render_preview --symboles`, comparé pixel à pixel : Wi-Fi identique, écart moyen de 0,6 à 3 niveaux sur 255 pour les autres (4 à 6 pour les états barrés de rouge). Rendu aussi à 125, 150 et 200 %.
+
+Limites : la batterie débranchée est déduite de celle sur secteur (la VM ne montre pas cet état), sans les avertissements de batterie faible. Les barres du Wi-Fi restent toutes allumées : la force du signal n'est pas lue.

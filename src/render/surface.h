@@ -39,6 +39,8 @@ public:
     bool Draw(HWND window, int width, int height,
               const std::function<void(ID2D1DeviceContext*)>& paint);
     void Discard() noexcept;
+    // Opacité de l'ensemble, appliquée par le compositeur sans redessiner.
+    void SetOpacity(float opacity) noexcept;
     // Change à chaque nouveau périphérique : les bitmaps créés avant sont alors
     // inutilisables.
     std::uint64_t generation() const noexcept { return generation_; }
@@ -54,6 +56,8 @@ private:
     Microsoft::WRL::ComPtr<ID2D1Bitmap1> targetBitmap_;
     Microsoft::WRL::ComPtr<IDCompositionTarget> compositionTarget_;
     Microsoft::WRL::ComPtr<IDCompositionVisual> visual_;
+    Microsoft::WRL::ComPtr<IDCompositionEffectGroup> effect_;
+    float opacity_ = 1.0f;
     std::uint64_t generation_ = 0;
     int width_ = 0;
     int height_ = 0;

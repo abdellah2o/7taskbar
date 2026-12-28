@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(7taskbar VERSION 1.2.1 LANGUAGES CXX)
+project(7taskbar VERSION 1.2.2 LANGUAGES CXX)
 
 if(NOT MSVC)
     message(FATAL_ERROR "7taskbar se compile uniquement avec MSVC (Visual Studio 2022).")
@@ -40,6 +40,7 @@ add_library(taskbar_render STATIC
     src/render/jump_menu_paint.cpp
     src/render/notification_paint.cpp
     src/render/orb.cpp
+    src/render/peek_paint.cpp
     src/render/surface.cpp
     src/shell/accent.cpp
     src/shell/icons.cpp)
@@ -74,6 +75,7 @@ add_executable(7taskbar WIN32
     src/ui/button_tip.cpp
     src/ui/frame_pacer.cpp
     src/ui/jump_menu.cpp
+    src/ui/maximized_refresh.cpp
     src/ui/notification_area.cpp
     src/ui/overflow_window.cpp
     src/ui/peek_window.cpp

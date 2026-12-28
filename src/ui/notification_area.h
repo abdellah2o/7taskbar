@@ -73,6 +73,9 @@ public:
     // Garde l'hôte devant la barre de Windows ; l'arrête si elle reste
     // introuvable, le relance quand elle est de nouveau là (voir HostWatch).
     void EnforceHost() noexcept;
+    // À appeler chaque seconde : pendant les premières secondes de l'hébergement,
+    // fait recalculer leur cadre aux fenêtres agrandies avant lui.
+    void RefreshWindowsAfterHostStart() noexcept;
     // L'Explorateur a redémarré : relance l'hébergement s'il est demandé.
     void RestartHost() noexcept;
     // Hébergement actif : demande de nouveau leurs icônes aux applications.
@@ -121,7 +124,7 @@ private:
     std::wstring languageName_;
     HWND languageTarget_ = nullptr;
     bool languageMenu_ = false;
-    std::unique_ptr<TrayHost> tray_;
+    std::shared_ptr<TrayHost> tray_;
     std::vector<TrayHost::Icon> trayIcons_;
     OverflowWindow overflow_;
     PeekWindow peek_;
@@ -138,6 +141,7 @@ private:
     bool showSystemIcons_ = true;
     bool wantHost_ = false;
     bool startFailing_ = false;  // échec déjà noté au journal
+    int windowRefreshesLeft_ = 0;  // voir RefreshWindowsAfterHostStart
     // Arrêt après 2 s sans barre native ; relance au plus toutes les 5 s.
     HostWatch watch_{2000, 5000};
     bool aeroPeek_ = true;

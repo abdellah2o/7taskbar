@@ -117,9 +117,6 @@ void ColorTests() {
     // Couleur d'Open-Shell (COLORREF) : 16486191 = 0xFB8F2F, soit #2F8FFB.
     Check(ColorRefToArgb(16486191u) == 0xFF2F8FFBu && ColorRefToArgb(0) == 0xFF000000u,
           "COLORREF vers ARGB");
-    Check(ScaleColor(0xFF2F8FFBu, 0.5f) == 0xFF18487Eu && ScaleColor(0x80FFFFFFu, 0.0f) == 0x80000000u &&
-              ScaleColor(0xFF102030u, 1.0f) == 0xFF102030u,
-          "assombrir une couleur");
 
     const auto openShell = ParseConfig("{\"color\": \"openshell\"}");
     const auto own = ParseConfig("{\"color\": \"#102030\"}");
@@ -680,6 +677,11 @@ void AppBarProtocolTests() {
           "barre masquee d'un autre programme annoncee");
     Check(HideNativeAutoHide(3, 1, true) == 1 && HideNativeAutoHide(0, 1, true) == 1,
           "autres messages d'AppBar inchanges");
+
+    Check(KeepsAutoHideGap(1038, 1040), "fenetre agrandie avec 2 px vides");
+    Check(!KeepsAutoHideGap(1040, 1040) && !KeepsAutoHideGap(1039, 1040) &&
+              !KeepsAutoHideGap(1030, 1040) && !KeepsAutoHideGap(1042, 1040),
+          "autres hauteurs laissees telles quelles");
 }
 
 void TrayProtocolTests() {
@@ -731,6 +733,31 @@ void TrayProtocolTests() {
     Check(list.RemoveIf([](const TrayEntry& e) { return e.window == 3; }) &&
               list.entries().empty(),
           "fenetre disparue");
+}
+
+void TrayLimitTests() {
+    TrayIconList list;
+    const auto add = [&list](std::uint32_t window, std::uint32_t id) {
+        return list.Apply(*ParseTrayMessage(TrayBytes(0, window, id, 1)));
+    };
+    for (std::uint32_t id = 0; id < 1000; ++id) {
+        add(1, id);
+    }
+    Check(list.entries().size() == kMaxTrayIconsPerWindow, "icones d'une fenetre bornees");
+    Check(!add(1, 5000).changed && add(1, 0).changed, "au-dela : refus, mise a jour permise");
+    Check(add(2, 1).entry != nullptr, "place gardee pour les autres fenetres");
+    for (std::uint32_t window = 3; window < 1000; ++window) {
+        add(window, 1);
+    }
+    Check(list.entries().size() == kMaxTrayIcons, "nombre total d'icones borne");
+    list.Apply(*ParseTrayMessage(TrayBytes(2, 1, 0, 0)));
+    Check(add(5000, 1).changed, "place rendue par un retrait");
+
+    Check(IsTrayCallback(0x0400) && IsTrayCallback(0x8001) && IsTrayCallback(0xC123),
+          "messages d'application acceptes pour les clics");
+    Check(!IsTrayCallback(0) && !IsTrayCallback(0x0010) && !IsTrayCallback(0x0111) &&
+              !IsTrayCallback(0x03FF) && !IsTrayCallback(0x10000),
+          "messages de Windows refuses pour les clics");
 }
 
 void RightZoneTests() {
@@ -1076,6 +1103,7 @@ int main() {
     FlagTests();
     AppBarProtocolTests();
     TrayProtocolTests();
+    TrayLimitTests();
     RightZoneTests();
     LanguageTests();
     TrayConfigTests();

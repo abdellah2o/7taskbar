@@ -37,6 +37,13 @@ inline constexpr std::uint32_t kTrayHasState = 0x08;
 inline constexpr std::uint32_t kTrayHasGuid = 0x20;
 inline constexpr std::uint32_t kTrayStateHidden = 0x01;
 
+// Numéro de message par lequel une application peut demander à être prévenue des
+// clics : de WM_USER à 0xFFFF. En dessous, ce sont les messages de Windows
+// (fermeture d'une fenêtre, commande de menu...), qu'un clic ne doit pas envoyer.
+constexpr bool IsTrayCallback(std::uint32_t callback) noexcept {
+    return callback >= 0x0400u && callback <= 0xFFFFu;
+}
+
 struct TrayMessage {
     TrayOperation operation = TrayOperation::Add;
     std::uint32_t window = 0;

@@ -27,13 +27,9 @@ bool Renderer::Draw(HWND window, int width, int height, const BarVisual& visual,
             iconCache_.clear();
             cacheGeneration_ = surface_.generation();
         }
-        if (visual.menuGlass) {
-            PaintMenuGlass(context, static_cast<float>(width), static_cast<float>(height),
-                           *visual.menuGlass);
-        } else if (ID2D1Bitmap1* backdrop =
-                       backdrop_.Get(context, surface_.generation(), visual.wallpaper,
-                                     visual.blurSigma, visual.barLeft, visual.barTop, width,
-                                     height)) {
+        if (ID2D1Bitmap1* backdrop =
+                backdrop_.Get(context, surface_.generation(), visual.wallpaper, visual.blurSigma,
+                              visual.barLeft, visual.barTop, width, height)) {
             context->DrawBitmap(backdrop, D2D1::RectF(0.0f, 0.0f, static_cast<float>(width),
                                                       static_cast<float>(height)),
                                 1.0f, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);

@@ -5,7 +5,6 @@
 #include <wrl/client.h>
 
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -25,10 +24,9 @@ struct FlyoutVisual {
     int dpi = 96;
     std::uint32_t colorization = 0xFF3A6EA5u;
     // Même verre que la barre : dosage (barOpacity, 0 à 1), fond d'écran flouté
-    // déjà calculé (ou nullptr), verre opaque façon menu d'Open-Shell.
+    // déjà calculé (ou nullptr).
     float strength = 1.0f;
     ID2D1Bitmap* backdrop = nullptr;
-    std::optional<std::uint32_t> menuGlass;
     float opacity = 1.0f;  // ouverture
     std::vector<FlyoutItemVisual> items;
 };
@@ -71,11 +69,5 @@ private:
 // DWM par-dessus ce dessin.
 void PaintFlyout(ID2D1DeviceContext* context, const FlyoutVisual& visual, float width,
                  float height, GlowText& text) noexcept;
-
-// Plaque de verre d'une fenêtre pendant l'aperçu (contour, verre et ombre).
-// `screen` : l'écran dans les coordonnées du dessin, auquel les reflets du verre
-// sont attachés.
-void PaintGlassOutline(ID2D1DeviceContext* context, const D2D1_RECT_F& rect, float line,
-                       const D2D1_RECT_F& screen) noexcept;
 
 }  // namespace seventaskbar

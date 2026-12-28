@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -9,6 +10,12 @@
 #include "core/tray_protocol.h"
 
 namespace seventaskbar {
+
+// Bornes très au-dessus de l'usage courant : une application défectueuse qui
+// dépose des icônes sans fin ne doit ni remplir la mémoire, ni prendre la place
+// des autres.
+inline constexpr std::size_t kMaxTrayIcons = 256;
+inline constexpr std::size_t kMaxTrayIconsPerWindow = 64;
 
 struct TrayEntry {
     std::uint64_t key = 0;  // stable tant que l'icône existe, sert à l'affichage
@@ -37,6 +44,9 @@ public:
         switch (message.operation) {
             case TrayOperation::Add:
                 if (found == entries_.end()) {
+                    if (!HasRoom(message.window)) {
+                        return {};
+                    }
                     TrayEntry entry;
                     entry.key = nextKey_++;
                     entry.window = message.window;
@@ -86,6 +96,13 @@ public:
     void Clear() noexcept { entries_.clear(); }
 
 private:
+    bool HasRoom(std::uint32_t window) const {
+        const auto same = std::count_if(entries_.begin(), entries_.end(),
+                                        [=](const TrayEntry& e) { return e.window == window; });
+        return entries_.size() < kMaxTrayIcons &&
+               static_cast<std::size_t>(same) < kMaxTrayIconsPerWindow;
+    }
+
     std::vector<TrayEntry>::iterator Find(const TrayMessage& message) {
         const bool byGuid = (message.flags & kTrayHasGuid) != 0;
         return std::find_if(entries_.begin(), entries_.end(), [&](const TrayEntry& e) {
