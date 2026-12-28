@@ -97,6 +97,8 @@ bool TrayHost::Start(HINSTANCE instance, const Rect& barRect,
 
 void TrayHost::Stop() noexcept {
     if (window_) {
+        // Plus aucun message pour cet objet, qui peut être en cours de destruction.
+        SetWindowLongPtrW(window_, GWLP_USERDATA, 0);
         RemovePropW(window_, native_taskbar::kOwnWindowProperty);
         DestroyWindow(window_);
         window_ = nullptr;
@@ -104,6 +106,7 @@ void TrayHost::Stop() noexcept {
         UnregisterClassW(kTrayClass, instance_);
         UnregisterClassW(kNotifyClass, instance_);
     }
+    onChange_ = nullptr;
     list_.Clear();
     images_.clear();
     paths_.clear();
@@ -199,7 +202,8 @@ LRESULT TrayHost::OnCopyData(WPARAM wParam, LPARAM lParam) noexcept {
         }
     }
     // Dans tous les cas, y compris les messages d'AppBar, la vraie barre doit
-    // recevoir exactement ce qui nous a été envoyé.
+    // recevoir exactement ce qui nous a été envoyé. Stop() peut être appelé pendant
+    // cette attente : la liste est alors vide et `onChange_` aussi.
     LRESULT result = Forward(WM_COPYDATA, wParam, lParam);
     // Une icône déjà connue de Windows est refusée par lui : pour nous, l'ajout
     // a réussi.
@@ -219,7 +223,9 @@ LRESULT TrayHost::OnCopyData(WPARAM wParam, LPARAM lParam) noexcept {
     }
     if (changed && onChange_) {
         try {
-            onChange_();
+            // Copie : Stop() pourrait aussi être appelé pendant cet appel.
+            const std::function<void()> notify = onChange_;
+            notify();
         } catch (...) {
         }
     }
@@ -261,8 +267,9 @@ void TrayHost::SendMouse(std::uint64_t key, UINT message, POINT anchor) noexcept
 
 LRESULT CALLBACK TrayHost::WindowProc(HWND window, UINT message, WPARAM wParam,
                                       LPARAM lParam) noexcept {
-    auto* self = reinterpret_cast<TrayHost*>(GetWindowLongPtrW(window, GWLP_USERDATA));
-    if (self) {
+    auto* host = reinterpret_cast<TrayHost*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    // Gardé jusqu'au retour, même si l'hébergement est arrêté entre-temps.
+    if (const std::shared_ptr<TrayHost> self = host ? host->weak_from_this().lock() : nullptr) {
         if (message == WM_COPYDATA) {
             return self->OnCopyData(wParam, lParam);
         }

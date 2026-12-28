@@ -124,7 +124,7 @@ private:
     std::wstring languageName_;
     HWND languageTarget_ = nullptr;
     bool languageMenu_ = false;
-    std::unique_ptr<TrayHost> tray_;
+    std::shared_ptr<TrayHost> tray_;
     std::vector<TrayHost::Icon> trayIcons_;
     OverflowWindow overflow_;
     PeekWindow peek_;
