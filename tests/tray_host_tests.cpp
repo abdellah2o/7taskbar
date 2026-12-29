@@ -4,6 +4,8 @@
 
 #include <windows.h>
 
+#include <shellapi.h>
+
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -389,6 +391,23 @@ const SavedTrayIcon* FindSaved(const std::vector<SavedTrayIcon>& icons, std::uin
     return found != icons.end() ? &*found : nullptr;
 }
 
+// Notre fausse barre répond comme l'Explorateur de Windows 11 (build 26300), mais
+// c'est le shell32 de la machine qui traduit : S_FALSE sur cette build pour une icône
+// masquée, une erreur sur Windows Server 2022, comme pour une icône inconnue.
+bool WindowsTellsHiddenIcons(HWND window) {
+    SetNativeIcons({{1, 0, true}});
+    NOTIFYICONIDENTIFIER identifier{};
+    identifier.cbSize = sizeof(identifier);
+    identifier.hWnd = window;
+    identifier.uID = 1;
+    RECT place{};
+    const HRESULT answer = Shell_NotifyIconGetRect(&identifier, &place);
+    SetNativeIcons({});
+    std::printf("       shell32 repond 0x%08lX pour une icone masquee\n",
+                static_cast<unsigned long>(answer));
+    return answer == S_FALSE;
+}
+
 // 7taskbar est fermé puis relancé pendant que les applications continuent, sans
 // redéposer leurs icônes.
 void RestartTest(HWND barWindow) {
@@ -401,6 +420,7 @@ void RestartTest(HWND barWindow) {
     std::uint64_t keyAfterAdd = 0;
     std::wstring tipAfterAdd;
     std::size_t afterDelete = 0;
+    const bool tellsHidden = WindowsTellsHiddenIcons(barWindow);
     received.clear();
     std::optional<Bar> bar;
     bar.emplace();
@@ -470,20 +490,27 @@ void RestartTest(HWND barWindow) {
               plain->width == 32 && plain->height == 32 && plain->pixels == original->pixels &&
               plain->process == GetCurrentProcessId() && plain->processStarted != 0,
           "icone reprise a l'identique");
-    Check(FindSaved(after, 2) && FindSaved(after, 2)->entry.hidden, "icone masquee reprise");
+    // Sans réponse sûre de Windows, une icône masquée est écartée comme une inconnue.
+    const auto hiddenAsExpected = [&](std::uint32_t id) {
+        const SavedTrayIcon* icon = FindSaved(after, id);
+        return tellsHidden ? icon && icon->entry.hidden : !icon;
+    };
+    Check(hiddenAsExpected(2), tellsHidden ? "icone masquee reprise"
+                                           : "icone masquee ecartee (reponse ambigue)");
     Check(!FindSaved(after, 3), "icone retiree entre-temps ecartee");
-    Check(FindSaved(after, 4) && FindSaved(after, 4)->entry.hidden,
-          "icone masquee entre-temps : etat de Windows");
+    Check(hiddenAsExpected(4), tellsHidden ? "icone masquee entre-temps : etat de Windows"
+                                           : "icone masquee entre-temps ecartee (idem)");
     Check(FindSaved(after, 5) && FindSaved(after, 5)->entry.hasGuid, "icone a GUID reprise");
     Check(!FindSaved(after, 6), "autre processus ecarte");
     Check(!FindSaved(after, 7), "processus relance sous le meme numero ecarte");
     Check(!FindSaved(after, 8), "fenetre fermee ecartee");
-    Check(after.size() == 4 && shown.size() == 2, "seules les icones montrees sont affichees");
+    const std::size_t kept = tellsHidden ? 4 : 2;
+    Check(after.size() == kept && shown.size() == 2, "seules les icones montrees sont affichees");
     // En version 3, le clic est suivi de NIN_SELECT, par le même message.
     Check(received == std::vector<UINT>{WM_APP + 7, WM_APP + 7}, "clic sur une icone reprise");
-    Check(afterAdd == 4 && keyAfterAdd == restoredKey && tipAfterAdd == L"Après",
+    Check(afterAdd == kept && keyAfterAdd == restoredKey && tipAfterAdd == L"Après",
           "icone redeposee : mise a jour, pas de doublon");
-    Check(afterDelete == 3, "icone reprise puis retiree");
+    Check(afterDelete == kept - 1, "icone reprise puis retiree");
 }
 
 // L'enregistrement est refait quand une icône arrive, part ou reçoit une image, pas
