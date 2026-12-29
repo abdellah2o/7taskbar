@@ -807,12 +807,18 @@ int RunSymbols(int argc, wchar_t** argv) {
     battery(100, false);
     battery(50, false);
     battery(10, false);
-    for (const NetworkKind kind :
-         {NetworkKind::Wireless, NetworkKind::Wired, NetworkKind::None}) {
+    const auto network = [&](NetworkKind kind, int bars) {
         State s{ZoneKind::SystemIcon, SystemIconKind::Network, {}};
         s.status.network = kind;
+        s.status.signalBars = bars;
         states.push_back(s);
+    };
+    for (int bars = 0; bars <= kSignalBars; ++bars) {
+        network(NetworkKind::Wireless, bars);
     }
+    network(NetworkKind::Wireless, -1);  // force inconnue
+    network(NetworkKind::Wired, -1);
+    network(NetworkKind::None, -1);
     const auto volume = [&](int level, bool muted, bool audio) {
         State s{ZoneKind::SystemIcon, SystemIconKind::Volume, {}};
         s.status.volume = level;

@@ -28,6 +28,7 @@ struct NotificationVisual {
     std::wstring date;
     std::wstring language;  // abréviation du bouton de langue (« FR »)
     SystemStatus status;
+    int connectingBars = 0;  // barres allumées pendant une connexion Wi-Fi
 };
 
 // Largeur du bouton de langue pour ce texte, en pixels.

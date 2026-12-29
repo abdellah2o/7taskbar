@@ -23,6 +23,7 @@ namespace {
 
 constexpr UINT_PTR kPeekTimerId = 20;
 constexpr UINT_PTR kRevealTimerId = 21;
+constexpr UINT_PTR kConnectingTimerId = 22;
 // Contrôles des fenêtres déjà agrandies après un démarrage de l'hébergement, un par
 // seconde. Plusieurs : pendant les 5 premières secondes, des questions posées à
 // l'hôte arrivent encore à la barre de Windows (DirectShellCall).
@@ -108,6 +109,7 @@ bool NotificationArea::Create(HINSTANCE instance, Host host) {
     peek_.Create(instance);
     clock_ = ReadClock();
     status_ = reader_.Read();
+    AnimateConnecting();
     RefreshLanguage();
     return true;
 }
@@ -184,6 +186,10 @@ void NotificationArea::Shutdown() noexcept {
     peekIntent_.Dismiss();
     UpdatePeek();
     EndReveal();
+    if (connectingSince_ != 0) {
+        connectingSince_ = 0;
+        KillTimer(host_.window, kConnectingTimerId);
+    }
     overflow_.Hide();
     wantHost_ = false;
     StopHost(L"barre fermée");
@@ -420,6 +426,7 @@ bool NotificationArea::Update() noexcept {
     const SystemStatus status = reader_.Read();
     if (status != status_) {
         status_ = status;
+        AnimateConnecting();
         changed = true;
     }
     changed = RefreshLanguage() || changed;
@@ -496,6 +503,10 @@ NotificationVisual NotificationArea::Visual() const {
     visual.date = clock_.date;
     visual.language = language_;
     visual.status = status_;
+    if (connectingSince_ != 0) {
+        visual.connectingBars =
+            ConnectingBars(static_cast<std::int64_t>(GetTickCount64() - connectingSince_));
+    }
     const std::vector<SystemIconKind> system = SystemIcons();
     for (std::size_t i = 0; i < layout_.items.size(); ++i) {
         ZoneItemVisual item;
@@ -702,6 +713,20 @@ void NotificationArea::EndReveal() noexcept {
     }
 }
 
+void NotificationArea::AnimateConnecting() noexcept {
+    const bool connecting = status_.network == NetworkKind::Connecting;
+    if (connecting == (connectingSince_ != 0)) {
+        return;
+    }
+    if (connecting) {
+        connectingSince_ = GetTickCount64();
+        SetTimer(host_.window, kConnectingTimerId, kConnectingStepMs, nullptr);
+    } else {
+        connectingSince_ = 0;
+        KillTimer(host_.window, kConnectingTimerId);
+    }
+}
+
 void NotificationArea::PointPeek(bool overShowDesktop) noexcept {
     const auto now = static_cast<std::int64_t>(GetTickCount64());
     peekIntent_.Point(overShowDesktop && aeroPeek_ ? 1 : 0, false, now);
@@ -739,6 +764,12 @@ bool NotificationArea::OnTimer(UINT_PTR id) noexcept {
         }
         if (!peekIntent_.deadline()) {
             KillTimer(host_.window, kPeekTimerId);
+        }
+        return true;
+    }
+    if (id == kConnectingTimerId) {
+        if (connectingSince_ != 0 && showSystemIcons_ && host_.redraw) {
+            host_.redraw();
         }
         return true;
     }
@@ -795,12 +826,18 @@ std::wstring NotificationArea::TooltipText(std::size_t index) const {
             if (status_.network == NetworkKind::None) {
                 return L"Aucun réseau";
             }
+            if (status_.network == NetworkKind::Connecting) {
+                return L"Connexion au réseau sans fil en cours";
+            }
             // Comme Windows 7 : le nom de la connexion, puis l'accès à Internet.
             const std::wstring name =
                 !status_.networkName.empty() ? status_.networkName
                 : status_.network == NetworkKind::Wired ? L"Réseau filaire"
                                                         : L"Réseau sans fil";
-            return name + (status_.internet ? L"\nAccès Internet" : L"\nPas d'accès Internet");
+            const bool unknown =
+                status_.network == NetworkKind::Wireless && status_.signalBars < 0;
+            return name + (status_.internet ? L"\nAccès Internet" : L"\nPas d'accès Internet") +
+                   (unknown ? L"\nForce du signal inconnue" : L"");
         }
     }
     return {};

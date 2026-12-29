@@ -110,6 +110,8 @@ private:
     void PointPeek(bool overShowDesktop) noexcept;
     void UpdatePeek() noexcept;
     void UpdateTooltips() noexcept;
+    // Anime l'indicateur réseau tant qu'une connexion Wi-Fi est en cours.
+    void AnimateConnecting() noexcept;
     std::wstring TooltipText(std::size_t index) const;
     Rect BarRect() const noexcept;
     POINT ScreenAnchor(const ZoneItem& item) const noexcept;
@@ -155,6 +157,7 @@ private:
     bool revealing_ = false;
     bool revealTookFocus_ = false;
     ULONGLONG revealedAt_ = 0;
+    ULONGLONG connectingSince_ = 0;  // 0 : pas de connexion Wi-Fi en cours
 };
 
 }  // namespace seventaskbar

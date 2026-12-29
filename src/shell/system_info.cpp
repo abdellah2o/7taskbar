@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <optional>
 #include <vector>
 
 using Microsoft::WRL::ComPtr;
@@ -18,9 +20,27 @@ using Microsoft::WRL::ComPtr;
 namespace seventaskbar {
 namespace {
 
+struct Route {
+    NetworkKind kind = NetworkKind::None;
+    std::optional<GUID> adapter;  // carte Wi-Fi
+};
+
+// Identifiant d'une carte, depuis son nom (« {GUID} »).
+std::optional<GUID> AdapterId(const char* name) noexcept {
+    wchar_t text[64] = {};
+    for (std::size_t i = 0; name && name[i]; ++i) {
+        if (i + 1 >= std::size(text)) {
+            return std::nullopt;
+        }
+        text[i] = static_cast<wchar_t>(static_cast<unsigned char>(name[i]));
+    }
+    GUID id{};
+    return SUCCEEDED(IIDFromString(text, &id)) ? std::optional<GUID>(id) : std::nullopt;
+}
+
 // Type de la première interface active qui a une passerelle. Interroge la
 // configuration locale : aucun échange sur le réseau.
-NetworkKind ReadNetwork() noexcept {
+Route ReadNetwork() noexcept {
     ULONG size = 16 * 1024;
     std::vector<unsigned char> buffer;
     constexpr ULONG flags = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST |
@@ -34,21 +54,21 @@ NetworkKind ReadNetwork() noexcept {
                 reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data()), &size);
         }
     } catch (...) {
-        return NetworkKind::None;
+        return {};
     }
     if (result != ERROR_SUCCESS) {
-        return NetworkKind::None;
+        return {};
     }
-    NetworkKind found = NetworkKind::None;
+    Route found;
     for (const auto* a = reinterpret_cast<const IP_ADAPTER_ADDRESSES*>(buffer.data()); a;
          a = a->Next) {
         if (a->OperStatus != IfOperStatusUp || !a->FirstGatewayAddress) {
             continue;
         }
         if (a->IfType == IF_TYPE_IEEE80211) {
-            found = NetworkKind::Wireless;
+            found = {NetworkKind::Wireless, AdapterId(a->AdapterName)};
         } else if (a->IfType == IF_TYPE_ETHERNET_CSMACD) {
-            return NetworkKind::Wired;
+            return {NetworkKind::Wired, std::nullopt};
         }
     }
     return found;
@@ -155,9 +175,23 @@ SystemStatus SystemStatusReader::Read() noexcept {
         status.volume = static_cast<int>(std::lround(level * 100.0f));
     }
 
-    if (reads_++ % 3 == 0 && !readingNetwork_) {
+    const bool due = reads_++ % 3 == 0;
+    if (due) {
+        wireless_.Open();
+    }
+    const WirelessLink link = wireless_.Link(std::nullopt);
+    const bool changed = link != link_ || network_.kind == NetworkKind::Connecting;
+    link_ = link;
+    if ((due || changed) && !readingNetwork_) {
         readingNetwork_ = true;
-        network_ = ReadNetwork();
+        const Route route = ReadNetwork();
+        const bool routed = route.kind == NetworkKind::Wireless && route.adapter;
+        const WirelessLink own = routed ? wireless_.Link(route.adapter) : link;
+        const std::optional<int> quality = routed && own == WirelessLink::Connected
+                                               ? wireless_.Quality(*route.adapter)
+                                               : std::nullopt;
+        network_ = tracker_.Observe(route.kind, own, quality,
+                                    static_cast<std::int64_t>(GetTickCount64()));
         std::wstring name;
         bool internet = false;
         ReadNetworkName(name, internet);
@@ -165,7 +199,8 @@ SystemStatus SystemStatusReader::Read() noexcept {
         internet_ = internet;
         readingNetwork_ = false;
     }
-    status.network = network_;
+    status.network = network_.kind;
+    status.signalBars = network_.bars;
     try {
         status.networkName = networkName_;
     } catch (...) {
