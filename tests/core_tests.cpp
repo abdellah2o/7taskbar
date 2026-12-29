@@ -39,6 +39,7 @@
 #include "core/tray_protocol.h"
 #include "core/tray_snapshot.h"
 #include "core/wallpaper_layout.h"
+#include "core/wireless.h"
 
 using namespace seventaskbar;
 
@@ -916,6 +917,85 @@ void SaveDelayTests() {
     Check(!delay.Observe(1, 500000) && delay.Observe(1, 502000), "apres remise a zero");
 }
 
+void WirelessTests() {
+    Check(BarsFromQuality(0) == 0 && BarsFromQuality(1) == 1 && BarsFromQuality(20) == 1 &&
+              BarsFromQuality(21) == 2 && BarsFromQuality(40) == 2 && BarsFromQuality(41) == 3 &&
+              BarsFromQuality(60) == 3 && BarsFromQuality(61) == 4 && BarsFromQuality(80) == 4 &&
+              BarsFromQuality(81) == 5 && BarsFromQuality(100) == 5,
+          "une barre par tranche de 20 %");
+    Check(BarsFromQuality(-5) == 0 && BarsFromQuality(400) == 5, "qualite hors limites");
+    Check(QualityFromRssi(-100) == 0 && QualityFromRssi(-75) == 50 && QualityFromRssi(-50) == 100 &&
+              QualityFromRssi(-120) == 0 && QualityFromRssi(-20) == 100,
+          "qualite d'apres la puissance recue");
+    Check(LinkFromState(1) == WirelessLink::Connected && LinkFromState(5) == WirelessLink::Connecting &&
+              LinkFromState(6) == WirelessLink::Connecting &&
+              LinkFromState(7) == WirelessLink::Connecting && LinkFromState(0) == WirelessLink::None &&
+              LinkFromState(3) == WirelessLink::None && LinkFromState(4) == WirelessLink::None &&
+              LinkFromState(99) == WirelessLink::None,
+          "etats de la carte Wi-Fi");
+    bool order = ConnectingBars(-10) == 0;
+    for (int step = 0; step < 13; ++step) {
+        order = order && ConnectingBars(step * kConnectingStepMs) == step % 6 &&
+                ConnectingBars(step * kConnectingStepMs + kConnectingStepMs - 1) == step % 6;
+    }
+    Check(order, "connexion : une barre de plus a chaque pas, en boucle");
+
+    using View = WirelessTracker::View;
+    constexpr View kConnecting{NetworkKind::Connecting, -1};
+    constexpr View kUnknown{NetworkKind::Wireless, -1};
+    constexpr View kNone{};
+    WirelessTracker t(30000, 5000);
+    // Connexion complète : carte, puis réseau configuré, puis force.
+    Check(t.Observe(NetworkKind::None, WirelessLink::None, {}, 0) == kNone, "aucun reseau");
+    Check(t.Observe(NetworkKind::None, WirelessLink::Connecting, {}, 1000) == kConnecting,
+          "association en cours");
+    Check(t.Observe(NetworkKind::None, WirelessLink::Connected, {}, 2000) == kConnecting,
+          "connectee, reseau pas encore configure");
+    Check(t.Observe(NetworkKind::Wireless, WirelessLink::Connected, {}, 3000) == kConnecting,
+          "force pas encore connue : toujours en attente");
+    Check(t.Observe(NetworkKind::Wireless, WirelessLink::Connected, 90, 4000) ==
+              View{NetworkKind::Wireless, 5},
+          "force lue");
+    // Force illisible : la dernière connue d'abord, puis inconnue.
+    Check(t.Observe(NetworkKind::Wireless, WirelessLink::Connected, 50, 5000) ==
+              View{NetworkKind::Wireless, 3},
+          "force plus faible");
+    Check(t.Observe(NetworkKind::Wireless, WirelessLink::Connected, {}, 6000) ==
+                  View{NetworkKind::Wireless, 3} &&
+              t.Observe(NetworkKind::Wireless, WirelessLink::Connected, {}, 10999) ==
+                  View{NetworkKind::Wireless, 3},
+          "un rate passager garde la derniere force");
+    Check(t.Observe(NetworkKind::Wireless, WirelessLink::Connected, {}, 11000) == kUnknown &&
+              t.Observe(NetworkKind::Wireless, WirelessLink::Connected, {}, 90000) == kUnknown,
+          "au bout de 5 s : force inconnue, et elle le reste");
+    Check(t.Observe(NetworkKind::Wireless, WirelessLink::Connected, 15, 91000) ==
+              View{NetworkKind::Wireless, 1},
+          "de nouveau lisible");
+    // Changement de réseau : l'ancienne force est oubliée.
+    Check(t.Observe(NetworkKind::Wireless, WirelessLink::Connecting, 90, 92000) == kConnecting &&
+              t.Observe(NetworkKind::Wireless, WirelessLink::Connected, {}, 93000) == kConnecting,
+          "reconnexion : l'ancienne force ne revient pas");
+    // Service Wi-Fi muet alors que le réseau marche.
+    WirelessTracker mute(30000, 5000);
+    Check(mute.Observe(NetworkKind::Wireless, WirelessLink::None, {}, 0) == kConnecting &&
+              mute.Observe(NetworkKind::Wireless, WirelessLink::None, {}, 5000) == kUnknown,
+          "service muet : force inconnue");
+    // Connectée à un point d'accès qui ne donne jamais de réseau.
+    WirelessTracker stuck(30000, 5000);
+    Check(stuck.Observe(NetworkKind::None, WirelessLink::Connected, {}, 0) == kConnecting &&
+              stuck.Observe(NetworkKind::None, WirelessLink::Connected, {}, 29999) == kConnecting &&
+              stuck.Observe(NetworkKind::None, WirelessLink::Connected, {}, 30000) == kNone &&
+              stuck.Observe(NetworkKind::None, WirelessLink::Connected, {}, 60000) == kNone,
+          "sans reseau configure : l'animation s'arrete a 30 s");
+    Check(stuck.Observe(NetworkKind::None, WirelessLink::Connecting, {}, 61000) == kConnecting &&
+              stuck.Observe(NetworkKind::None, WirelessLink::Connected, {}, 62000) == kConnecting,
+          "nouvel essai : nouveau delai");
+    Check(stuck.Observe(NetworkKind::Wired, WirelessLink::Connecting, 90, 63000) ==
+              View{NetworkKind::Wired, -1},
+          "le cable passe avant le Wi-Fi");
+    Check(stuck.Observe(NetworkKind::None, WirelessLink::None, {}, 64000) == kNone, "deconnecte");
+}
+
 void RightZoneTests() {
     const RightZoneMetrics m;
     const auto layout = LayoutRightZone(1000, 50, m, {true, 2, 3, 70});
@@ -1264,6 +1344,7 @@ int main() {
     TrayRevisionTests();
     TraySnapshotTests();
     SaveDelayTests();
+    WirelessTests();
     RightZoneTests();
     LanguageTests();
     TrayConfigTests();
