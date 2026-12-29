@@ -193,6 +193,7 @@ void PeekWindow::Show(HWND target, const std::vector<HWND>& others, HWND below) 
     }
     visible_ = true;
     closing_ = false;
+    LetClicksThrough(false);
     // Avant de montrer les fenêtres : pas d'image déjà opaque.
     ApplyOpacity();
     SetWindowPos(overlay_, below, area.left, area.top, width, height,
@@ -213,6 +214,7 @@ void PeekWindow::Hide() noexcept {
         return;
     }
     closing_ = true;
+    LetClicksThrough(true);
     StartFade();
 }
 
@@ -231,6 +233,21 @@ void PeekWindow::HideNow() noexcept {
     // Les images plein écran ne sont pas gardées entre deux aperçus.
     overlaySurface_.Discard();
     backdropSurface_.Discard();
+}
+
+// Windows ne laisse un clic atteindre une autre application qu'à travers une fenêtre
+// à la fois « en couches » et « transparente » ; répondre HTTRANSPARENT ne vaut que
+// pour les fenêtres du même fil. Le contenu, composé par DirectComposition et DWM, n'en
+// dépend pas.
+void PeekWindow::LetClicksThrough(bool through) noexcept {
+    constexpr LONG_PTR kThrough = WS_EX_LAYERED | WS_EX_TRANSPARENT;
+    for (const HWND layer : {overlay_, backdrop_}) {
+        const LONG_PTR style = GetWindowLongPtrW(layer, GWL_EXSTYLE);
+        const LONG_PTR wanted = through ? style | kThrough : style & ~kThrough;
+        if (wanted != style) {
+            SetWindowLongPtrW(layer, GWL_EXSTYLE, wanted);
+        }
+    }
 }
 
 void PeekWindow::StartFade() noexcept {
