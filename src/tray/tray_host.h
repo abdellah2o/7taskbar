@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -12,6 +13,7 @@
 
 #include "core/geometry.h"
 #include "core/tray_icons.h"
+#include "core/tray_snapshot.h"
 #include "shell/icons.h"
 
 namespace seventaskbar {
@@ -44,9 +46,11 @@ public:
     TrayHost(const TrayHost&) = delete;
     TrayHost& operator=(const TrayHost&) = delete;
 
-    // `onChange` est appelé quand la liste des icônes change.
-    bool Start(HINSTANCE instance, const Rect& barRect,
-               std::function<void()> onChange) noexcept;
+    // `onChange` est appelé quand la liste des icônes change. `saved` : icônes
+    // enregistrées lors d'un hébergement précédent (Snapshot) ; celles dont
+    // l'application est toujours là et que Windows connaît encore sont reprises.
+    bool Start(HINSTANCE instance, const Rect& barRect, std::function<void()> onChange,
+               std::vector<SavedTrayIcon> saved = {}) noexcept;
     // Ferme la fenêtre et oublie les icônes. `onChange` n'est plus appelé ensuite,
     // même si un message était en cours de traitement.
     void Stop() noexcept;
@@ -63,6 +67,13 @@ public:
     bool Prune() noexcept;
 
     std::vector<Icon> VisibleIcons() const;
+    // Nombre d'icônes connues, masquées comprises.
+    std::size_t count() const noexcept { return list_.entries().size(); }
+    // Toutes les icônes, masquées comprises, pour les reprendre plus tard.
+    std::vector<SavedTrayIcon> Snapshot() const;
+    // Change quand l'enregistrement mérite d'être refait : icône arrivée, partie,
+    // montrée, masquée ou qui reçoit sa première image.
+    std::uint64_t revision() const noexcept { return list_.revision() + firstImages_; }
     // Transmet un évènement de souris à l'application propriétaire de l'icône.
     // `anchor` : point à l'écran.
     void SendMouse(std::uint64_t key, UINT message, POINT anchor) noexcept;
@@ -77,9 +88,16 @@ private:
     struct Owner {
         std::uint32_t window = 0;
         DWORD process = 0;
-        std::wstring path;  // exécutable, vide s'il est illisible
+        std::uint64_t started = 0;  // création du processus, 0 si elle est illisible
+        std::wstring path;          // exécutable, vide s'il est illisible
     };
     static Owner OwnerOf(std::uint32_t window);
+    // Icône enregistrée encore valable, avec son propriétaire actuel.
+    struct Kept {
+        SavedTrayIcon icon;
+        Owner owner;
+    };
+    static std::vector<Kept> StillPresent(std::vector<SavedTrayIcon> saved);
 
     HWND window_ = nullptr;
     HWND notifyChild_ = nullptr;
@@ -88,6 +106,7 @@ private:
     TrayIconList list_;
     std::unordered_map<std::uint64_t, IconPtr> images_;
     std::unordered_map<std::uint64_t, Owner> owners_;
+    std::uint64_t firstImages_ = 0;
     IconLoader loader_;
 };
 

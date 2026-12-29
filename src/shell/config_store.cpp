@@ -2,18 +2,18 @@
 
 #include <shlobj.h>
 
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <string>
-#include <system_error>
 #include <utility>
 
-#include "win/handles.h"
+#include "shell/local_files.h"
 
 namespace seventaskbar {
 namespace {
 
-constexpr DWORD kMaxConfigBytes = 1024 * 1024;
+constexpr std::size_t kMaxConfigBytes = 1024 * 1024;
 
 struct CoTaskMemFreer {
     void operator()(wchar_t* memory) const noexcept { CoTaskMemFree(memory); }
@@ -35,57 +35,16 @@ std::filesystem::path ConfigDirectory() {
 
 // nullopt si le fichier ne peut pas être lu.
 std::optional<std::string> ReadText(const std::filesystem::path& path) {
-    const HANDLE raw =
-        CreateFileW(path.c_str(), GENERIC_READ,
-                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (raw == INVALID_HANDLE_VALUE) {
-        return std::nullopt;
-    }
-    const UniqueHandle file(raw);
-    LARGE_INTEGER size{};
-    if (!GetFileSizeEx(file.get(), &size) || size.QuadPart > kMaxConfigBytes) {
-        return std::nullopt;
-    }
-    std::string text(static_cast<std::size_t>(size.QuadPart), '\0');
-    DWORD read = 0;
-    if (!text.empty() && !ReadFile(file.get(), text.data(),
-                                   static_cast<DWORD>(text.size()), &read, nullptr)) {
-        return std::nullopt;
-    }
-    text.resize(read);
+    std::optional<std::string> text = ReadWholeFile(path, kMaxConfigBytes);
     // Marque d'ordre des octets ajoutée par certains éditeurs.
-    if (text.starts_with("\xEF\xBB\xBF")) {
-        text.erase(0, 3);
+    if (text && text->starts_with("\xEF\xBB\xBF")) {
+        text->erase(0, 3);
     }
     return text;
 }
 
-// Écriture dans un fichier temporaire puis renommage.
 bool WriteText(const std::filesystem::path& path, const std::string& text) {
-    std::error_code error;
-    std::filesystem::create_directories(path.parent_path(), error);
-    if (error) {
-        return false;
-    }
-    std::filesystem::path temporary = path;
-    temporary += L".tmp";
-    {
-        const HANDLE raw = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr,
-                                       CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (raw == INVALID_HANDLE_VALUE) {
-            return false;
-        }
-        const UniqueHandle file(raw);
-        DWORD written = 0;
-        if (!WriteFile(file.get(), text.data(), static_cast<DWORD>(text.size()), &written,
-                       nullptr) ||
-            written != text.size() || !FlushFileBuffers(file.get())) {
-            return false;
-        }
-    }
-    return MoveFileExW(temporary.c_str(), path.c_str(),
-                       MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+    return ReplaceWholeFile(path, text, true);
 }
 
 }  // namespace

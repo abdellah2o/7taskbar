@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <atomic>
 #include <type_traits>
+#include <utility>
 
 #include "core/icon_color.h"
 #include "win/handles.h"
@@ -124,6 +125,20 @@ std::uint64_t NewIconId() noexcept {
     // alors l'image de l'un à la place de l'autre.
     static std::atomic<std::uint64_t> next{1};
     return next.fetch_add(1, std::memory_order_relaxed);
+}
+
+IconPtr IconFromPixels(unsigned width, unsigned height, std::vector<std::uint32_t> pixels) {
+    if (width == 0 || height == 0 ||
+        pixels.size() != static_cast<std::size_t>(width) * height) {
+        return nullptr;
+    }
+    auto image = std::make_shared<IconImage>();
+    image->id = NewIconId();
+    image->width = width;
+    image->height = height;
+    image->pixels = std::move(pixels);
+    image->glow = DominantColor(image->pixels);
+    return image;
 }
 
 IconLoader::IconLoader() noexcept {

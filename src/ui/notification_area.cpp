@@ -12,6 +12,7 @@
 #include "shell/journal.h"
 #include "shell/language.h"
 #include "tray/notify_settings_reader.h"
+#include "tray/tray_store.h"
 #include "ui/maximized_refresh.h"
 #include "ui/popup_menu.h"
 
@@ -202,14 +203,26 @@ void NotificationArea::ApplyConfig(const Config& config,
 }
 
 bool NotificationArea::StartHost(std::wstring_view reason) noexcept {
+    // Le démarrage interroge Windows, et des messages sont traités pendant cette
+    // attente : l'un d'eux peut redemander un démarrage.
+    if (startingHost_) {
+        return false;
+    }
+    startingHost_ = true;
+    const struct Leave {
+        bool& flag;
+        ~Leave() { flag = false; }
+    } leave{startingHost_};
     try {
+        std::vector<SavedTrayIcon> saved = LoadTrayIcons();
+        const std::size_t savedCount = saved.size();
         auto host = std::make_shared<TrayHost>();
         if (!host->Start(instance_, BarRect(), [this] {
                 RefreshHostIcons();
                 if (host_.redraw) {
                     host_.redraw();
                 }
-            })) {
+            }, std::move(saved))) {
             // Une seule ligne par série d'échecs : les relances se répètent.
             if (!startFailing_) {
                 startFailing_ = true;
@@ -221,10 +234,17 @@ bool NotificationArea::StartHost(std::wstring_view reason) noexcept {
             }
             return false;
         }
+        if (!wantHost_) {
+            return false;  // la barre se ferme : elle l'a appris pendant le démarrage
+        }
         tray_ = std::move(host);
         startFailing_ = false;
         windowRefreshesLeft_ = kWindowRefreshes;
-        WriteJournal(std::wstring(L"Hébergement démarré (") + std::wstring(reason) + L")");
+        saveDelay_.Reset();
+        RefreshHostIcons();
+        WriteJournal(std::wstring(L"Hébergement démarré (") + std::wstring(reason) + L", " +
+                     std::to_wstring(tray_->count()) + L" icône(s) reprise(s) sur " +
+                     std::to_wstring(savedCount) + L" enregistrée(s))");
         // La barre ne doit pas prendre notre diffusion pour un redémarrage de
         // l'Explorateur.
         if (host_.announceBroadcast) {
@@ -247,6 +267,7 @@ void NotificationArea::StopHost(std::wstring_view reason) noexcept {
         } catch (...) {
         }
     }
+    SaveHostIcons();
     // Arrêt explicite : un message en cours de traitement peut garder l'objet en
     // vie un peu plus longtemps.
     if (const std::shared_ptr<TrayHost> host = std::exchange(tray_, nullptr)) {
@@ -254,6 +275,16 @@ void NotificationArea::StopHost(std::wstring_view reason) noexcept {
     }
     trayIcons_.clear();
     barTrayIcons_ = 0;
+}
+
+void NotificationArea::SaveHostIcons() noexcept {
+    if (!tray_) {
+        return;
+    }
+    try {
+        SaveTrayIcons(tray_->Snapshot());
+    } catch (...) {
+    }
 }
 
 void NotificationArea::RefreshHostIcons() noexcept {
@@ -395,6 +426,11 @@ bool NotificationArea::Update() noexcept {
     if (tray_ && tray_->Prune()) {
         RefreshHostIcons();
         changed = true;
+    }
+    // Pendant la marche aussi : un plantage ne prévient pas.
+    if (tray_ && saveDelay_.Observe(tray_->revision(),
+                                    static_cast<std::int64_t>(GetTickCount64()))) {
+        SaveHostIcons();
     }
     // Réglage de Windows modifié (Paramètres > Barre des tâches) : nouveau tri.
     if (tray_ && GetTickCount64() - settingsReadAt_ >= kNotifySettingsMaxAgeMs) {

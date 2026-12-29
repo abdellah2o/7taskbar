@@ -2,38 +2,18 @@
 
 #include <windows.h>
 
-#include <shlobj.h>
-
 #include <cstdio>
 #include <filesystem>
-#include <memory>
 #include <string>
 #include <system_error>
 
+#include "shell/local_files.h"
 #include "win/handles.h"
 
 namespace seventaskbar {
 namespace {
 
 constexpr ULONGLONG kMaxJournalBytes = 256 * 1024;
-
-struct CoTaskMemFreer {
-    void operator()(wchar_t* memory) const noexcept { CoTaskMemFree(memory); }
-};
-
-std::filesystem::path JournalDirectory() {
-    wchar_t custom[1024];
-    const DWORD length = GetEnvironmentVariableW(
-        L"SEVENTASKBAR_CONFIG_DIR", custom, static_cast<DWORD>(std::size(custom)));
-    if (length > 0 && length < std::size(custom)) {
-        return std::filesystem::path(custom);
-    }
-    PWSTR raw = nullptr;
-    const HRESULT hr = SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &raw);
-    const std::unique_ptr<wchar_t, CoTaskMemFreer> folder(raw);
-    return SUCCEEDED(hr) ? std::filesystem::path(folder.get()) / L"7taskbar"
-                         : std::filesystem::path();
-}
 
 std::string ToUtf8(std::wstring_view text) {
     if (text.empty()) {
@@ -54,7 +34,7 @@ std::string ToUtf8(std::wstring_view text) {
 
 void WriteJournal(std::wstring_view message) noexcept {
     try {
-        const std::filesystem::path directory = JournalDirectory();
+        const std::filesystem::path directory = LocalDataDirectory();
         if (directory.empty()) {
             return;
         }

@@ -11,7 +11,9 @@ add_test(NAME core_tests COMMAND core_tests)
 add_executable(tray_host_tests
     tray_host_tests.cpp
     ../src/appbar/native_taskbar.cpp
-    ../src/tray/tray_host.cpp)
+    ../src/shell/local_files.cpp
+    ../src/tray/tray_host.cpp
+    ../src/tray/tray_store.cpp)
 target_link_libraries(tray_host_tests PRIVATE taskbar_render)
 add_test(NAME tray_host_tests COMMAND tray_host_tests)
 set_tests_properties(tray_host_tests PROPERTIES TIMEOUT 60)
