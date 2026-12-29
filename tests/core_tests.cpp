@@ -7,6 +7,7 @@
 #include <iterator>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/animation.h"
@@ -25,6 +26,7 @@
 #include "core/overflow_layout.h"
 #include "core/restore_state.h"
 #include "core/resize_clamp.h"
+#include "core/save_delay.h"
 #include "core/start_button.h"
 #include "core/startup_approved.h"
 #include "core/startup_report.h"
@@ -35,6 +37,7 @@
 #include "core/tray_icons.h"
 #include "core/appbar_protocol.h"
 #include "core/tray_protocol.h"
+#include "core/tray_snapshot.h"
 #include "core/wallpaper_layout.h"
 
 using namespace seventaskbar;
@@ -760,6 +763,159 @@ void TrayLimitTests() {
           "messages de Windows refuses pour les clics");
 }
 
+void TrayRestoreTests() {
+    TrayIconList list;
+    TrayEntry entry;
+    entry.window = 1;
+    entry.id = 7;
+    entry.tip = L"Reprise";
+    entry.callback = 0x8001;
+    const std::uint64_t key = list.Restore(entry);
+    Check(key != 0 && list.entries().size() == 1 && list.entries()[0].key == key,
+          "icone reprise");
+    Check(list.Restore(entry) == 0 && list.entries().size() == 1, "deja la : pas de doublon");
+    list.Apply(*ParseTrayMessage(TrayBytes(0, 1, 7, 0x04, L"Redeposee")));
+    Check(list.entries().size() == 1 && list.entries()[0].key == key &&
+              list.entries()[0].tip == L"Redeposee",
+          "redeposee par son application : mise a jour");
+    TrayEntry byGuid;
+    byGuid.window = 2;
+    byGuid.hasGuid = true;
+    byGuid.guid[0] = 9;
+    Check(list.Restore(byGuid) != 0, "icone a GUID reprise");
+    byGuid.window = 3;
+    Check(list.Restore(byGuid) == 0, "meme GUID : pas de doublon");
+    list.Apply(*ParseTrayMessage(TrayBytes(0, 4, 5, 0x20, L"", 0, 0, 0, 9)));
+    Check(list.entries().size() == 2 && list.entries()[1].window == 4,
+          "GUID redepose par une autre fenetre");
+    entry.window = 5;
+    for (entry.id = 0; entry.id < 1000; ++entry.id) {
+        list.Restore(entry);
+    }
+    Check(list.entries().size() == 2 + kMaxTrayIconsPerWindow, "reprise bornee par fenetre");
+    entry.id = 1;
+    for (entry.window = 6; entry.window < 1000; ++entry.window) {
+        list.Restore(entry);
+    }
+    Check(list.entries().size() == kMaxTrayIcons, "reprise bornee au total");
+}
+
+void TrayRevisionTests() {
+    TrayIconList list;
+    std::uint64_t last = list.revision();
+    const auto changes = [&](const std::vector<std::byte>& data) {
+        list.Apply(*ParseTrayMessage(data));
+        return std::exchange(last, list.revision()) != list.revision();
+    };
+    Check(changes(TrayBytes(0, 1, 1, 0x05, L"A")), "revision : ajout");
+    Check(!changes(TrayBytes(1, 1, 1, 0x05, L"B")), "revision : infobulle sans effet");
+    Check(changes(TrayBytes(1, 1, 1, 0x08, L"", 1, 1)), "revision : masquee");
+    Check(!changes(TrayBytes(1, 1, 1, 0x08, L"", 1, 1)), "revision : deja masquee");
+    Check(changes(TrayBytes(4, 1, 1, 0, L"", 0, 0, 4)), "revision : version du protocole");
+    Check(!changes(TrayBytes(2, 9, 9, 0)), "revision : retrait d'une inconnue sans effet");
+    Check(changes(TrayBytes(2, 1, 1, 0)), "revision : retrait");
+}
+
+SavedTrayIcon SampleIcon(std::uint32_t window) {
+    SavedTrayIcon icon;
+    icon.entry.window = window;
+    icon.entry.id = 0xFFFFFFFFu;
+    icon.entry.hasGuid = true;
+    icon.entry.guid = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+    icon.entry.callback = 0x8001;
+    icon.entry.version = 4;
+    icon.entry.hidden = true;
+    icon.entry.tip = L"Infobulle accentuée";
+    icon.process = 1234;
+    icon.processStarted = 0x01DC123456789ABCull;
+    icon.width = 3;
+    icon.height = 2;
+    icon.pixels = {0, 0xFFFFFFFFu, 0x80402010u, 4, 5, 6};
+    return icon;
+}
+
+void TraySnapshotTests() {
+    const auto same = [](const SavedTrayIcon& a, const SavedTrayIcon& b) {
+        return a.entry.window == b.entry.window && a.entry.id == b.entry.id &&
+               a.entry.hasGuid == b.entry.hasGuid && a.entry.guid == b.entry.guid &&
+               a.entry.callback == b.entry.callback && a.entry.version == b.entry.version &&
+               a.entry.hidden == b.entry.hidden && a.entry.tip == b.entry.tip &&
+               a.process == b.process && a.processStarted == b.processStarted &&
+               a.width == b.width && a.height == b.height && a.pixels == b.pixels;
+    };
+    SavedTrayIcon bare;  // sans infobulle, image, GUID ni heure de création
+    bare.entry.window = 2;
+    bare.process = 4;
+    const std::string data = SerializeTrayIcons({SampleIcon(1), bare});
+    const auto icons = ParseTrayIcons(data);
+    Check(icons && icons->size() == 2 && same((*icons)[0], SampleIcon(1)) &&
+              same((*icons)[1], bare),
+          "enregistrement relu a l'identique");
+    const auto none = ParseTrayIcons(SerializeTrayIcons({}));
+    Check(none && none->empty(), "enregistrement sans icone");
+
+    bool refused = !ParseTrayIcons({});
+    for (std::size_t length = 0; length < data.size(); ++length) {
+        refused = refused && !ParseTrayIcons(std::string_view(data).substr(0, length));
+    }
+    Check(refused, "fichier tronque refuse, quelle que soit la coupure");
+    Check(!ParseTrayIcons(data + '\0'), "octets en trop refuses");
+
+    // Positions dans le fichier : en-tête de 12 octets, puis la première icône.
+    const auto altered = [&data](std::size_t offset, std::uint32_t value) {
+        std::string copy = data;
+        std::memcpy(copy.data() + offset, &value, sizeof(value));
+        return ParseTrayIcons(copy);
+    };
+    Check(!altered(0, 0) && !altered(4, 2), "signature ou version inconnue refusee");
+    Check(!altered(8, 0xFFFFFFFFu) && !altered(8, kMaxTrayIcons + 1) && !altered(8, 1),
+          "nombre d'icones faux refuse");
+    Check(!altered(12, 0) && !altered(12 + 36, 0), "fenetre ou processus nul refuse");
+    Check(!altered(12 + 8, 4), "option inconnue refusee");
+    Check(!altered(12 + 48, 129) && !altered(12 + 48, 0xFFFFFFFFu), "infobulle trop longue");
+    Check(!altered(12 + 52, 81) && !altered(12 + 52, 0) && !altered(12 + 56, 0x40000000u),
+          "taille d'image refusee");
+    const auto close = altered(12 + 28, 0x0010);  // WM_CLOSE
+    Check(close && (*close)[0].entry.callback == 0, "message de Windows retire");
+
+    SavedTrayIcon large = SampleIcon(1);
+    large.width = large.height = 81;
+    large.pixels.assign(81 * 81, 0);
+    SavedTrayIcon wrong = SampleIcon(1);
+    wrong.pixels.pop_back();
+    const auto kept = ParseTrayIcons(SerializeTrayIcons({large, wrong, SampleIcon(3)}));
+    Check(kept && kept->size() == 1 && (*kept)[0].entry.window == 3,
+          "icone hors limites non ecrite");
+    SavedTrayIcon biggest = SampleIcon(1);
+    biggest.entry.tip.assign(kTrayTipChars, L'x');
+    biggest.width = biggest.height = kMaxTrayIconPixels;
+    biggest.pixels.assign(std::size_t{kMaxTrayIconPixels} * kMaxTrayIconPixels, 1);
+    const std::string full =
+        SerializeTrayIcons(std::vector<SavedTrayIcon>(kMaxTrayIcons + 5, biggest));
+    Check(full.size() == kMaxTraySnapshotBytes && ParseTrayIcons(full)->size() == kMaxTrayIcons,
+          "taille maximale du fichier");
+}
+
+void SaveDelayTests() {
+    SaveDelay delay(2000, 30000);
+    Check(!delay.Observe(1, 0) && !delay.Observe(1, 1000) && delay.Observe(1, 2000),
+          "enregistre apres deux secondes de calme");
+    Check(!delay.Observe(1, 3000) && !delay.Observe(1, 99000), "rien de neuf : rien a ecrire");
+    Check(!delay.Observe(2, 100000) && !delay.Observe(3, 101500) &&
+              !delay.Observe(3, 102500) && delay.Observe(3, 103500),
+          "un nouveau changement repousse l'enregistrement");
+    int writes = 0;
+    for (std::int64_t second = 0; second < 120; ++second) {
+        writes += delay.Observe(static_cast<std::uint64_t>(10 + second),
+                                200000 + second * 1000)
+                      ? 1
+                      : 0;
+    }
+    Check(writes >= 2 && writes <= 4, "changements sans fin : une fois toutes les 30 s environ");
+    delay.Reset();
+    Check(!delay.Observe(1, 500000) && delay.Observe(1, 502000), "apres remise a zero");
+}
+
 void RightZoneTests() {
     const RightZoneMetrics m;
     const auto layout = LayoutRightZone(1000, 50, m, {true, 2, 3, 70});
@@ -1104,6 +1260,10 @@ int main() {
     AppBarProtocolTests();
     TrayProtocolTests();
     TrayLimitTests();
+    TrayRestoreTests();
+    TrayRevisionTests();
+    TraySnapshotTests();
+    SaveDelayTests();
     RightZoneTests();
     LanguageTests();
     TrayConfigTests();

@@ -176,6 +176,7 @@ Remplies par la barre elle-même ; on peut aussi les écrire à la main. Chaque 
 - **Deux barres ou des clignotements** : fermez toute application qui modifie votre barre des tâches.
 - **Une icône d'application manque** : activez l'option *Icônes de notification des applications*, ou ouvrez la barre de Windows depuis le panneau de la flèche.
 - **Journal** : `%LOCALAPPDATA%\7taskbar\journal.txt` note les événements rares (démarrage, arrêt et relance des icônes de notification). Rien n'est envoyé nulle part.
+- **Icônes de notification enregistrées** : avec `experimentalTrayHost`, `%LOCALAPPDATA%\7taskbar\icones.bin` garde les icônes et leurs infobulles pour les retrouver quand 7taskbar est relancé. Vous pouvez le supprimer sans risque.
 
 ## Compiler
 

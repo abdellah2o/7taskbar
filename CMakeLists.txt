@@ -24,7 +24,8 @@ target_compile_definitions(project_options INTERFACE
 add_library(taskbar_core STATIC
     src/core/command_line.cpp
     src/core/config.cpp
-    src/core/restore_state.cpp)
+    src/core/restore_state.cpp
+    src/core/tray_snapshot.cpp)
 target_include_directories(taskbar_core PUBLIC src)
 # Bibliothèques externes : traitées comme en-têtes système, hors avertissements.
 target_include_directories(taskbar_core SYSTEM PUBLIC third_party)
@@ -60,6 +61,7 @@ add_executable(7taskbar WIN32
     src/shell/config_store.cpp
     src/shell/journal.cpp
     src/shell/language.cpp
+    src/shell/local_files.cpp
     src/shell/openshell_button.cpp
     src/shell/screen_capture.cpp
     src/shell/startup.cpp
@@ -71,6 +73,7 @@ add_executable(7taskbar WIN32
     src/ui/bar_window.cpp
     src/tray/notify_settings_reader.cpp
     src/tray/tray_host.cpp
+    src/tray/tray_store.cpp
     src/ui/button_list.cpp
     src/ui/button_tip.cpp
     src/ui/frame_pacer.cpp

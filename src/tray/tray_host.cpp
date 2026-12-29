@@ -3,30 +3,19 @@
 #include <shellapi.h>
 #include <windowsx.h>
 
+#include <cstring>
 #include <span>
 #include <utility>
 
 #include "appbar/native_taskbar.h"
 #include "core/appbar_protocol.h"
+#include "win/handles.h"
 
 namespace seventaskbar {
 namespace {
 
 constexpr wchar_t kTrayClass[] = L"Shell_TrayWnd";
 constexpr wchar_t kNotifyClass[] = L"TrayNotifyWnd";
-
-// Exécutable d'un processus, ou chaîne vide.
-std::wstring ProcessPath(DWORD id) {
-    const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
-    if (!process) {
-        return {};
-    }
-    wchar_t path[1024];
-    DWORD length = static_cast<DWORD>(std::size(path));
-    const bool ok = QueryFullProcessImageNameW(process, 0, path, &length) != FALSE;
-    CloseHandle(process);
-    return ok ? std::wstring(path, length) : std::wstring();
-}
 
 // Une des barres des tâches de Windows (écran principal ou secondaire).
 bool IsNativeTaskbar(HWND window) noexcept {
@@ -38,9 +27,9 @@ bool IsNativeTaskbar(HWND window) noexcept {
 constexpr ULONG_PTR kCopyDataAppBar = 0;
 constexpr ULONG_PTR kCopyDataNotifyIcon = 1;
 constexpr UINT kForwardTimeoutMs = 3000;
-// Les icônes sont dessinées sur 16 unités : 80 pixels à 500 %, l'agrandissement
-// maximal de Windows. Plus grandes, elles sont réduites à leur arrivée.
-constexpr unsigned kMaxIconPixels = 80;
+// Une question à Windows prend moins d'une milliseconde. S'il ne répond plus, on
+// renonce aux icônes restantes plutôt que de retarder la barre.
+constexpr ULONGLONG kRestoreBudgetMs = 2000;
 
 // Les handles du protocole sont sur 32 bits, étendus avec leur signe.
 HANDLE FromWire(std::uint32_t value) noexcept {
@@ -48,17 +37,77 @@ HANDLE FromWire(std::uint32_t value) noexcept {
         static_cast<LONG_PTR>(static_cast<std::int32_t>(value)));
 }
 
+enum class NativeIcon { Unknown, Shown, Hidden };
+
+// Ce que la barre de Windows sait d'une icône. Relevé sur Windows 11 build 26300 :
+// S_OK si elle est affichée (même derrière la flèche), S_FALSE si son application
+// la masque, une erreur si elle a été retirée ou n'a jamais existé.
+NativeIcon AskNative(const TrayEntry& entry) noexcept {
+    NOTIFYICONIDENTIFIER identifier{};
+    identifier.cbSize = sizeof(identifier);
+    if (entry.hasGuid) {
+        static_assert(sizeof(identifier.guidItem) == sizeof(entry.guid));
+        std::memcpy(&identifier.guidItem, entry.guid.data(), entry.guid.size());
+    } else {
+        identifier.hWnd = static_cast<HWND>(FromWire(entry.window));
+        identifier.uID = entry.id;
+    }
+    RECT place{};
+    const HRESULT answer = Shell_NotifyIconGetRect(&identifier, &place);
+    return answer == S_OK      ? NativeIcon::Shown
+           : answer == S_FALSE ? NativeIcon::Hidden
+                               : NativeIcon::Unknown;
+}
+
 }  // namespace
 
-bool TrayHost::Start(HINSTANCE instance, const Rect& barRect,
-                     std::function<void()> onChange) noexcept {
+std::vector<TrayHost::Kept> TrayHost::StillPresent(std::vector<SavedTrayIcon> saved) {
+    std::vector<Kept> kept;
+    const ULONGLONG start = GetTickCount64();
+    for (SavedTrayIcon& icon : saved) {
+        // Même fenêtre et même processus : Windows réutilise les deux numéros, pas
+        // l'heure de création. Celle d'un service de Windows est illisible, et doit
+        // alors l'être encore.
+        Owner owner = OwnerOf(icon.entry.window);
+        if (owner.process == 0 || owner.process != icon.process ||
+            owner.started != icon.processStarted) {
+            continue;
+        }
+        // Une application peut avoir retiré, montré ou masqué son icône pendant
+        // que 7taskbar ne tournait pas : Windows, lui, l'a su.
+        const NativeIcon native = AskNative(icon.entry);
+        if (native != NativeIcon::Unknown) {
+            icon.entry.hidden = native == NativeIcon::Hidden;
+            kept.push_back({std::move(icon), std::move(owner)});
+        }
+        if (GetTickCount64() - start > kRestoreBudgetMs) {
+            break;
+        }
+    }
+    return kept;
+}
+
+bool TrayHost::Start(HINSTANCE instance, const Rect& barRect, std::function<void()> onChange,
+                     std::vector<SavedTrayIcon> saved) noexcept {
     Stop();
     if (!native_taskbar::FindNative()) {
         return false;  // sans vraie barre à qui retransmettre, on s'abstient
     }
     try {
+        // Avant de créer notre fenêtre : les questions vont droit à Windows, et
+        // aucune application ne peut encore nous envoyer d'icône.
+        for (Kept& kept : StillPresent(std::move(saved))) {
+            if (const std::uint64_t key = list_.Restore(std::move(kept.icon.entry))) {
+                owners_[key] = std::move(kept.owner);
+                if (IconPtr image = IconFromPixels(kept.icon.width, kept.icon.height,
+                                                   std::move(kept.icon.pixels))) {
+                    images_[key] = std::move(image);
+                }
+            }
+        }
         onChange_ = std::move(onChange);
     } catch (...) {
+        Stop();
         return false;
     }
     instance_ = instance;
@@ -80,10 +129,12 @@ bool TrayHost::Start(HINSTANCE instance, const Rect& barRect,
         barRect.right - barRect.left, barRect.bottom - barRect.top, nullptr, nullptr,
         instance, nullptr);
     if (!window) {
+        Stop();
         return false;
     }
     if (!SetPropW(window, native_taskbar::kOwnWindowProperty, reinterpret_cast<HANDLE>(1))) {
         DestroyWindow(window);
+        Stop();
         return false;
     }
     window_ = window;
@@ -160,11 +211,47 @@ std::vector<TrayHost::Icon> TrayHost::VisibleIcons() const {
     return icons;
 }
 
+std::vector<SavedTrayIcon> TrayHost::Snapshot() const {
+    std::vector<SavedTrayIcon> icons;
+    for (const TrayEntry& entry : list_.entries()) {
+        const auto owner = owners_.find(entry.key);
+        if (owner == owners_.end() || owner->second.process == 0) {
+            continue;
+        }
+        SavedTrayIcon icon;
+        icon.entry = entry;
+        icon.process = owner->second.process;
+        icon.processStarted = owner->second.started;
+        if (const auto image = images_.find(entry.key); image != images_.end()) {
+            icon.width = image->second->width;
+            icon.height = image->second->height;
+            icon.pixels = image->second->pixels;
+        }
+        icons.push_back(std::move(icon));
+    }
+    return icons;
+}
+
 TrayHost::Owner TrayHost::OwnerOf(std::uint32_t window) {
     Owner owner;
     owner.window = window;
     GetWindowThreadProcessId(static_cast<HWND>(FromWire(window)), &owner.process);
-    owner.path = ProcessPath(owner.process);
+    const UniqueHandle process(
+        owner.process ? OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, owner.process)
+                      : nullptr);
+    if (!process) {
+        return owner;
+    }
+    wchar_t path[1024];
+    DWORD length = static_cast<DWORD>(std::size(path));
+    if (QueryFullProcessImageNameW(process.get(), 0, path, &length)) {
+        owner.path.assign(path, length);
+    }
+    FILETIME creation{}, exit{}, kernel{}, user{};
+    if (GetProcessTimes(process.get(), &creation, &exit, &kernel, &user)) {
+        owner.started = (static_cast<std::uint64_t>(creation.dwHighDateTime) << 32) |
+                        creation.dwLowDateTime;
+    }
     return owner;
 }
 
@@ -210,9 +297,11 @@ LRESULT TrayHost::OnCopyData(WPARAM wParam, LPARAM lParam) noexcept {
                 if (change.entry && (message->flags & kTrayHasIcon)) {
                     IconPtr image =
                         loader_.FromIcon(static_cast<HICON>(FromWire(message->icon)),
-                                         kMaxIconPixels);
+                                         kMaxTrayIconPixels);
                     if (image) {
-                        images_[change.entry->key] = std::move(image);
+                        IconPtr& current = images_[change.entry->key];
+                        firstImages_ += current ? 0 : 1;
+                        current = std::move(image);
                     }
                 }
             }

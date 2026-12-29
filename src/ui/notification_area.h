@@ -17,6 +17,7 @@
 #include "core/host_watch.h"
 #include "core/notify_settings.h"
 #include "core/hover_intent.h"
+#include "core/save_delay.h"
 #include "core/right_zone.h"
 #include "render/notification_paint.h"
 #include "shell/system_info.h"
@@ -93,6 +94,8 @@ private:
     // `reason` : pour le journal.
     bool StartHost(std::wstring_view reason) noexcept;
     void StopHost(std::wstring_view reason) noexcept;
+    // Enregistre les icônes hébergées, pour les reprendre à la prochaine relance.
+    void SaveHostIcons() noexcept;
     void RefreshHostIcons() noexcept;
     void RefreshHostIconsNow() noexcept;
     // Icônes derrière la flèche, dans l'ordre.
@@ -140,7 +143,10 @@ private:
     ULONGLONG settingsReadAt_ = 0;
     bool showSystemIcons_ = true;
     bool wantHost_ = false;
+    bool startingHost_ = false;
     bool startFailing_ = false;  // échec déjà noté au journal
+    // Icônes enregistrées après 2 s de calme, ou au plus tard au bout de 30 s.
+    SaveDelay saveDelay_{2000, 30000};
     int windowRefreshesLeft_ = 0;  // voir RefreshWindowsAfterHostStart
     // Arrêt après 2 s sans barre native ; relance au plus toutes les 5 s.
     HostWatch watch_{2000, 5000};

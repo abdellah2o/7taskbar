@@ -30,6 +30,10 @@ using IconPtr = std::shared_ptr<const IconImage>;
 // cache du rendu est commun, deux images de même identifiant s'y confondraient.
 std::uint64_t NewIconId() noexcept;
 
+// Image faite de pixels BGRA à alpha prémultiplié, ou nullptr si leur nombre ne
+// correspond pas à la taille.
+IconPtr IconFromPixels(unsigned width, unsigned height, std::vector<std::uint32_t> pixels);
+
 // Où l'icône d'une fenêtre doit être cherchée. COM doit être initialisé.
 struct WindowIdentity {
     bool packaged = false;  // application empaquetée (UWP, MSIX)
