@@ -17,3 +17,11 @@ add_executable(tray_host_tests
 target_link_libraries(tray_host_tests PRIVATE taskbar_render)
 add_test(NAME tray_host_tests COMMAND tray_host_tests)
 set_tests_properties(tray_host_tests PROPERTIES TIMEOUT 60)
+
+# Aperçu : à qui vont les clics, avec de vraies fenêtres sur un bureau séparé.
+add_executable(peek_tests
+    peek_tests.cpp
+    ../src/ui/peek_window.cpp)
+target_link_libraries(peek_tests PRIVATE taskbar_render)
+add_test(NAME peek_tests COMMAND peek_tests)
+set_tests_properties(peek_tests PROPERTIES TIMEOUT 60)
