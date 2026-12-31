@@ -6,6 +6,7 @@
 
 #include "app_ids.h"
 #include "shell/system_tools.h"
+#include "shell/volume_sample.h"
 
 namespace seventaskbar {
 namespace {
@@ -146,7 +147,7 @@ void VolumeWindow::SetVolume(int volume) noexcept {
 
 void VolumeWindow::PlaySample() noexcept {
     if (std::exchange(changed_, false)) {
-        MessageBeep(MB_OK);
+        PlayVolumeSample();
     }
 }
 

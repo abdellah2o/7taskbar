@@ -55,6 +55,12 @@ Constaté par l'utilisateur, avec un casque en jack : la fenêtre du volume suiv
 
 `volume_tests` vérifie la reprise avec de faux appareils : casque branché, débranché, absence passagère, connexion perdue. L'abandon du glissement n'est vérifié que par relecture.
 
+## Son au relâchement du curseur (31/12/2026)
+
+`MessageBeep` jouait le son par défaut de Windows 11 (« Windows Background.wav »). La fenêtre joue maintenant « Windows Ding.wav », celui de Windows 7, que Windows 11 garde dans son dossier `Media` (`src/shell/volume_sample.cpp`). Il y est lu au moment de le jouer : aucun son n'est fourni avec 7taskbar. Reconnu à l'oreille par l'utilisateur, pas comparé au fichier de Windows 7.
+
+Seul le son d'origine de Windows 11 est remplacé (`src/core/volume_sample.h`, testé) : un autre son choisi dans les réglages, ou aucun, est respecté. Si le fichier manque, le son par défaut est joué. Le fil d'interface n'attend pas la lecture (0,5 ms au plus).
+
 ## Écarts connus
 
 - Les chiffres diffèrent un peu : Segoe UI a changé depuis Windows 7.
