@@ -42,6 +42,7 @@
 #include "core/appbar_protocol.h"
 #include "core/tray_protocol.h"
 #include "core/tray_snapshot.h"
+#include "core/volume_sample.h"
 #include "core/wallpaper_layout.h"
 #include "core/wireless.h"
 
@@ -1454,6 +1455,24 @@ void StartButtonTests() {
     Check(FitStartButton(66, 66, 0, 50) == Size{}, "zone vide");
 }
 
+void VolumeSampleTests() {
+    Check(ChooseVolumeSample(L"C:\\Windows\\media\\Windows Background.wav") ==
+              VolumeSample::Ding,
+          "son d'origine de Windows 11 : le ding de Windows 7");
+    Check(ChooseVolumeSample(L"D:\\WINDOWS\\Media\\WINDOWS BACKGROUND.WAV") ==
+                  VolumeSample::Ding &&
+              ChooseVolumeSample(L"Windows Background.wav") == VolumeSample::Ding,
+          "casse et dossier ignores");
+    Check(ChooseVolumeSample(L"") == VolumeSample::System, "sons coupes dans Windows");
+    Check(ChooseVolumeSample(L"C:\\Users\\moi\\cloche.wav") == VolumeSample::System &&
+              ChooseVolumeSample(L"C:\\Windows\\media\\Windows Foreground.wav") ==
+                  VolumeSample::System,
+          "son choisi par l'utilisateur");
+    Check(ChooseVolumeSample(L"C:\\Windows Background.wav\\") == VolumeSample::System,
+          "un dossier n'est pas un son");
+    Check(ChooseVolumeSample(std::nullopt) == VolumeSample::System, "reglage illisible");
+}
+
 void CaptureWatchTests() {
     CloseDelay delay(500);
     Check(!delay.Observe(true, true, 0) && !delay.deadline(), "capture utile gardee");
@@ -1602,6 +1621,7 @@ int main() {
     OverflowTests();
     JumpMenuTests();
     HostWatchTests();
+    VolumeSampleTests();
     CaptureWatchTests();
     NativeSurfaceTests();
     NativeRevealTests();
