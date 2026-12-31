@@ -42,6 +42,12 @@ constexpr bool SameProgram(std::wstring_view a, std::wstring_view b) noexcept {
     return true;
 }
 
+// Pendant ce temps, la barre de Windows doit être retenue : la souris la quitte pour le
+// menu, et Windows la rentrerait. Quand elle a elle-même le premier plan, il la laisse.
+constexpr bool NeedsHold(NativeSurface surface) noexcept {
+    return IsNativeMenu(surface) || surface == NativeSurface::AppMenu;
+}
+
 // `program` : nom du fichier, sans dossier.
 constexpr NativeSurface ClassifyNative(std::wstring_view program,
                                        std::wstring_view windowClass) noexcept {

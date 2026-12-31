@@ -105,8 +105,8 @@ void SettingsWindow::Show(HINSTANCE instance, const Config& current, Apply apply
     g_current = this;
     // Icône dessinée par code (orbe « 7 » et engrenage), aux tailles du système.
     const UINT dpi = GetDpiForWindow(window_);
-    bigIcon_ = CreateSettingsIcon(GetSystemMetricsForDpi(SM_CXICON, dpi));
-    smallIcon_ = CreateSettingsIcon(GetSystemMetricsForDpi(SM_CXSMICON, dpi));
+    bigIcon_ = CreateAppIcon(GetSystemMetricsForDpi(SM_CXICON, dpi), AppIconKind::Settings);
+    smallIcon_ = CreateAppIcon(GetSystemMetricsForDpi(SM_CXSMICON, dpi), AppIconKind::Settings);
     if (bigIcon_) {
         SendMessageW(window_, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(bigIcon_));
     }

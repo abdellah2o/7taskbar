@@ -1550,6 +1550,11 @@ void NativeSurfaceTests() {
               IsNativeMenu(NativeSurface::Menu) && !IsNativeMenu(NativeSurface::Bar) &&
               !IsNativeMenu(NativeSurface::AppMenu) && !IsNativeMenu(NativeSurface::None),
           "menus de Windows");
+    // La souris quitte la barre pour un menu : elle doit etre retenue.
+    Check(NeedsHold(NativeSurface::QuickSettings) && NeedsHold(NativeSurface::Notifications) &&
+              NeedsHold(NativeSurface::Menu) && NeedsHold(NativeSurface::AppMenu) &&
+              !NeedsHold(NativeSurface::Bar) && !NeedsHold(NativeSurface::None),
+          "barre retenue pendant ses menus seulement");
 }
 
 void NativeRevealTests() {
