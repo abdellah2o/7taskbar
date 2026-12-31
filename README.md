@@ -47,7 +47,7 @@ Configuration requise : Windows 11, 64 bits.
 | **Épingles** | Applications épinglées toujours en tête, réorganisables par glisser-déposer, importables depuis Windows. |
 | **Menus façon Windows 7** | Clic droit sur un bouton : nom de l'application, épingler, réduire ou restaurer, fermer. |
 | **Miniatures et aperçu** | Miniatures vivantes au survol ; au survol d'une miniature, seule sa fenêtre reste visible. |
-| **Zone de notification** | Flèche et panneau des icônes cachées, icônes des applications (option), son, réseau, batterie, horloge, « Afficher le bureau » avec aperçu du bureau. |
+| **Zone de notification** | Flèche et panneau des icônes cachées, icônes des applications (option), son, réseau, batterie, horloge, fenêtres du volume et du calendrier de Windows 7, « Afficher le bureau » avec aperçu du bureau. |
 | **Apparence** | Verre flouté ou transparent, intensité et opacité réglables, couleur de Windows, d'Open-Shell ou au choix. |
 | **Confort** | Fenêtre Paramètres, démarrage avec Windows dès l'ouverture de session, barre cachée pendant les jeux en plein écran, fenêtre agrandie jusque sous la barre ramenée au-dessus, rétablissement automatique de la barre de Windows. |
 
@@ -97,8 +97,8 @@ Survolez le bouton d'une application ouverte : ses fenêtres apparaissent en min
 - **Flèche** : un clic ouvre le panneau des icônes cachées ; un clic sur la flèche ou en dehors du panneau le ferme. En bas du panneau, l'icône à flèche montante fait remonter la barre de Windows (utile pour ce que 7taskbar ne montre pas). Clic droit sur la flèche : la barre de Windows directement.
 - **Icônes des applications** (Discord, Steam…) : avec l'option *Icônes de notification des applications*, celles que Windows affiche dans sa barre (Paramètres > Personnalisation > Barre des tâches > autres icônes de la barre des tâches) sont dans la barre, les autres dans le panneau. Clic et clic droit fonctionnent comme d'habitude. Option expérimentale : sans elle, ces icônes restent accessibles par la barre de Windows.
 - **Langue** (« FR », à gauche de la flèche) : la langue de saisie de la fenêtre active ; un clic ouvre la liste des langues installées pour en changer.
-- **Son, réseau, batterie** : leur infobulle donne le volume, le nom de la connexion et la charge ; les barres du Wi-Fi suivent la force du signal ; un clic ouvre les réglages rapides de Windows.
-- **Horloge** : l'infobulle donne la date complète ; un clic ouvre le calendrier et les notifications.
+- **Son, réseau, batterie** : leur infobulle donne le volume, le nom de la connexion et la charge ; les barres du Wi-Fi suivent la force du signal. Un clic sur le son ouvre la fenêtre du volume de Windows 7 (curseur, niveau du son, coupure, mélangeur) ; un clic sur le réseau ou la batterie, ou un clic droit sur le son, ouvre les réglages rapides de Windows.
+- **Horloge** : l'infobulle donne la date complète ; un clic ouvre le calendrier et l'horloge de Windows 7, un clic droit le calendrier et les notifications de Windows.
 - **Afficher le bureau** (le rectangle tout à droite) : un clic réduit toutes les fenêtres, un second les rétablit ; au survol, les fenêtres s'effacent pour montrer le bureau.
 
 ### Apparence

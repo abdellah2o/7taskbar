@@ -33,6 +33,7 @@
 #include "core/layout.h"
 #include "render/bar_background.h"
 #include "render/buttons.h"
+#include "render/calendar_paint.h"
 #include "render/app_icon.h"
 #include "render/gradients.h"
 #include "render/jump_menu_paint.h"
@@ -40,6 +41,8 @@
 #include "render/notification_paint.h"
 #include "render/orb.h"
 #include "render/peek_paint.h"
+#include "render/volume_paint.h"
+#include "render/window_frame.h"
 #include "shell/accent.h"
 #include "shell/icons.h"
 
@@ -855,6 +858,175 @@ int RunSymbols(int argc, wchar_t** argv) {
     return done ? 0 : 1;
 }
 
+// Fond uni flouté : ce que reçoit le cadre de verre.
+ComPtr<ID2D1Bitmap1> SolidBehind(ID2D1DeviceContext* context, const Size& dip, int dpi,
+                                 std::uint32_t rgb) {
+    const auto width = static_cast<UINT32>(ScaleDip(dip.width, dpi));
+    const auto height = static_cast<UINT32>(ScaleDip(dip.height, dpi));
+    const std::vector<std::uint32_t> pixels(static_cast<std::size_t>(width) * height,
+                                            0xFF000000u | rgb);
+    ComPtr<ID2D1Bitmap1> bitmap;
+    context->CreateBitmap(D2D1::SizeU(width, height), pixels.data(), width * 4,
+                          D2D1::BitmapProperties1(
+                              D2D1_BITMAP_OPTIONS_NONE,
+                              D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
+                                                D2D1_ALPHA_MODE_PREMULTIPLIED)),
+                          &bitmap);
+    return bitmap;
+}
+
+// Dessine une fenêtre et son ombre au milieu d'une marge de 20 unités.
+template <typename Paint>
+int RunPanel(const wchar_t* output, const Size& dip, int dpi, std::uint32_t back,
+             const Paint& paint) {
+    const int margin = ScaleDip(kPanelShadowDip, dpi);
+    const int width = ScaleDip(dip.width, dpi);
+    const int height = ScaleDip(dip.height, dpi);
+    const bool done = RenderOffscreen(
+        output, width + 2 * margin, height + 2 * margin, D2D1::ColorF(back),
+        [&](ID2D1DeviceContext* context) {
+            const auto m = static_cast<float>(margin);
+            PaintWindowShadow(context,
+                              D2D1::RectF(m, m, m + static_cast<float>(width),
+                                          m + static_cast<float>(height)),
+                              true, LineWidth(dpi));
+            AeroPanelStyle style;
+            style.dpi = dpi;
+            const ComPtr<ID2D1Bitmap1> behind = SolidBehind(context, dip, dpi, back);
+            style.behind = behind.Get();
+            context->SetTransform(D2D1::Matrix3x2F::Translation(m, m));
+            paint(context, style);
+        });
+    return done ? 0 : 1;
+}
+
+// render_preview --volume <sortie.png> <ppp> <fond RRVVBB> <volume> [état]
+// État : repos, survol, coupe, son, appareil, muet, muet-appui, lien.
+int RunVolume(int argc, wchar_t** argv) {
+    if (argc < 6) {
+        return 2;
+    }
+    const int dpi = static_cast<int>(std::wcstol(argv[3], nullptr, 10));
+    const auto back = static_cast<std::uint32_t>(std::wcstoul(argv[4], nullptr, 16));
+    const std::wstring state = argc > 6 ? argv[6] : L"repos";
+    VolumeVisual visual;
+    visual.volume = static_cast<int>(std::wcstol(argv[5], nullptr, 10));
+    visual.mixer = L"Mélangeur";
+    visual.onThumb = state == L"survol";
+    visual.muted = state == L"coupe";
+    visual.peak = state == L"son" ? 0.5f : 0.0f;
+    visual.hover = state == L"appareil"                         ? VolumePart::Device
+                   : state == L"muet" || state == L"muet-appui" ? VolumePart::Mute
+                   : state == L"lien"                           ? VolumePart::Mixer
+                                                                : VolumePart::None;
+    visual.pressed = state == L"muet-appui" ? VolumePart::Mute : VolumePart::None;
+    PanelText text;
+    return RunPanel(argv[2], kVolumePanelDip, dpi, back,
+                    [&](ID2D1DeviceContext* context, const AeroPanelStyle& style) {
+                        visual.style = style;
+                        PaintVolumePanel(context, visual, text);
+                        if (state == L"bulle") {
+                            const float u = static_cast<float>(dpi) / 96.0f;
+                            const float left = 27.0f - static_cast<float>(
+                                                           VolumeBubbleWidthDip(visual.volume));
+                            const float top =
+                                static_cast<float>(VolumeY(visual.volume)) - 10.0f;
+                            D2D1_MATRIX_3X2_F previous;
+                            context->GetTransform(&previous);
+                            context->SetTransform(D2D1::Matrix3x2F::Translation(
+                                                      std::round(left * u), std::round(top * u)) *
+                                                  previous);
+                            PaintVolumeBubble(context, visual.volume, dpi, text);
+                            context->SetTransform(previous);
+                        }
+                    });
+}
+
+// render_preview --calendrier <sortie.png> <ppp> <fond RRVVBB> <hh:mm:ss>
+//                [vue 0-3] [mouvement 0-4] [avancement 0-100] : au 31 décembre 2026.
+int RunCalendar(int argc, wchar_t** argv) {
+    if (argc < 6) {
+        return 2;
+    }
+    const int dpi = static_cast<int>(std::wcstol(argv[3], nullptr, 10));
+    const auto back = static_cast<std::uint32_t>(std::wcstoul(argv[4], nullptr, 16));
+    const auto option = [&](int i) {
+        return argc > i ? static_cast<int>(std::wcstol(argv[i], nullptr, 10)) : 0;
+    };
+    const CalendarDate today{2026, 12, 31};
+    const auto page = [&today](const CalendarModel& model) {
+        static constexpr const wchar_t* kMonths[] = {L"janv.", L"févr.", L"mars", L"avr.",
+                                                     L"mai",   L"juin",  L"juil.", L"août",
+                                                     L"sept.", L"oct.",  L"nov.",  L"déc."};
+        CalendarPage result;
+        result.view = model.view();
+        result.weekdays = {L"lu", L"ma", L"me", L"je", L"ve", L"sa", L"di"};
+        const std::wstring origin = std::to_wstring(model.Origin());
+        const std::wstring year = std::to_wstring(model.selected().year);
+        for (const CalendarCell& cell : model.Cells()) {
+            std::wstring label;
+            switch (model.view()) {
+                case CalendarView::Month:
+                    label = std::to_wstring(cell.date.day);
+                    result.title = L"décembre " + year;
+                    break;
+                case CalendarView::Year:
+                    label = kMonths[cell.date.month - 1];
+                    result.title = year;
+                    break;
+                case CalendarView::Decade:
+                    label = std::to_wstring(cell.date.year);
+                    result.title = origin + L"-" + std::to_wstring(model.Origin() + 9);
+                    break;
+                case CalendarView::Century:
+                    label = std::to_wstring(cell.date.year) + L"-\n" +
+                            std::to_wstring(cell.date.year + 9);
+                    result.title = origin + L"-" + std::to_wstring(model.Origin() + 99);
+                    break;
+            }
+            result.cells.push_back({cell.valid ? label : std::wstring(), cell.outside});
+        }
+        result.selected = model.SelectedCell();
+        result.today = model.view() == CalendarView::Month && model.selected() == today
+                           ? result.selected
+                           : -1;
+        return result;
+    };
+    CalendarVisual visual;
+    if (swscanf_s(argv[5], L"%d:%d:%d", &visual.clock.hour, &visual.clock.minute,
+                  &visual.clock.second) != 3) {
+        return 2;
+    }
+    CalendarModel model(today, 0);
+    for (int i = 0; i < option(6); ++i) {
+        model.ZoomOut();
+    }
+    visual.date = L"jeudi 31 décembre 2026";
+    visual.time = argv[5];
+    visual.settings = L"Modifier les paramètres de la date et de l’heure...";
+    visual.page = page(model);
+    visual.canGoForward = model.Neighbor(1).has_value();
+    visual.canGoBack = model.Neighbor(-1).has_value();
+    visual.motion = static_cast<CalendarMotion>(std::clamp(option(7), 0, 4));
+    if (visual.motion != CalendarMotion::None) {
+        CalendarModel other = model;
+        if (visual.motion == CalendarMotion::ZoomOut) {
+            visual.zoomCell = visual.page.selected;
+            other.Choose(model.SelectedCell());
+        } else {
+            other.Turn(visual.motion == CalendarMotion::Next ? -1 : 1);
+        }
+        visual.previous = page(other);
+        visual.progress = static_cast<float>(option(8)) / 100.0f;
+    }
+    PanelText text;
+    return RunPanel(argv[2], kCalendarPanelDip, dpi, back,
+                    [&](ID2D1DeviceContext* context, const AeroPanelStyle& style) {
+                        visual.style = style;
+                        PaintCalendarPanel(context, visual, text);
+                    });
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -869,6 +1041,8 @@ int wmain(int argc, wchar_t** argv) {
                  : mode == L"--etats" ? RunStates(argc, argv)
                  : mode == L"--apercu" ? RunPeek(argc, argv)
                  : mode == L"--symboles" ? RunSymbols(argc, argv)
+                 : mode == L"--volume" ? RunVolume(argc, argv)
+                 : mode == L"--calendrier" ? RunCalendar(argc, argv)
                                          : Run(argc, argv);
     } catch (...) {
     }

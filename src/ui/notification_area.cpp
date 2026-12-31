@@ -107,6 +107,15 @@ bool NotificationArea::Create(HINSTANCE instance, Host host) {
         }
     });
     peek_.Create(instance);
+    calendar_.Create(instance);
+    // L'indicateur du son suit la fenêtre du volume sans attendre sa relecture.
+    volume_.Create(instance, [this](int volume, bool muted) {
+        status_.volume = volume;
+        status_.muted = muted;
+        if (host_.redraw) {
+            host_.redraw();
+        }
+    });
     clock_ = ReadClock();
     status_ = reader_.Read();
     AnimateConnecting();
@@ -186,6 +195,8 @@ void NotificationArea::Shutdown() noexcept {
     peekIntent_.Dismiss();
     UpdatePeek();
     EndReveal();
+    volume_.Hide();
+    calendar_.Hide();
     if (connectingSince_ != 0) {
         connectingSince_ = 0;
         KillTimer(host_.window, kConnectingTimerId);
@@ -404,6 +415,8 @@ void NotificationArea::AskForIconsAgain() noexcept {
 
 void NotificationArea::OnBarMoved() noexcept {
     overflow_.Hide();
+    volume_.Hide();
+    calendar_.Hide();
     EnforceHost();
 }
 
@@ -609,16 +622,22 @@ void NotificationArea::OnMouseButton(UINT button, int x, int y) noexcept {
 void NotificationArea::Click(const ZoneItem& item, UINT button) noexcept {
     const bool left = button == WM_LBUTTONUP;
     switch (item.kind) {
+        // Clic : la fenêtre de Windows 7 ; clic droit, ou si elle ne peut pas s'ouvrir :
+        // le panneau de Windows (notifications, réglages rapides).
         case ZoneKind::Clock:
-            if (left) {
+            if (!left || !TogglePanel(calendar_, item)) {
                 SendWindowsShortcut('N');
             }
             break;
-        case ZoneKind::SystemIcon:
-            if (left) {
+        case ZoneKind::SystemIcon: {
+            const std::vector<SystemIconKind> system = SystemIcons();
+            const auto index = static_cast<std::size_t>(item.index);
+            const bool sound = index < system.size() && system[index] == SystemIconKind::Volume;
+            if (!left || !sound || !TogglePanel(volume_, item)) {
                 SendWindowsShortcut('A');
             }
             break;
+        }
         case ZoneKind::ShowDesktop:
             if (left) {
                 peekIntent_.Dismiss(1);
@@ -643,6 +662,15 @@ void NotificationArea::Click(const ZoneItem& item, UINT button) noexcept {
         case ZoneKind::TrayIcon:
             break;
     }
+}
+
+bool NotificationArea::TogglePanel(PanelWindow& panel, const ZoneItem& item) noexcept {
+    POINT topLeft{item.bounds.left, item.bounds.top};
+    POINT bottomRight{item.bounds.right, item.bounds.bottom};
+    ClientToScreen(host_.window, &topLeft);
+    ClientToScreen(host_.window, &bottomRight);
+    return panel.Toggle({topLeft.x, topLeft.y, bottomRight.x, bottomRight.y}, BarRect().top,
+                        colorization_);
 }
 
 void NotificationArea::ToggleOverflow() noexcept {

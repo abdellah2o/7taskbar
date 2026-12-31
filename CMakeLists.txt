@@ -33,16 +33,21 @@ target_link_libraries(taskbar_core PUBLIC project_options)
 
 # Dessin et icônes : partagés avec l'outil d'aperçu.
 add_library(taskbar_render STATIC
+    src/render/aero_panel.cpp
     src/render/app_icon.cpp
     src/render/bar_background.cpp
     src/render/buttons.cpp
+    src/render/calendar_paint.cpp
     src/render/flyout_paint.cpp
     src/render/gradients.cpp
     src/render/jump_menu_paint.cpp
     src/render/notification_paint.cpp
     src/render/orb.cpp
+    src/render/panel_text.cpp
     src/render/peek_paint.cpp
     src/render/surface.cpp
+    src/render/volume_paint.cpp
+    src/render/window_frame.cpp
     src/shell/accent.cpp
     src/shell/icons.cpp)
 target_link_libraries(taskbar_render PUBLIC taskbar_core
@@ -66,6 +71,8 @@ add_executable(7taskbar WIN32
     src/shell/screen_capture.cpp
     src/shell/startup.cpp
     src/shell/system_info.cpp
+    src/shell/system_tools.cpp
+    src/shell/volume_control.cpp
     src/shell/wallpaper.cpp
     src/shell/window_capture.cpp
     src/shell/window_actions.cpp
@@ -77,16 +84,20 @@ add_executable(7taskbar WIN32
     src/tray/tray_store.cpp
     src/ui/button_list.cpp
     src/ui/button_tip.cpp
+    src/ui/calendar_window.cpp
     src/ui/frame_pacer.cpp
     src/ui/jump_menu.cpp
+    src/ui/layer_window.cpp
     src/ui/maximized_refresh.cpp
     src/ui/notification_area.cpp
     src/ui/overflow_window.cpp
+    src/ui/panel_window.cpp
     src/ui/peek_window.cpp
     src/ui/thumbnail_flyout.cpp
     src/ui/popup_menu.cpp
     src/ui/resize_guard.cpp
     src/ui/settings_window.cpp
+    src/ui/volume_window.cpp
     src/7taskbar.manifest
     src/7taskbar.rc)
 target_link_libraries(7taskbar PRIVATE taskbar_render comctl32 comdlg32 iphlpapi oleaut32

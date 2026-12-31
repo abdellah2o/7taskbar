@@ -22,8 +22,10 @@
 #include "render/notification_paint.h"
 #include "shell/system_info.h"
 #include "tray/tray_host.h"
+#include "ui/calendar_window.h"
 #include "ui/overflow_window.h"
 #include "ui/peek_window.h"
+#include "ui/volume_window.h"
 
 namespace seventaskbar {
 
@@ -105,6 +107,8 @@ private:
     void RevealNative() noexcept;
     void EndReveal() noexcept;
     void ToggleOverflow() noexcept;
+    // Ouvre ou ferme le volume ou le calendrier au-dessus de `item`.
+    bool TogglePanel(PanelWindow& panel, const ZoneItem& item) noexcept;
     // Menu des langues de saisie, comme sous Windows 7.
     void ShowLanguageMenu(const ZoneItem& item) noexcept;
     void PointPeek(bool overShowDesktop) noexcept;
@@ -133,6 +137,8 @@ private:
     std::vector<TrayHost::Icon> trayIcons_;
     OverflowWindow overflow_;
     PeekWindow peek_;
+    VolumeWindow volume_;
+    CalendarWindow calendar_;
     HoverIntent peekIntent_{500, 0, 0};
     RightZoneLayout layout_;
     std::vector<Rect> tooltipRects_;

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "core/animation.h"
+#include "core/calendar.h"
 #include "core/color.h"
 #include "core/command_line.h"
 #include "core/config.h"
@@ -23,6 +24,7 @@
 #include "core/language.h"
 #include "core/layout.h"
 #include "core/notify_settings.h"
+#include "core/panel_layout.h"
 #include "core/overflow_layout.h"
 #include "core/restore_state.h"
 #include "core/resize_clamp.h"
@@ -996,6 +998,141 @@ void WirelessTests() {
     Check(stuck.Observe(NetworkKind::None, WirelessLink::None, {}, 64000) == kNone, "deconnecte");
 }
 
+void CalendarDateTests() {
+    Check(WeekdayOf({2026, 12, 31}) == 3 && WeekdayOf({2000, 1, 1}) == 5 &&
+              WeekdayOf({1900, 1, 1}) == 0 && WeekdayOf({2099, 12, 31}) == 3,
+          "jours de la semaine");
+    Check(DaysInMonth(2024, 2) == 29 && DaysInMonth(2100, 2) == 28 && DaysInMonth(2000, 2) == 29 &&
+              DaysInMonth(2026, 2) == 28 && DaysInMonth(2026, 4) == 30 &&
+              DaysInMonth(2026, 12) == 31,
+          "longueur des mois");
+    // Toute la plage du calendrier, jour par jour.
+    bool continuous = true;
+    CalendarDate date = kFirstCalendarDate;
+    const int first = DayNumber(date);
+    const int last = DayNumber(kLastCalendarDate);
+    for (int n = first; n <= last; ++n) {
+        continuous = continuous && DateFromDayNumber(n) == date && DayNumber(date) == n &&
+                     WeekdayOf(date) == (n - first) % 7;
+        if (++date.day > DaysInMonth(date.year, date.month)) {
+            date.day = 1;
+            if (++date.month > 12) {
+                date.month = 1;
+                ++date.year;
+            }
+        }
+    }
+    Check(continuous && last - first + 1 == 73049, "deux siecles sans trou");
+}
+
+void CalendarModelTests() {
+    // Relevé sur Windows 7, au 31 décembre 2026.
+    CalendarModel m({2026, 12, 31}, 0);
+    auto cells = m.Cells();
+    Check(cells.size() == 42 && cells[0].date == CalendarDate{2026, 11, 30} && cells[0].outside &&
+              cells[1].date == CalendarDate{2026, 12, 1} && !cells[1].outside &&
+              cells[41].date == CalendarDate{2027, 1, 10} && m.SelectedCell() == 31,
+          "decembre 2026");
+    Check(m.Turn(1) && m.selected() == CalendarDate{2027, 1, 1}, "fleche : le premier du mois");
+    m.GoTo({2026, 6, 1});
+    cells = m.Cells();
+    Check(cells[0].date == CalendarDate{2026, 5, 25} && cells[7].date == CalendarDate{2026, 6, 1} &&
+              m.SelectedCell() == 7,
+          "un mois qui commence un lundi garde une semaine au-dessus");
+    CalendarModel sunday({2026, 6, 1}, 6);
+    Check(sunday.Cells()[0].date == CalendarDate{2026, 5, 31} && sunday.SelectedCell() == 1,
+          "semaine commencant le dimanche");
+    m.GoTo({2026, 6, 8});
+    Check(m.TurnKeepingDay(-1) && m.selected() == CalendarDate{2026, 5, 8}, "page : le meme jour");
+    m.GoTo({2026, 1, 31});
+    Check(m.TurnKeepingDay(1) && m.selected() == CalendarDate{2026, 2, 28}, "jour ramene au mois");
+    m.GoTo({2026, 12, 31});
+    Check(m.Move(1, 0) && m.selected() == CalendarDate{2027, 1, 1} && m.Move(0, -1) &&
+              m.selected() == CalendarDate{2026, 12, 25},
+          "fleches du clavier");
+
+    // Année, décennie, siècle.
+    m.GoTo({2026, 12, 31});
+    Check(m.ZoomOut() && m.view() == CalendarView::Year && m.Cells().size() == 12 &&
+              m.SelectedCell() == 11,
+          "vue de l'annee");
+    Check(m.Turn(1) && m.selected() == CalendarDate{2027, 1, 31} && m.Choose(5) &&
+              m.view() == CalendarView::Month && m.selected() == CalendarDate{2027, 6, 30},
+          "annee suivante puis juin : le 30");
+    m.GoTo({2026, 12, 31});
+    m.ZoomOut();
+    m.ZoomOut();
+    cells = m.Cells();
+    Check(m.view() == CalendarView::Decade && cells[0].date.year == 2019 && cells[0].outside &&
+              cells[1].date.year == 2020 && cells[11].date.year == 2030 && cells[11].outside &&
+              m.SelectedCell() == 7 && m.Origin() == 2020,
+          "vue de la decennie");
+    Check(m.ZoomOut() && !m.ZoomOut(), "le siecle est la plus grande vue");
+    cells = m.Cells();
+    Check(cells[0].date.year == 1990 && cells[0].outside && cells[10].date.year == 2090 &&
+              !cells[11].valid && m.SelectedCell() == 3 && !m.Neighbor(1) && m.Neighbor(-1),
+          "2000-2099 : rien apres");
+    Check(!m.Choose(11) && !m.Choose(-1) && !m.Choose(12), "case vide ou absente : rien");
+    Check(m.Turn(-1) && m.Origin() == 1900 && !m.Cells()[0].valid && !m.Neighbor(-1) &&
+              m.SelectedCell() == 1,
+          "1900-1999 : rien avant");
+    Check(m.Choose(1) && m.view() == CalendarView::Decade && m.Choose(1) && m.Choose(0) &&
+              m.view() == CalendarView::Month && m.selected() == CalendarDate{1900, 1, 31},
+          "retour jusqu'au jour");
+    Check(!m.Turn(-1), "pas de mois avant janvier 1900");
+    m.GoTo({1900, 1, 1});
+    Check(!m.Cells()[0].valid && m.Cells()[7].valid && !m.Move(-1, 0) && !m.Move(0, -1),
+          "limite basse");
+    m.GoTo(kLastCalendarDate);
+    Check(!m.Turn(1) && !m.Move(1, 0) && !m.TurnKeepingDay(1) && !m.Cells()[41].valid,
+          "limite haute");
+}
+
+void PanelLayoutTests() {
+    // Positions relevées sur Windows 7 : écran de 1280 sur 954, barre à 914.
+    const Rect screen{0, 0, 1280, 954};
+    Check(PlacePanel({1158, 914, 1182, 954}, 914, screen, kVolumePanelDip, 96) ==
+              Rect{1128, 601, 1212, 906},
+          "volume centre sur son icone");
+    Check(PlacePanel({1182, 914, 1265, 954}, 914, screen, kCalendarPanelDip, 96) ==
+              Rect{927, 643, 1272, 906},
+          "calendrier contre le bord droit");
+    Check(PlacePanel({0, 914, 24, 954}, 914, screen, kVolumePanelDip, 96).left == 8,
+          "pas hors de l'ecran a gauche");
+    bool same = true;
+    for (int volume = 0; volume <= 100; ++volume) {
+        same = same && VolumeAt(VolumeY(volume)) == volume;
+    }
+    Check(same && VolumeAt(0) == 100 && VolumeAt(999) == 0, "curseur et volume se correspondent");
+    Check(VolumeY(82) > 97.0 && VolumeY(82) < 98.5, "curseur a 82 comme sous Windows 7");
+    Check(VolumePartAt(41, 38) == VolumePart::Device && VolumePartAt(38, 98) == VolumePart::Slider &&
+              VolumePartAt(42, 221) == VolumePart::Mute && VolumePartAt(42, 276) == VolumePart::Mixer &&
+              VolumePartAt(3, 100) == VolumePart::None && VolumePartAt(42, 245) == VolumePart::None,
+          "zones du volume");
+    Check(OnVolumeThumb(38, 98, 82) && !OnVolumeThumb(38, 120, 82) && !OnVolumeThumb(52, 98, 82),
+          "souris sur le curseur");
+    using View = CalendarView;
+    bool cells = true;
+    for (const View view : {View::Month, View::Year, View::Century}) {
+        for (int i = 0; i < (view == View::Month ? 42 : 12); ++i) {
+            const Rect r = CalendarCellDip(view, i);
+            cells = cells &&
+                    CalendarPartAt(view, r.left, r.top) == CalendarHit{CalendarPart::Cell, i} &&
+                    CalendarPartAt(view, r.right - 0.1, r.bottom - 0.1) ==
+                        CalendarHit{CalendarPart::Cell, i};
+        }
+    }
+    Check(cells, "chaque case repond sur toute sa surface");
+    Check(CalendarPartAt(View::Month, 28, 65).part == CalendarPart::Back &&
+              CalendarPartAt(View::Month, 176, 65).part == CalendarPart::Forward &&
+              CalendarPartAt(View::Month, 102, 66).part == CalendarPart::Title &&
+              CalendarPartAt(View::Month, 170, 28).part == CalendarPart::Date &&
+              CalendarPartAt(View::Month, 170, 234).part == CalendarPart::Settings &&
+              CalendarPartAt(View::Month, 256, 114).part == CalendarPart::None &&
+              CalendarPartAt(View::Month, 60, 88).part == CalendarPart::None,
+          "zones du calendrier");
+}
+
 void RightZoneTests() {
     const RightZoneMetrics m;
     const auto layout = LayoutRightZone(1000, 50, m, {true, 2, 3, 70});
@@ -1345,6 +1482,9 @@ int main() {
     TraySnapshotTests();
     SaveDelayTests();
     WirelessTests();
+    CalendarDateTests();
+    CalendarModelTests();
+    PanelLayoutTests();
     RightZoneTests();
     LanguageTests();
     TrayConfigTests();
