@@ -27,8 +27,8 @@ protected:
     void OnMouse(UINT message, double x, double y) noexcept override;
     void OnMouseLeave() noexcept override;
     void OnKey(WPARAM key) noexcept override;
-    void OnKeyUp() noexcept override;
-    void OnWheel(int delta) noexcept override;
+    void OnKeyUp(WPARAM key) noexcept override;
+    void OnWheel(int delta, bool modified) noexcept override;
     void OnTimer(UINT_PTR id) noexcept override;
     bool OverLink() const noexcept override { return hover_ == VolumePart::Mixer; }
 
@@ -39,8 +39,6 @@ private:
     // Une autre sortie est prise (casque branché ou débranché, fenêtre ouverte).
     void OnOutputSwitched() noexcept;
     void SetVolume(int volume) noexcept;
-    // Comme Windows 7 : un son au nouveau volume, une fois le réglage fini.
-    void PlaySample() noexcept;
     void PageTowards(double y) noexcept;
     void Press(double x, double y) noexcept;
     void Release(double x, double y) noexcept;
@@ -61,7 +59,6 @@ private:
     int wheel_ = 0;       // fraction de cran en attente
     int sinceCheck_ = 0;  // relectures depuis le dernier contrôle de la sortie
     int unread_ = 0;      // relectures manquées d'affilée
-    bool changed_ = false;  // volume réglé depuis le dernier son
 };
 
 }  // namespace seventaskbar

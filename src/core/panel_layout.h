@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 #include "core/calendar.h"
 #include "core/geometry.h"
@@ -77,6 +78,29 @@ constexpr VolumePart VolumePartAt(double x, double y) noexcept {
 inline constexpr int kVolumeLine = 1;
 inline constexpr int kVolumeWheel = 2;
 inline constexpr int kVolumePage = 20;
+
+// Volume voulu par la touche `key` (code virtuel de Windows), sans borne ; nullopt si ce
+// n'est pas une touche de réglage.
+constexpr std::optional<int> VolumeAfterKey(unsigned key, int volume) noexcept {
+    switch (key) {
+        case 0x26:  // flèche haut
+        case 0x27:  // flèche droite
+            return volume + kVolumeLine;
+        case 0x28:  // flèche bas
+        case 0x25:  // flèche gauche
+            return volume - kVolumeLine;
+        case 0x21:  // page précédente
+            return volume + kVolumePage;
+        case 0x22:  // page suivante
+            return volume - kVolumePage;
+        case 0x24:  // début
+            return 100;
+        case 0x23:  // fin
+            return 0;
+        default:
+            return std::nullopt;
+    }
+}
 
 // --- Calendrier ---
 

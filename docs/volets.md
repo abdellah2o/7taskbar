@@ -61,8 +61,21 @@ Constaté par l'utilisateur, avec un casque en jack : la fenêtre du volume suiv
 
 Seul le son d'origine de Windows 11 est remplacé (`src/core/volume_sample.h`, testé) : un autre son choisi dans les réglages, ou aucun, est respecté. Si le fichier manque, le son par défaut est joué. Le fil d'interface n'attend pas la lecture (0,5 ms au plus).
 
+Quand il sonne, relevé dans la machine virtuelle en écoutant sa sortie audio, et refait à l'identique :
+
+| Geste | « Ding » |
+|---|---|
+| relâcher le curseur ou la glissière, même sans avoir rien changé | oui |
+| relâcher une flèche, Page ou Début, même à la limite | oui |
+| molette | non |
+| Maj ou Ctrl enfoncée et molette | non, et le volume ne bouge pas |
+| relâcher Maj ou Tab ; couper ou rétablir le son | non |
+
+La première version ne sonnait que si le volume avait changé, et gardait ce son en attente après la molette, jusqu'à la touche suivante. Vérifié sur la barre réelle, son compris.
+
 ## Écarts connus
 
+- Windows 7 fait aussi « ding » quand on tape une lettre dans cette fenêtre ; ici, rien.
 - Les chiffres diffèrent un peu : Segoe UI a changé depuis Windows 7.
 - L'image de l'appareil est toujours une enceinte, même avec un casque.
 - Pas de navigation au clavier entre les boutons du volume (touche Tab).

@@ -260,7 +260,8 @@ LRESULT PanelWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) n
             OnMouseLeave();
             return 0;
         case WM_MOUSEWHEEL:
-            OnWheel(GET_WHEEL_DELTA_WPARAM(wParam));
+            OnWheel(GET_WHEEL_DELTA_WPARAM(wParam),
+                    (GET_KEYSTATE_WPARAM(wParam) & (MK_SHIFT | MK_CONTROL)) != 0);
             return 0;
         case WM_KEYDOWN:
             if (wParam == VK_ESCAPE) {
@@ -270,7 +271,7 @@ LRESULT PanelWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) n
             }
             return 0;
         case WM_KEYUP:
-            OnKeyUp();
+            OnKeyUp(wParam);
             return 0;
         case WM_DPICHANGED:
         case WM_DISPLAYCHANGE:

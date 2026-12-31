@@ -1473,6 +1473,21 @@ void VolumeSampleTests() {
     Check(ChooseVolumeSample(std::nullopt) == VolumeSample::System, "reglage illisible");
 }
 
+void VolumeKeyTests() {
+    Check(VolumeAfterKey(0x26, 50) == 51 && VolumeAfterKey(0x27, 50) == 51 &&
+              VolumeAfterKey(0x28, 50) == 49 && VolumeAfterKey(0x25, 50) == 49,
+          "fleches : un cran");
+    Check(VolumeAfterKey(0x21, 50) == 70 && VolumeAfterKey(0x22, 50) == 30, "pages : vingt");
+    Check(VolumeAfterKey(0x24, 50) == 100 && VolumeAfterKey(0x23, 50) == 0, "debut et fin");
+    // Le son est joue meme quand la touche ne change rien.
+    Check(VolumeAfterKey(0x24, 100).has_value() && VolumeAfterKey(0x26, 100).has_value(),
+          "touche de reglage a la limite");
+    // Maj, Ctrl, Tab, Echap, une lettre : ni reglage, ni son.
+    for (const unsigned key : {0x10u, 0x11u, 0x09u, 0x1Bu, 0x41u, 0x20u}) {
+        Check(!VolumeAfterKey(key, 50), "autre touche : rien");
+    }
+}
+
 void CaptureWatchTests() {
     CloseDelay delay(500);
     Check(!delay.Observe(true, true, 0) && !delay.deadline(), "capture utile gardee");
@@ -1622,6 +1637,7 @@ int main() {
     JumpMenuTests();
     HostWatchTests();
     VolumeSampleTests();
+    VolumeKeyTests();
     CaptureWatchTests();
     NativeSurfaceTests();
     NativeRevealTests();

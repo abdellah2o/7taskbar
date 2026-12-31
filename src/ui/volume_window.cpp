@@ -41,7 +41,6 @@ bool VolumeWindow::OnOpen() noexcept {
     onThumb_ = dragging_ = false;
     wheel_ = 0;
     sinceCheck_ = unread_ = 0;
-    changed_ = false;
     // La sortie par défaut a pu changer depuis la dernière ouverture.
     if (!control_.Open() || !control_.Read(state_)) {
         control_.Close();
@@ -123,7 +122,6 @@ void VolumeWindow::OnOutputSwitched() noexcept {
     pressed_ = VolumePart::None;
     dragging_ = false;
     wheel_ = 0;
-    changed_ = false;
     bubble_.Hide();
     if (GetCapture() == window()) {
         ReleaseCapture();
@@ -140,15 +138,8 @@ void VolumeWindow::SetVolume(int volume) noexcept {
         if (state_.muted) {
             control_.SetMuted(false);
         }
-        changed_ = true;
     }
     Refresh();
-}
-
-void VolumeWindow::PlaySample() noexcept {
-    if (std::exchange(changed_, false)) {
-        PlayVolumeSample();
-    }
 }
 
 void VolumeWindow::Point(double x, double y) noexcept {
@@ -217,7 +208,7 @@ void VolumeWindow::Release(double x, double y) noexcept {
     Point(x, y);
     Redraw();
     if (pressed == VolumePart::Slider) {
-        PlaySample();
+        PlayVolumeSample();  // comme Windows 7, même si le curseur n'a pas bougé
         return;
     }
     if (pressed == VolumePart::None || pressed != hover_) {
@@ -272,35 +263,23 @@ void VolumeWindow::OnMouseLeave() noexcept {
 }
 
 void VolumeWindow::OnKey(WPARAM key) noexcept {
-    switch (key) {
-        case VK_UP:
-        case VK_RIGHT:
-            SetVolume(state_.volume + kVolumeLine);
-            break;
-        case VK_DOWN:
-        case VK_LEFT:
-            SetVolume(state_.volume - kVolumeLine);
-            break;
-        case VK_PRIOR:
-            SetVolume(state_.volume + kVolumePage);
-            break;
-        case VK_NEXT:
-            SetVolume(state_.volume - kVolumePage);
-            break;
-        case VK_HOME:
-            SetVolume(100);
-            break;
-        case VK_END:
-            SetVolume(0);
-            break;
-        default:
-            break;
+    if (const auto volume = VolumeAfterKey(static_cast<unsigned>(key), state_.volume)) {
+        SetVolume(*volume);
     }
 }
 
-void VolumeWindow::OnKeyUp() noexcept { PlaySample(); }
+// Comme Windows 7 : le son au relâchement d'une touche de réglage, même si le volume n'a
+// pas changé ; jamais pour une autre touche, ni pour la molette.
+void VolumeWindow::OnKeyUp(WPARAM key) noexcept {
+    if (VolumeAfterKey(static_cast<unsigned>(key), state_.volume)) {
+        PlayVolumeSample();
+    }
+}
 
-void VolumeWindow::OnWheel(int delta) noexcept {
+void VolumeWindow::OnWheel(int delta, bool modified) noexcept {
+    if (modified) {
+        return;  // Maj ou Ctrl bloque la molette, comme sous Windows 7
+    }
     wheel_ += delta;
     const int notches = wheel_ / WHEEL_DELTA;
     wheel_ -= notches * WHEEL_DELTA;

@@ -21,7 +21,7 @@ protected:
     void OnMouse(UINT message, double x, double y) noexcept override;
     void OnMouseLeave() noexcept override;
     void OnKey(WPARAM key) noexcept override;
-    void OnWheel(int delta) noexcept override;
+    void OnWheel(int delta, bool modified) noexcept override;
     void OnTimer(UINT_PTR id) noexcept override;
     bool OverLink() const noexcept override {
         return hover_.part == CalendarPart::Date || hover_.part == CalendarPart::Settings;

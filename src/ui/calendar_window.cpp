@@ -359,7 +359,7 @@ void CalendarWindow::OnKey(WPARAM key) noexcept {
     });
 }
 
-void CalendarWindow::OnWheel(int delta) noexcept {
+void CalendarWindow::OnWheel(int delta, bool) noexcept {
     wheel_ += delta;
     const int notches = wheel_ / WHEEL_DELTA;
     wheel_ -= notches * WHEEL_DELTA;
