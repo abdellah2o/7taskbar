@@ -10,6 +10,7 @@
 
 #include "core/overflow_layout.h"
 #include "render/surface.h"
+#include "shell/native_surface.h"
 #include "tray/tray_host.h"
 
 namespace seventaskbar {
@@ -17,8 +18,8 @@ namespace seventaskbar {
 // Le panneau des icônes cachées, au-dessus de la flèche, façon Windows 7 : cadre
 // de verre et panneau clair comme le menu des boutons, les icônes en grille, et
 // en bas l'icône qui fait remonter la barre de Windows. Il reste ouvert pendant
-// qu'on se sert des icônes (menus compris) : seul un clic sur la flèche ou en
-// dehors de lui le ferme.
+// qu'on se sert des icônes (menus compris) : seuls un clic sur la flèche ou en
+// dehors de lui, ou un menu de Windows qui s'ouvre, le ferment.
 class OverflowWindow {
 public:
     // Clé passée au gestionnaire pour l'icône « barre de Windows ».
@@ -63,6 +64,7 @@ private:
     bool visible_ = false;
     RECT anchor_{};           // la flèche : un clic dessus est traité par la barre
     bool buttonsDown_ = false;  // état précédent des boutons de la souris
+    NativeMenuWatch nativeMenu_;
 };
 
 }  // namespace seventaskbar

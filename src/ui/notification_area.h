@@ -17,12 +17,14 @@
 #include "core/host_watch.h"
 #include "core/notify_settings.h"
 #include "core/hover_intent.h"
+#include "core/native_reveal.h"
 #include "core/save_delay.h"
 #include "core/right_zone.h"
 #include "render/notification_paint.h"
 #include "shell/system_info.h"
 #include "tray/tray_host.h"
 #include "ui/calendar_window.h"
+#include "ui/native_hide_button.h"
 #include "ui/overflow_window.h"
 #include "ui/peek_window.h"
 #include "ui/volume_window.h"
@@ -41,6 +43,8 @@ public:
         std::function<std::vector<HWND>()> windows;
         // La barre native doit rester visible (true) ou être remasquée (false).
         std::function<void(bool)> holdNative;
+        // Ferme les menus de la barre qui ne sont pas à la zone de notification.
+        std::function<void()> closeMenus;
         // Appelé juste avant que l'hébergement diffuse TaskbarCreated.
         std::function<void()> announceBroadcast;
     };
@@ -71,6 +75,9 @@ public:
     // `button` : WM_LBUTTONDOWN, WM_LBUTTONUP, etc.
     void OnMouseButton(UINT button, int x, int y) noexcept;
     bool OnTimer(UINT_PTR id) noexcept;
+    // La barre de Windows, appelée à l'instant, est peut-être en train de monter :
+    // l'Explorateur ne répond pas pendant cette animation (200 ms).
+    bool NativeRising() const noexcept;
     // `result` : valeur à renvoyer pour WM_NOTIFY quand la fonction renvoie true.
     bool OnNotify(NMHDR* header, LRESULT& result) noexcept;
     // Garde l'hôte devant la barre de Windows ; l'arrête si elle reste
@@ -104,8 +111,15 @@ private:
     std::vector<TrayHost::Icon> HiddenIcons() const;
     void ShowOverflow() noexcept;
     void Click(const ZoneItem& item, UINT button) noexcept;
+    // Fait remonter la barre de Windows, avec le bouton « Masquer ».
     void RevealNative() noexcept;
     void EndReveal() noexcept;
+    // Suit la barre de Windows remontée, et la remasque quand on la quitte.
+    void FollowReveal() noexcept;
+    // Bouton « Masquer » : ferme les menus de Windows et remasque sa barre.
+    void HideNative() noexcept;
+    // Un menu de Windows va s'ouvrir : les nôtres se ferment.
+    void CloseOwnMenus() noexcept;
     void ToggleOverflow() noexcept;
     // Ouvre ou ferme le volume ou le calendrier au-dessus de `item`.
     bool TogglePanel(PanelWindow& panel, const ZoneItem& item) noexcept;
@@ -139,6 +153,7 @@ private:
     PeekWindow peek_;
     VolumeWindow volume_;
     CalendarWindow calendar_;
+    NativeHideButton hideButton_;
     HoverIntent peekIntent_{500, 0, 0};
     RightZoneLayout layout_;
     std::vector<Rect> tooltipRects_;
@@ -160,9 +175,11 @@ private:
     HostWatch watch_{2000, 5000};
     bool aeroPeek_ = true;
     bool peeking_ = false;
-    bool revealing_ = false;
-    bool revealTookFocus_ = false;
-    ULONGLONG revealedAt_ = 0;
+    // Remasquée si elle n'a pas pris le premier plan après 1,5 s, ou dès qu'une autre
+    // application le garde 120 ms.
+    NativeReveal reveal_{1500, 120};
+    std::optional<Rect> nativeMenu_;  // menu de Windows ouvert pendant ce temps
+    HWND beforeReveal_ = nullptr;  // premier plan à rendre par le bouton « Masquer »
     ULONGLONG connectingSince_ = 0;  // 0 : pas de connexion Wi-Fi en cours
 };
 

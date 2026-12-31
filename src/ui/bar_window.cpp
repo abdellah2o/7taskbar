@@ -51,6 +51,9 @@ constexpr UINT_PTR kFullscreenTimerId = 4;
 constexpr UINT_PTR kBehindTimerId = 5;
 constexpr UINT kBehindIdleMs = 100;
 constexpr UINT kBehindFrameMessage = WM_APP + 2;
+// Replacement reporté après la montée de la barre de Windows (NativeRising).
+constexpr UINT_PTR kRepositionTimerId = 6;
+constexpr UINT kRepositionDelayMs = 400;
 constexpr UINT kFullscreenIntervalMs = 100;
 constexpr UINT kFrameIntervalMs = 15;
 // Une pulsation d'une seconde reste fluide à 30 images par seconde.
@@ -200,6 +203,11 @@ void BarWindow::CreateNotificationArea(HINSTANCE instance) noexcept {
                 if (const HWND native = native_taskbar::FindNative()) {
                     ShowWindow(native, SW_SHOWNA);
                 }
+            }
+        };
+        host.closeMenus = [this] {
+            if (flyout_) {
+                flyout_->Dismiss(hoverButton_);
             }
         };
         // Notre propre diffusion de TaskbarCreated ne doit pas être prise pour un
@@ -439,6 +447,7 @@ void BarWindow::Deactivate() noexcept {
     KillTimer(window_, kFrameTimerId);
     KillTimer(window_, kFullscreenTimerId);
     KillTimer(window_, kBehindTimerId);
+    KillTimer(window_, kRepositionTimerId);
     behindPacer_.Stop();
     capturer_.Stop();
     behind_.reset();
@@ -1808,7 +1817,11 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             return 0;
         case kAppBarMessage:
             if (wParam == ABN_POSCHANGED) {
-                Reposition();
+                if (notification_ && notification_->NativeRising()) {
+                    SetTimer(window_, kRepositionTimerId, kRepositionDelayMs, nullptr);
+                } else {
+                    Reposition();
+                }
             } else if (wParam == ABN_FULLSCREENAPP) {
                 fullScreenAppOpen_ = lParam != 0;
                 UpdateFullscreenLayer();
@@ -1861,6 +1874,10 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             }
             if (wParam == kBehindTimerId) {
                 OnBehindTimer();
+            }
+            if (wParam == kRepositionTimerId) {
+                KillTimer(window_, kRepositionTimerId);
+                Reposition();
             }
             if (wParam == kSweepTimerId) {
                 UpdateFullscreenLayer();  // plein écran que Windows n'a pas signalé
