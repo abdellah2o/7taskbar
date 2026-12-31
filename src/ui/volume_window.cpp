@@ -13,6 +13,9 @@ namespace {
 constexpr UINT_PTR kRefreshTimerId = 1;
 constexpr UINT_PTR kPageTimerId = 2;
 constexpr UINT kRefreshMs = 33;  // niveau du son : 30 images par seconde
+constexpr int kChecksEvery = 8;  // relectures entre deux contrôles de la sortie par défaut
+// Changement de sortie : Windows peut n'en avoir aucune un court instant.
+constexpr int kUnreadLimit = 30;
 constexpr UINT kPageDelayMs = 350;
 constexpr UINT kPageRepeatMs = 90;
 constexpr UINT kTipDevice = 1;
@@ -36,6 +39,7 @@ bool VolumeWindow::OnOpen() noexcept {
     hover_ = pressed_ = VolumePart::None;
     onThumb_ = dragging_ = false;
     wheel_ = 0;
+    sinceCheck_ = unread_ = 0;
     changed_ = false;
     // La sortie par défaut a pu changer depuis la dernière ouverture.
     if (!control_.Open() || !control_.Read(state_)) {
@@ -79,14 +83,21 @@ void VolumeWindow::UpdateTips() noexcept {
 
 void VolumeWindow::Refresh() noexcept {
     VolumeControl::State state;
-    if (!control_.Read(state)) {
-        // Sortie débranchée : la nouvelle sortie par défaut, s'il y en a une.
-        if (!control_.Open() || !control_.Read(state)) {
-            Hide();
-            return;
+    bool read = control_.Read(state);
+    if (!read || ++sinceCheck_ >= kChecksEvery) {
+        sinceCheck_ = 0;
+        if (control_.Follow() == VolumeControl::Output::Switched) {
+            OnOutputSwitched();
+            read = control_.Read(state);
         }
-        UpdateTips();
     }
+    if (!read) {
+        if (++unread_ >= kUnreadLimit) {
+            Hide();  // plus aucune sortie
+        }
+        return;
+    }
+    unread_ = 0;
     state.peak = std::round(state.peak * kPeakStep) / kPeakStep;
     if (state == state_) {
         return;
@@ -101,6 +112,22 @@ void VolumeWindow::Refresh() noexcept {
         } catch (...) {
         }
     }
+    Redraw();
+}
+
+void VolumeWindow::OnOutputSwitched() noexcept {
+    // Un réglage en cours visait l'autre appareil : poursuivi, il porterait d'un coup le
+    // casque au volume des haut-parleurs.
+    KillTimer(window(), kPageTimerId);
+    pressed_ = VolumePart::None;
+    dragging_ = false;
+    wheel_ = 0;
+    changed_ = false;
+    bubble_.Hide();
+    if (GetCapture() == window()) {
+        ReleaseCapture();
+    }
+    UpdateTips();
     Redraw();
 }
 
@@ -170,8 +197,8 @@ void VolumeWindow::Press(double x, double y) noexcept {
             ShowBubble();
         } else {
             pageTo_ = y;
-            PageTowards(y);
             SetTimer(window(), kPageTimerId, kPageDelayMs, nullptr);
+            PageTowards(y);  // peut arrêter ce minuteur
         }
     }
     Redraw();
@@ -225,7 +252,9 @@ void VolumeWindow::OnMouse(UINT message, double x, double y) noexcept {
         default:
             if (dragging_) {
                 SetVolume(VolumeAt(y - grab_));
-                ShowBubble();
+                if (dragging_) {  // sauf si la sortie vient de changer
+                    ShowBubble();
+                }
             } else {
                 Point(x, y);
             }

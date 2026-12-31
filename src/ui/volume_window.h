@@ -36,6 +36,8 @@ private:
     void Point(double x, double y) noexcept;
     // Relit le volume ; redessine s'il a changé.
     void Refresh() noexcept;
+    // Une autre sortie est prise (casque branché ou débranché, fenêtre ouverte).
+    void OnOutputSwitched() noexcept;
     void SetVolume(int volume) noexcept;
     // Comme Windows 7 : un son au nouveau volume, une fois le réglage fini.
     void PlaySample() noexcept;
@@ -57,6 +59,8 @@ private:
     double grab_ = 0.0;   // écart entre la souris et le milieu du curseur
     double pageTo_ = 0.0;  // hauteur visée par un clic maintenu sur la glissière
     int wheel_ = 0;       // fraction de cran en attente
+    int sinceCheck_ = 0;  // relectures depuis le dernier contrôle de la sortie
+    int unread_ = 0;      // relectures manquées d'affilée
     bool changed_ = false;  // volume réglé depuis le dernier son
 };
 

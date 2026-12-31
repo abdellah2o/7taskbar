@@ -34,6 +34,14 @@ target_link_libraries(capture_tests PRIVATE taskbar_render)
 add_test(NAME capture_tests COMMAND capture_tests)
 set_tests_properties(capture_tests PROPERTIES TIMEOUT 60)
 
+# Volume : casque branché et débranché, avec de faux appareils audio.
+add_executable(volume_tests
+    volume_tests.cpp
+    ../src/shell/volume_control.cpp)
+target_link_libraries(volume_tests PRIVATE taskbar_render)
+add_test(NAME volume_tests COMMAND volume_tests)
+set_tests_properties(volume_tests PROPERTIES TIMEOUT 60)
+
 # Symboles de la zone de notification : dessinés hors écran et mesurés au pixel.
 add_executable(symbol_tests
     symbol_tests.cpp)

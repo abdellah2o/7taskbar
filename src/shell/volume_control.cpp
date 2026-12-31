@@ -12,17 +12,61 @@ using Microsoft::WRL::ComPtr;
 
 namespace seventaskbar {
 
+namespace {
+
+// Identifiant de l'appareil, vide s'il ne peut pas être lu.
+std::wstring DeviceId(IMMDevice* device) noexcept {
+    LPWSTR raw = nullptr;
+    if (FAILED(device->GetId(&raw)) || !raw) {
+        return {};
+    }
+    std::wstring id;
+    try {
+        id = raw;
+    } catch (...) {
+    }
+    CoTaskMemFree(raw);
+    return id;
+}
+
+}  // namespace
+
+ComPtr<IMMDevice> VolumeControl::DefaultDevice() noexcept {
+    if (!devices_) {
+        CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
+                         IID_PPV_ARGS(&devices_));
+    }
+    ComPtr<IMMDevice> device;
+    if (!devices_ || FAILED(devices_->GetDefaultAudioEndpoint(eRender, eConsole, &device))) {
+        return nullptr;
+    }
+    return device;
+}
+
 bool VolumeControl::Open() noexcept {
     Close();
-    ComPtr<IMMDeviceEnumerator> devices;
-    ComPtr<IMMDevice> device;
-    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
-                                IID_PPV_ARGS(&devices))) ||
-        FAILED(devices->GetDefaultAudioEndpoint(eRender, eConsole, &device)) ||
-        FAILED(device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_INPROC_SERVER, nullptr,
+    const ComPtr<IMMDevice> device = DefaultDevice();
+    return device && Attach(device.Get());
+}
+
+VolumeControl::Output VolumeControl::Follow() noexcept {
+    const ComPtr<IMMDevice> device = DefaultDevice();
+    if (!device) {
+        return Output::None;
+    }
+    if (volume_ && DeviceId(device.Get()) == id_) {
+        return Output::Same;
+    }
+    Close();
+    return Attach(device.Get()) ? Output::Switched : Output::None;
+}
+
+bool VolumeControl::Attach(IMMDevice* device) noexcept {
+    if (FAILED(device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_INPROC_SERVER, nullptr,
                                 reinterpret_cast<void**>(volume_.GetAddressOf())))) {
         return false;
     }
+    id_ = DeviceId(device);
     // Sans mesure du niveau, la fenêtre reste utilisable.
     device->Activate(__uuidof(IAudioMeterInformation), CLSCTX_INPROC_SERVER, nullptr,
                      reinterpret_cast<void**>(meter_.GetAddressOf()));
@@ -45,6 +89,7 @@ void VolumeControl::Close() noexcept {
     volume_.Reset();
     meter_.Reset();
     name_.clear();
+    id_.clear();
 }
 
 bool VolumeControl::Read(State& state) noexcept {
@@ -52,6 +97,7 @@ bool VolumeControl::Read(State& state) noexcept {
     BOOL muted = FALSE;
     if (!volume_ || FAILED(volume_->GetMasterVolumeLevelScalar(&level)) ||
         FAILED(volume_->GetMute(&muted))) {
+        volume_.Reset();
         return false;
     }
     state.volume = std::clamp(static_cast<int>(std::lround(level * 100.0f)), 0, 100);
