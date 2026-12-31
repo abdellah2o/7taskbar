@@ -963,10 +963,10 @@ bool BarWindow::RefreshBehind(bool enumerate) noexcept {
         behind_.reset();
         return had;
     }
-    const bool changed = capturer_.Update(windows, area);
+    const bool changed = capturer_.Update(windows, area, AcquireSharedGraphics());
     if (!capturer_.available()) {
         const bool had = behind_ != nullptr;
-        behind_.reset();  // API absente : le fond d'écran seul
+        behind_.reset();  // capture impossible : le fond d'écran seul
         return had;
     }
     if (!changed && behind_ && behind_->area == area) {

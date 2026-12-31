@@ -64,6 +64,7 @@ add_executable(7taskbar WIN32
     src/render/glass.cpp
     src/render/renderer.cpp
     src/shell/apps.cpp
+    src/shell/capture_thread.cpp
     src/shell/config_store.cpp
     src/shell/journal.cpp
     src/shell/language.cpp

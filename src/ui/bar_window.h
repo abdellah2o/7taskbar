@@ -17,6 +17,7 @@
 #include "render/renderer.h"
 #include "shell/config_store.h"
 #include "shell/wallpaper.h"
+#include "shell/journal.h"
 #include "shell/window_capture.h"
 #include "ui/button_list.h"
 #include "ui/button_tip.h"
@@ -171,7 +172,7 @@ private:
     std::shared_ptr<const WallpaperStrip> wallpaper_;
     // Capture de ce qu'il y a sous la barre, quand une fenêtre y passe.
     std::shared_ptr<const WallpaperStrip> behind_;
-    WindowCapturer capturer_;
+    WindowCapturer capturer_{&CreateWindowCaptureEngine, &WriteJournal};
     FramePacer behindPacer_;
     SettingsWindow settings_;
     // Fenêtre agrandie vers le bas jusque sous la barre : ramenée au-dessus.

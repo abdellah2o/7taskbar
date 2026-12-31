@@ -61,9 +61,16 @@ std::shared_ptr<GraphicsDevice> AcquireDevice() noexcept {
 
 }  // namespace
 
-Microsoft::WRL::ComPtr<ID3D11Device> SharedD3D11Device() noexcept {
-    const std::shared_ptr<GraphicsDevice> device = AcquireDevice();
-    return device ? device->d3d : nullptr;
+SharedGraphics AcquireSharedGraphics() noexcept {
+    SharedGraphics shared;
+    if (const std::shared_ptr<GraphicsDevice> device = AcquireDevice()) {
+        ComPtr<ID2D1Factory> factory;
+        device->d2d->GetFactory(&factory);
+        if (factory && SUCCEEDED(factory.As(&shared.lock))) {
+            shared.device = device->d3d;
+        }
+    }
+    return shared;
 }
 
 void CompositionSurface::Discard() noexcept {
