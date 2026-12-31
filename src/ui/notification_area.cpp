@@ -758,8 +758,10 @@ void NotificationArea::FollowReveal() noexcept {
     const HWND native = native_taskbar::FindNative();
     RECT place{};
     if (!native || !IsWindowVisible(native) || !GetWindowRect(native, &place) ||
-        (host_.fullscreen && host_.fullscreen())) {
-        // L'Explorateur redémarre, ou un jeu couvre la barre : le bouton attend.
+        (GetWindowLongPtrW(native, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0) {
+        // L'Explorateur redémarre, ou Windows a mis sa barre sous un jeu en plein écran :
+        // le bouton attend. Son état à elle, et non notre règle : elle revient dès
+        // qu'une autre application passe devant, la nôtre attend la fin du jeu.
         hideButton_.Hide();
         SetTimer(host_.window, kRevealTimerId, kRevealRestMs, nullptr);
         return;
