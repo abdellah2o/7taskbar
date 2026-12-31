@@ -12,6 +12,7 @@
 
 #include "core/animation.h"
 #include "core/calendar.h"
+#include "core/capture_watch.h"
 #include "core/color.h"
 #include "core/command_line.h"
 #include "core/config.h"
@@ -1453,6 +1454,38 @@ void StartButtonTests() {
     Check(FitStartButton(66, 66, 0, 50) == Size{}, "zone vide");
 }
 
+void CaptureWatchTests() {
+    CloseDelay delay(500);
+    Check(!delay.Observe(true, true, 0) && !delay.deadline(), "capture utile gardee");
+    Check(!delay.Observe(false, true, 1000) && delay.deadline() == 1500, "inutile : on attend");
+    Check(!delay.Observe(false, true, 1499) && delay.Observe(false, true, 1500),
+          "fermee apres le delai");
+    // Elle redevient utile avant : tout repart de zero.
+    CloseDelay back(500);
+    Check(!back.Observe(false, true, 0) && !back.Observe(true, true, 400) && !back.deadline() &&
+              !back.Observe(false, true, 600) && !back.Observe(false, true, 1099) &&
+              back.Observe(false, true, 1100),
+          "revenue avant le delai");
+    // Son programme s'arrete pendant l'attente : le delai repart, une seule fois.
+    CloseDelay gone(500);
+    Check(!gone.Observe(false, true, 0) && !gone.Observe(false, false, 499) &&
+              gone.deadline() == 999 && !gone.Observe(false, false, 500) &&
+              !gone.Observe(false, false, 998) && gone.Observe(false, false, 999),
+          "programme arrete pendant l'attente");
+    CloseDelay late(500);
+    Check(!late.Observe(false, true, 0) && !late.Observe(false, false, 500) &&
+              late.Observe(false, false, 1000),
+          "programme arrete juste a l'echeance");
+
+    using Action = StallWatch::Action;
+    StallWatch stall(5000, 1);
+    Check(stall.Observe(0, 100000) == Action::None, "fil au repos");
+    Check(stall.Observe(1000, 5999) == Action::None, "appel lent");
+    Check(stall.Observe(1000, 6000) == Action::Restart, "appel bloque : autre fil");
+    Check(stall.Observe(0, 6001) == Action::None, "nouveau fil au repos");
+    Check(stall.Observe(7000, 12000) == Action::GiveUp, "une fois de trop : on renonce");
+}
+
 void NativeSurfaceTests() {
     // Relevé sur Windows 11 (build 26300) le 31/12/2026.
     Check(ClassifyNative(L"explorer.exe", L"Shell_TrayWnd") == NativeSurface::Bar,
@@ -1564,6 +1597,7 @@ int main() {
     OverflowTests();
     JumpMenuTests();
     HostWatchTests();
+    CaptureWatchTests();
     NativeSurfaceTests();
     NativeRevealTests();
     HideButtonTests();

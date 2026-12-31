@@ -26,6 +26,14 @@ target_link_libraries(peek_tests PRIVATE taskbar_render)
 add_test(NAME peek_tests COMMAND peek_tests)
 set_tests_properties(peek_tests PROPERTIES TIMEOUT 60)
 
+# Fil de capture des fenêtres sous la barre, avec un faux Windows qui peut se bloquer.
+add_executable(capture_tests
+    capture_tests.cpp
+    ../src/shell/capture_thread.cpp)
+target_link_libraries(capture_tests PRIVATE taskbar_render)
+add_test(NAME capture_tests COMMAND capture_tests)
+set_tests_properties(capture_tests PROPERTIES TIMEOUT 60)
+
 # Symboles de la zone de notification : dessinés hors écran et mesurés au pixel.
 add_executable(symbol_tests
     symbol_tests.cpp)
