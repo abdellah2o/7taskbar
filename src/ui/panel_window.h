@@ -52,8 +52,9 @@ protected:
     virtual void OnMouse(UINT message, double x, double y) noexcept = 0;
     virtual void OnMouseLeave() noexcept = 0;
     virtual void OnKey(WPARAM key) noexcept = 0;
-    virtual void OnKeyUp() noexcept {}
-    virtual void OnWheel(int delta) noexcept = 0;
+    virtual void OnKeyUp(WPARAM) noexcept {}
+    // `modified` : Maj ou Ctrl enfoncée.
+    virtual void OnWheel(int delta, bool modified) noexcept = 0;
     virtual void OnTimer(UINT_PTR id) noexcept = 0;
     // Curseur en forme de main au-dessus d'un lien.
     virtual bool OverLink() const noexcept = 0;
