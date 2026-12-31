@@ -111,20 +111,29 @@ bool NotificationArea::Create(HINSTANCE instance, Host host) {
     return true;
 }
 
+void NotificationArea::TrackLastApp() noexcept {
+    const HWND foreground = GetForegroundWindow();
+    DWORD process = 0;
+    if (foreground) {
+        GetWindowThreadProcessId(foreground, &process);
+    }
+    if (foreground && process != GetCurrentProcessId() && !IsNativeWindow(foreground)) {
+        lastApp_ = foreground;
+    }
+    if (lastApp_ && !IsWindow(lastApp_)) {
+        lastApp_ = nullptr;
+    }
+}
+
+void NotificationArea::GiveForegroundBack() noexcept {
+    const bool usable = lastApp_ && IsWindowVisible(lastApp_) && !IsIconic(lastApp_);
+    SetForegroundWindow(usable ? lastApp_ : GetShellWindow());
+}
+
 bool NotificationArea::RefreshLanguage() noexcept {
     try {
-        const HWND foreground = GetForegroundWindow();
-        DWORD process = 0;
-        if (foreground) {
-            GetWindowThreadProcessId(foreground, &process);
-        }
-        if (foreground && process != GetCurrentProcessId()) {
-            languageTarget_ = foreground;
-        }
-        if (languageTarget_ && !IsWindow(languageTarget_)) {
-            languageTarget_ = nullptr;
-        }
-        const InputLanguage current = DescribeLayout(LayoutOf(languageTarget_));
+        TrackLastApp();
+        const InputLanguage current = DescribeLayout(LayoutOf(lastApp_));
         if (current.abbreviation == language_ && current.name == languageName_) {
             return false;
         }
@@ -141,7 +150,7 @@ void NotificationArea::ShowLanguageMenu(const ZoneItem& item) noexcept {
     constexpr UINT kFirstLanguageId = 100;
     try {
         const std::vector<InputLanguage> languages = InputLanguages();
-        const HKL current = LayoutOf(languageTarget_);
+        const HKL current = LayoutOf(lastApp_);
         std::vector<MenuItem> items;
         for (std::size_t i = 0; i < languages.size(); ++i) {
             const InputLanguage& language = languages[i];
@@ -151,7 +160,7 @@ void NotificationArea::ShowLanguageMenu(const ZoneItem& item) noexcept {
         }
         items.push_back({0, L""});
         items.push_back({kSettingsId, L"Préférences linguistiques..."});
-        const HWND target = languageTarget_;
+        const HWND target = lastApp_;
         languageMenu_ = true;  // le bouton reste allumé, comme sous Windows 7
         if (host_.redraw) {
             host_.redraw();
@@ -607,6 +616,13 @@ void NotificationArea::OnMouseButton(UINT button, int x, int y) noexcept {
     }
 }
 
+void NotificationArea::OpenNativeMenu(NativeSurface menu) noexcept {
+    CloseOwnMenus();
+    if (closedMenu_ != menu) {  // sinon ce second clic l'a déjà refermé
+        SendWindowsShortcut(menu == NativeSurface::Notifications ? 'N' : 'A');
+    }
+}
+
 void NotificationArea::Click(const ZoneItem& item, UINT button) noexcept {
     const bool left = button == WM_LBUTTONUP;
     switch (item.kind) {
@@ -614,8 +630,7 @@ void NotificationArea::Click(const ZoneItem& item, UINT button) noexcept {
         // le panneau de Windows (notifications, réglages rapides).
         case ZoneKind::Clock:
             if (!left || !TogglePanel(calendar_, item)) {
-                CloseOwnMenus();
-                SendWindowsShortcut('N');
+                OpenNativeMenu(NativeSurface::Notifications);
             }
             break;
         case ZoneKind::SystemIcon: {
@@ -623,8 +638,7 @@ void NotificationArea::Click(const ZoneItem& item, UINT button) noexcept {
             const auto index = static_cast<std::size_t>(item.index);
             const bool sound = index < system.size() && system[index] == SystemIconKind::Volume;
             if (!left || !sound || !TogglePanel(volume_, item)) {
-                CloseOwnMenus();
-                SendWindowsShortcut('A');
+                OpenNativeMenu(NativeSurface::QuickSettings);
             }
             break;
         }
@@ -724,10 +738,7 @@ void NotificationArea::RevealNative() noexcept {
     }
     CloseOwnMenus();
     if (!reveal_.active()) {
-        beforeReveal_ = GetForegroundWindow();
-        if (NativeSurfaceOf(beforeReveal_) != NativeSurface::None) {
-            beforeReveal_ = nullptr;
-        }
+        TrackLastApp();
         host_.holdNative(true);
     }
     nativeMenu_.reset();
@@ -774,7 +785,7 @@ void NotificationArea::FollowReveal() noexcept {
     }
     if (focus != RevealFocus::Unknown) {
         nativeMenu_.reset();
-        if (RECT menu{}; surface == NativeSurface::Menu && GetWindowRect(foreground, &menu)) {
+        if (RECT menu{}; IsNativeMenu(surface) && GetWindowRect(foreground, &menu)) {
             nativeMenu_ = Rect{menu.left, menu.top, menu.right, menu.bottom};
         }
     }
@@ -793,14 +804,8 @@ bool NotificationArea::NativeRising() const noexcept {
 
 void NotificationArea::HideNative() noexcept {
     // Le clic sur le bouton lui a donné le premier plan, ce qui a fermé les menus de
-    // Windows : il revient à la fenêtre qui l'avait, sinon au bureau.
-    DWORD process = 0;
-    if (beforeReveal_) {
-        GetWindowThreadProcessId(beforeReveal_, &process);
-    }
-    const bool usable = process != 0 && process != GetCurrentProcessId() &&
-                        IsWindowVisible(beforeReveal_) && !IsIconic(beforeReveal_);
-    SetForegroundWindow(usable ? beforeReveal_ : GetShellWindow());
+    // Windows : il revient à la fenêtre qui l'avait.
+    GiveForegroundBack();
     EndReveal();
 }
 

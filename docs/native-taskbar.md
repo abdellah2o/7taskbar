@@ -83,8 +83,15 @@ Au passage : pendant la montée, Windows nous demandait de nous replacer, et `SH
 ### Nos menus
 Volume, calendrier et menu d'un bouton se ferment en perdant le premier plan. Le panneau de la flèche et les miniatures ne le prennent jamais : tant qu'ils sont ouverts, ils regardent toutes les 40 ms si un menu de Windows vient de l'obtenir (`NativeMenuWatch`), ce qui couvre aussi le clavier (`Win+A`, `Win+N`). Pas de crochet.
 
+**Dans l'autre sens** (menu de Windows ouvert, puis clic sur notre barre), les deux se superposaient : la barre ne prend pas le premier plan, et les réglages rapides comme les notifications refusent de le céder à `SetForegroundWindow`. Le clic les ferme maintenant :
+- tant que le curseur est sur la barre et qu'un menu de Windows est ouvert, elle accepte d'être activée (`WS_EX_NOACTIVATE` retiré, `BarWindow::OnHover`). Vérifié sur une fenêtre à part : au clic, Windows choisit la fenêtre active avant d'envoyer le moindre message ; retirer ce style dans `WM_NCHITTEST` ou `WM_MOUSEACTIVATE` est trop tard ;
+- dès que le bouton s'enfonce, le style est remis et le premier plan rendu à la dernière application active (`OnButtonDown`) ;
+- la barre retient quel menu ce clic a fermé : un second clic sur le réseau, ou un second clic droit sur l'horloge, le referme sans le rouvrir, et le bouton de l'application active ne la réduit pas.
+
 ### Vérifié
 De vrais clics, à 100 % : réglages rapides, calendrier, icônes cachées et clic droit, chacun fermé par « Masquer » avec le premier plan rendu ; clic dans les réglages rapides, qui restent ouverts ; clic dans une autre application, qui le reçoit ; menu d'une application ouvert 1,6 s ; calendrier, volume, miniatures et menu d'un bouton fermés par `Win+A` et `Win+N`, et panneau de la flèche. Coût barre remontée : 0,6 % d'un cœur.
+
+Réglages rapides puis notifications, chacun face au volume, au calendrier, au panneau de la flèche et au menu d'un bouton : le nôtre s'ouvre, celui de Windows se ferme, et un clic ailleurs rend le premier plan à l'application. Même chose souris immobile (clic droit puis clic gauche sur le son).
 
 **Non essayé :** autres échelles que 100 % en réel (position testée par calcul à 150 %), plusieurs écrans, menu Démarrer de Windows (Open-Shell le remplace ici), widgets et recherche.
 

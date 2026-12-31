@@ -1490,10 +1490,11 @@ void NativeSurfaceTests() {
     // Relevé sur Windows 11 (build 26300) le 31/12/2026.
     Check(ClassifyNative(L"explorer.exe", L"Shell_TrayWnd") == NativeSurface::Bar,
           "barre de Windows");
-    Check(ClassifyNative(L"ShellHost.exe", L"ControlCenterWindow") == NativeSurface::Menu,
+    Check(ClassifyNative(L"ShellHost.exe", L"ControlCenterWindow") ==
+              NativeSurface::QuickSettings,
           "reglages rapides");
     Check(ClassifyNative(L"ShellExperienceHost.exe", L"Windows.UI.Core.CoreWindow") ==
-              NativeSurface::Menu,
+              NativeSurface::Notifications,
           "calendrier et notifications");
     Check(ClassifyNative(L"explorer.exe", L"TopLevelWindowForOverflowXamlIsland") ==
               NativeSurface::Menu,
@@ -1511,6 +1512,10 @@ void NativeSurfaceTests() {
               NativeSurface::None,
           "autre application");
     Check(ClassifyNative(L"", L"") == NativeSurface::None, "fenetre disparue");
+    Check(IsNativeMenu(NativeSurface::QuickSettings) && IsNativeMenu(NativeSurface::Notifications) &&
+              IsNativeMenu(NativeSurface::Menu) && !IsNativeMenu(NativeSurface::Bar) &&
+              !IsNativeMenu(NativeSurface::AppMenu) && !IsNativeMenu(NativeSurface::None),
+          "menus de Windows");
 }
 
 void NativeRevealTests() {

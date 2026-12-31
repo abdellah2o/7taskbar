@@ -15,9 +15,17 @@ namespace seventaskbar {
 enum class NativeSurface {
     None,
     Bar,      // la barre elle-même
-    Menu,     // un menu de Windows : réglages rapides, calendrier, icônes cachées
+    QuickSettings,  // réglages rapides : réseau, son, batterie (Win+A)
+    Notifications,  // calendrier et notifications (Win+N)
+    Menu,     // un autre menu de Windows : icônes cachées, clic droit
     AppMenu,  // le menu d'une icône d'application
 };
+
+// Un panneau ou un menu de Windows, sans compter ceux des applications.
+constexpr bool IsNativeMenu(NativeSurface surface) noexcept {
+    return surface == NativeSurface::QuickSettings || surface == NativeSurface::Notifications ||
+           surface == NativeSurface::Menu;
+}
 
 constexpr bool SameProgram(std::wstring_view a, std::wstring_view b) noexcept {
     const auto lower = [](wchar_t c) {
@@ -38,9 +46,12 @@ constexpr bool SameProgram(std::wstring_view a, std::wstring_view b) noexcept {
 constexpr NativeSurface ClassifyNative(std::wstring_view program,
                                        std::wstring_view windowClass) noexcept {
     // Ces deux programmes ne font qu'afficher des panneaux de Windows.
-    if (SameProgram(program, L"ShellHost.exe") ||
-        SameProgram(program, L"ShellExperienceHost.exe")) {
-        return NativeSurface::Menu;
+    if (SameProgram(program, L"ShellHost.exe")) {
+        return NativeSurface::QuickSettings;
+    }
+    if (SameProgram(program, L"ShellExperienceHost.exe")) {
+        return windowClass == L"ControlCenterWindow" ? NativeSurface::QuickSettings
+                                                     : NativeSurface::Notifications;
     }
     if (SameProgram(program, L"explorer.exe")) {
         // L'Explorateur ouvre aussi ses fenêtres de dossiers : ici, la classe compte.

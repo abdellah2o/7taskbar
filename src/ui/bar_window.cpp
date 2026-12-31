@@ -22,6 +22,7 @@
 #include "shell/apps.h"
 #include "shell/openshell_button.h"
 #include "shell/journal.h"
+#include "shell/native_surface.h"
 #include "shell/startup.h"
 #include "shell/window_actions.h"
 #include "ui/jump_menu.h"
@@ -1479,7 +1480,10 @@ void BarWindow::ClickButton(std::uint64_t id, bool newInstance) noexcept {
         LaunchNewInstance(id);
     } else {
         const HWND target = ToWindow(button->model.windows.front());
-        ClickTaskWindow(target, list_->activeWindow() == target);
+        // Ce clic vient de fermer un menu de Windows : la fenêtre a déjà repris le
+        // premier plan, mais ne l'avait pas. Elle vient devant, sans être réduite.
+        ClickTaskWindow(target, list_->activeWindow() == target &&
+                                    closedMenu_ == NativeSurface::None);
     }
 }
 
@@ -1760,6 +1764,46 @@ LRESULT CALLBACK BarWindow::WindowProc(HWND window, UINT message, WPARAM wParam,
                 : DefWindowProcW(window, message, wParam, lParam);
 }
 
+// La barre ne prend pas le premier plan, sauf si un menu de Windows est ouvert : il
+// resterait par-dessus celui qu'on ouvre ici, car il ne se ferme qu'en le perdant et
+// refuse de le céder autrement qu'à un clic. Il est rendu aussitôt (OnButtonDown).
+//
+// Au clic, Windows choisit la fenêtre active avant d'envoyer le moindre message :
+// WS_EX_NOACTIVATE doit donc être retiré dès le survol (vérifié).
+void BarWindow::OnHover() noexcept {
+    for (const int button : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON}) {
+        if (GetAsyncKeyState(button) & 0x8000) {
+            return;  // clic en cours
+        }
+    }
+    const NativeSurface surface = NativeSurfaceOf(GetForegroundWindow());
+    openMenu_ = active_ && (surface == NativeSurface::Bar || IsNativeMenu(surface))
+                    ? surface
+                    : NativeSurface::None;
+    SetActivatable(openMenu_ != NativeSurface::None);
+}
+
+void BarWindow::OnButtonDown() noexcept {
+    SetActivatable(false);
+    closedMenu_ = GetForegroundWindow() == window_ ? openMenu_ : NativeSurface::None;
+    openMenu_ = NativeSurface::None;
+    if (notification_) {
+        notification_->OnClickStart(closedMenu_);
+        if (closedMenu_ != NativeSurface::None) {
+            notification_->GiveForegroundBack();
+        }
+    }
+}
+
+void BarWindow::SetActivatable(bool activatable) noexcept {
+    const LONG_PTR style = GetWindowLongPtrW(window_, GWL_EXSTYLE);
+    const LONG_PTR wanted =
+        activatable ? style & ~LONG_PTR{WS_EX_NOACTIVATE} : style | WS_EX_NOACTIVATE;
+    if (wanted != style) {
+        SetWindowLongPtrW(window_, GWL_EXSTYLE, wanted);
+    }
+}
+
 LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noexcept {
     if (taskbarCreatedMessage_ != 0 && message == taskbarCreatedMessage_) {
         if (ownBroadcasts_ > 0) {
@@ -1828,7 +1872,7 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             }
             return 0;
         case WM_MOUSEACTIVATE:
-            return MA_NOACTIVATE;
+            return openMenu_ != NativeSurface::None ? MA_ACTIVATE : MA_NOACTIVATE;
         case WM_ACTIVATE:
             appBar_.NotifyActivate();
             break;
@@ -1874,6 +1918,9 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             }
             if (wParam == kBehindTimerId) {
                 OnBehindTimer();
+                if (hovered_) {
+                    OnHover();  // un menu s'est ouvert ou fermé, souris immobile
+                }
             }
             if (wParam == kRepositionTimerId) {
                 KillTimer(window_, kRepositionTimerId);
@@ -1929,9 +1976,14 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             }
             return 0;
         case WM_MOUSEMOVE:
+            hovered_ = true;
+            OnHover();
             OnMouseMove(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
             return 0;
         case WM_MOUSELEAVE:
+            hovered_ = false;
+            openMenu_ = NativeSurface::None;
+            SetActivatable(false);
             if (notification_) {
                 notification_->OnMouseLeave();
             }
@@ -1939,6 +1991,7 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             SetButtonState(0, pressedButton_);
             return 0;
         case WM_LBUTTONDOWN:
+            OnButtonDown();
             if (InNotificationArea(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam))) {
                 if (flyout_) {
                     flyout_->Dismiss();
@@ -1960,8 +2013,12 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             }
             OnLeftUp(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
             return 0;
+        case WM_MBUTTONDOWN:
+            OnButtonDown();
+            return 0;
         case WM_RBUTTONDOWN:
         case WM_LBUTTONDBLCLK:
+            OnButtonDown();
             if (InNotificationArea(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam))) {
                 notification_->OnMouseButton(message, GET_X_LPARAM(lParam),
                                              GET_Y_LPARAM(lParam));

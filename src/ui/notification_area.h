@@ -74,6 +74,11 @@ public:
     void OnMouseLeave() noexcept;
     // `button` : WM_LBUTTONDOWN, WM_LBUTTONUP, etc.
     void OnMouseButton(UINT button, int x, int y) noexcept;
+    // Un clic commence sur la barre ; il vient de fermer le menu de Windows `closed`,
+    // ou aucun (None).
+    void OnClickStart(NativeSurface closed) noexcept { closedMenu_ = closed; }
+    // Rend le premier plan à la dernière application active, sinon au bureau.
+    void GiveForegroundBack() noexcept;
     bool OnTimer(UINT_PTR id) noexcept;
     // La barre de Windows, appelée à l'instant, est peut-être en train de monter :
     // l'Explorateur ne répond pas pendant cette animation (200 ms).
@@ -118,6 +123,10 @@ private:
     void FollowReveal() noexcept;
     // Bouton « Masquer » : ferme les menus de Windows et remasque sa barre.
     void HideNative() noexcept;
+    // Note l'application active dans `lastApp_`.
+    void TrackLastApp() noexcept;
+    // Réglages rapides ou notifications, sauf si le clic en cours vient de les fermer.
+    void OpenNativeMenu(NativeSurface menu) noexcept;
     // Un menu de Windows va s'ouvrir : les nôtres se ferment.
     void CloseOwnMenus() noexcept;
     void ToggleOverflow() noexcept;
@@ -141,11 +150,11 @@ private:
     SystemStatusReader reader_;
     SystemStatus status_;
     ClockText clock_;
-    // Bouton de langue : langue de la dernière fenêtre active d'une autre
-    // application (la barre prend le premier plan quand on clique dessus).
+    // Bouton de langue : langue de `lastApp_`.
     std::wstring language_;
     std::wstring languageName_;
-    HWND languageTarget_ = nullptr;
+    // Dernière fenêtre active d'une application : ni la barre, ni un menu de Windows.
+    HWND lastApp_ = nullptr;
     bool languageMenu_ = false;
     std::shared_ptr<TrayHost> tray_;
     std::vector<TrayHost::Icon> trayIcons_;
@@ -178,8 +187,8 @@ private:
     // Remasquée si elle n'a pas pris le premier plan après 1,5 s, ou dès qu'une autre
     // application le garde 120 ms.
     NativeReveal reveal_{1500, 120};
+    NativeSurface closedMenu_ = NativeSurface::None;  // voir OnClickStart
     std::optional<Rect> nativeMenu_;  // menu de Windows ouvert pendant ce temps
-    HWND beforeReveal_ = nullptr;  // premier plan à rendre par le bouton « Masquer »
     ULONGLONG connectingSince_ = 0;  // 0 : pas de connexion Wi-Fi en cours
 };
 
