@@ -10,7 +10,6 @@ namespace seventaskbar {
 enum class AppIconKind {
     Orb,       // l'orbe bleue « 7 » : icône de l'application (7taskbar.exe)
     Settings,  // l'orbe et un engrenage : fenêtre des paramètres
-    HideNative,  // une flèche vers le bas : masquer la barre de Windows
 };
 
 // Icône dessinée par code, en pixels BGRA de haut en bas, alpha NON prémultiplié

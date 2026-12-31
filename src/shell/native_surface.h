@@ -14,10 +14,6 @@ NativeSurface NativeSurfaceOf(HWND window) noexcept;
 // La barre de Windows ou l'un de ses menus, sans compter ceux des applications.
 bool IsNativeWindow(HWND window) noexcept;
 
-// Même question pour la fenêtre au premier plan (`window` peut être nul), déjà
-// reconnue comme `surface`.
-RevealFocus RevealFocusOf(HWND window, NativeSurface surface) noexcept;
-
 // Pour nos menus qui ne prennent pas le premier plan : signale qu'un menu de Windows,
 // ou sa barre, vient de le prendre depuis leur ouverture.
 class NativeMenuWatch {

@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <utility>
+#include <thread>
 #include <vector>
 
 #include "core/animation.h"
@@ -69,6 +70,10 @@ private:
     void SetActivatable(bool activatable) noexcept;
     LRESULT HandleQuery(UINT message, std::size_t index) noexcept;
     void Reposition() noexcept;
+    void ShowNative(bool show) noexcept;
+    void ApplyNative() noexcept;
+    void OnNativeApplied(bool shown, bool done) noexcept;
+    void FinishNativeWork() noexcept;
     // Enregistre l'AppBar si besoin et réserve la bande du bas de l'écran
     // principal, sans afficher la fenêtre ni rien redessiner.
     bool ReserveWorkArea() noexcept;
@@ -203,7 +208,8 @@ private:
     int startupTicksLeft_ = 0;
     bool active_ = false;
     bool positioning_ = false;
-    bool nativeHeld_ = false;  // barre native volontairement visible
+    bool nativeWanted_ = false;  // la barre de Windows à la place de la nôtre
+    std::thread nativeWork_;     // changement en cours chez Windows
     bool hovered_ = false;  // curseur sur la barre
     NativeSurface openMenu_ = NativeSurface::None;    // menu de Windows ouvert, au survol
     NativeSurface closedMenu_ = NativeSurface::None;  // fermé par le clic en cours

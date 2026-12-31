@@ -94,7 +94,6 @@ add_executable(7taskbar WIN32
     src/ui/layer_window.cpp
     src/ui/maximized_refresh.cpp
     src/ui/native_hide_button.cpp
-    src/ui/native_keeper.cpp
     src/ui/notification_area.cpp
     src/ui/overflow_window.cpp
     src/ui/panel_window.cpp

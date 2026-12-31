@@ -4,7 +4,6 @@
 
 #include <algorithm>
 
-#include "app_ids.h"
 #include "core/tasks.h"
 
 namespace seventaskbar {
@@ -37,7 +36,7 @@ WindowEnumerator::WindowEnumerator() noexcept {
 bool WindowEnumerator::IsEligible(HWND window) const noexcept {
     WindowTraits traits;
     traits.visible = IsWindowVisible(window) != FALSE;
-    if (!traits.visible || GetPropW(window, kNotTaskProperty)) {
+    if (!traits.visible) {
         return false;
     }
     const LONG_PTR style = GetWindowLongPtrW(window, GWL_EXSTYLE);

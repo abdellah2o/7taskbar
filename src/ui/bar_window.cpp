@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <thread>
 #include <utility>
 
 #include "app_ids.h"
@@ -52,9 +53,9 @@ constexpr UINT_PTR kFullscreenTimerId = 4;
 constexpr UINT_PTR kBehindTimerId = 5;
 constexpr UINT kBehindIdleMs = 100;
 constexpr UINT kBehindFrameMessage = WM_APP + 2;
-// Replacement reporté après la montée de la barre de Windows (NativeRising).
-constexpr UINT_PTR kRepositionTimerId = 6;
-constexpr UINT kRepositionDelayMs = 400;
+// La barre de Windows a fini de changer (ApplyNative) : wParam, affichée ou non ; lParam,
+// réussite.
+constexpr UINT kNativeAppliedMessage = WM_APP + 3;
 constexpr UINT kFullscreenIntervalMs = 100;
 constexpr UINT kFrameIntervalMs = 15;
 // Une pulsation d'une seconde reste fluide à 30 images par seconde.
@@ -193,19 +194,8 @@ void BarWindow::CreateNotificationArea(HINSTANCE instance) noexcept {
             }
             return windows;
         };
-        host.holdNative = [this](bool hold) {
-            nativeHeld_ = hold;
-            if (!hold && active_) {
-                native_taskbar::EnforceHidden();
-                StartEnforcing();
-            } else if (hold) {
-                // La barre native doit être affichable : on la montre sans
-                // toucher à son masquage automatique.
-                if (const HWND native = native_taskbar::FindNative()) {
-                    ShowWindow(native, SW_SHOWNA);
-                }
-            }
-        };
+        host.showNative = [this](bool show) { ShowNative(show); };
+        host.fullscreen = [this] { return belowFullscreen_; };
         host.closeMenus = [this] {
             if (flyout_) {
                 flyout_->Dismiss(hoverButton_);
@@ -434,6 +424,7 @@ void BarWindow::Deactivate() noexcept {
     }
     active_ = false;
     WriteJournal(L"Barre désactivée");
+    FinishNativeWork();  // sinon il pourrait remasquer la barre de Windows après nous
     if (flyout_) {
         flyout_->Dismiss();
     }
@@ -448,7 +439,6 @@ void BarWindow::Deactivate() noexcept {
     KillTimer(window_, kFrameTimerId);
     KillTimer(window_, kFullscreenTimerId);
     KillTimer(window_, kBehindTimerId);
-    KillTimer(window_, kRepositionTimerId);
     behindPacer_.Stop();
     capturer_.Stop();
     behind_.reset();
@@ -461,8 +451,79 @@ void BarWindow::Deactivate() noexcept {
     native_taskbar::Restore();
 }
 
+// La barre de Windows prend la place de la nôtre, ou la lui rend.
+//
+// La nôtre garde sa réservation pendant ce temps : Windows ne retient que la plus haute
+// des deux, et les fenêtres agrandies ne changent de taille qu'une fois. La retirer, ou
+// la modifier, ferait attendre 500 ms à chaque fois (mesuré).
+void BarWindow::ShowNative(bool show) noexcept {
+    if (!active_ || show == nativeWanted_) {
+        return;
+    }
+    nativeWanted_ = show;
+    if (!show) {
+        // À l'écran, l'échange est immédiat : la nôtre devant, puis la sienne cachée.
+        SetWindowPos(window_, belowFullscreen_ ? HWND_BOTTOM : HWND_TOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        native_taskbar::HideWindows();
+        RefreshButtons();
+        Redraw();
+    }
+    ApplyNative();
+}
+
+// Changer le masquage automatique prend jusqu'à 1 s à Windows, qui interroge nos fenêtres
+// pendant ce temps : sur un autre fil, un changement à la fois.
+void BarWindow::ApplyNative() noexcept {
+    if (nativeWork_.joinable()) {
+        return;  // OnNativeApplied fera la suite
+    }
+    try {
+        nativeWork_ = std::thread([window = window_, show = nativeWanted_] {
+            const bool done = show ? native_taskbar::ShowInstead() : native_taskbar::Hide();
+            PostMessageW(window, kNativeAppliedMessage, show, done);
+        });
+    } catch (...) {
+        nativeWanted_ = false;  // la nôtre reste
+    }
+}
+
+void BarWindow::OnNativeApplied(bool shown, bool done) noexcept {
+    FinishNativeWork();
+    if (!active_) {
+        return;
+    }
+    if (shown && !done && nativeWanted_ && notification_) {
+        notification_->EndReveal();  // barre de Windows introuvable : la nôtre reste
+    }
+    if (shown != nativeWanted_) {
+        ApplyNative();  // un clic entre-temps
+    } else if (shown) {
+        behindPacer_.Stop();
+        ShowWindow(window_, SW_HIDE);
+    } else {
+        Reposition();
+    }
+}
+
+// Attend le fil sans cesser de répondre aux messages envoyés par Windows : il en a besoin
+// pour finir.
+void BarWindow::FinishNativeWork() noexcept {
+    if (!nativeWork_.joinable()) {
+        return;
+    }
+    const HANDLE thread = nativeWork_.native_handle();
+    while (MsgWaitForMultipleObjects(1, &thread, FALSE, INFINITE, QS_SENDMESSAGE) ==
+           WAIT_OBJECT_0 + 1) {
+        MSG message;
+        PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE | (QS_SENDMESSAGE << 16));
+    }
+    nativeWork_.join();
+}
+
 void BarWindow::Reposition() noexcept {
-    if (!active_ || positioning_) {
+    // Barre de Windows à notre place : tout est refait quand elle la rend.
+    if (!active_ || positioning_ || nativeWanted_ || nativeWork_.joinable()) {
         return;
     }
     // ABM_SETPOS peut provoquer des messages réentrants.
@@ -492,12 +553,8 @@ void BarWindow::Reposition() noexcept {
     }
     Redraw();
     // Le changement de zone de travail fait souvent réapparaître la barre native.
-    // Sauf si elle est affichée à la demande : son arrivée provoque aussi un
-    // repositionnement.
-    if (!nativeHeld_) {
-        native_taskbar::EnforceHidden();
-        StartEnforcing();
-    }
+    native_taskbar::EnforceHidden();
+    StartEnforcing();
 }
 
 bool BarWindow::ReserveWorkArea() noexcept {
@@ -937,8 +994,8 @@ bool BarWindow::RefreshBehind(bool enumerate) noexcept {
     static std::uint64_t nextId = 0x2000000000000000ull;  // à part des autres images
     const Config* config = config_ ? &config_->config() : nullptr;
     RECT window{};
-    const bool wanted = active_ && config && config->blur && !belowFullscreen_ &&
-                        wallpaper_ && GetWindowRect(window_, &window);
+    const bool wanted = active_ && !nativeWanted_ && config && config->blur &&
+                        !belowFullscreen_ && wallpaper_ && GetWindowRect(window_, &window);
     const Rect bar{window.left, window.top, window.right, window.bottom};
     std::vector<HWND> windows;
     if (wanted) {
@@ -1700,6 +1757,10 @@ void BarWindow::OnExplorerRestarted() noexcept {
     if (!active_) {
         return;
     }
+    if (notification_) {
+        notification_->EndReveal();  // la nôtre reprend sa place avec le nouvel Explorateur
+    }
+    FinishNativeWork();
     appBar_.Forget();
     native_taskbar::Hide();
     knownNative_ = native_taskbar::FindNative();
@@ -1856,16 +1917,15 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
                 return result;
             }
             break;
+        case kNativeAppliedMessage:
+            OnNativeApplied(wParam != 0, lParam != 0);
+            return 0;
         case kBehindFrameMessage:
             OnBehindFrame();
             return 0;
         case kAppBarMessage:
             if (wParam == ABN_POSCHANGED) {
-                if (notification_ && notification_->NativeRising()) {
-                    SetTimer(window_, kRepositionTimerId, kRepositionDelayMs, nullptr);
-                } else {
-                    Reposition();
-                }
+                Reposition();
             } else if (wParam == ABN_FULLSCREENAPP) {
                 fullScreenAppOpen_ = lParam != 0;
                 UpdateFullscreenLayer();
@@ -1922,10 +1982,6 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
                     OnHover();  // un menu s'est ouvert ou fermé, souris immobile
                 }
             }
-            if (wParam == kRepositionTimerId) {
-                KillTimer(window_, kRepositionTimerId);
-                Reposition();
-            }
             if (wParam == kSweepTimerId) {
                 UpdateFullscreenLayer();  // plein écran que Windows n'a pas signalé
                 KeepOnTop();
@@ -1953,7 +2009,7 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
                 notification_->OnTimer(wParam);
             }
             if (wParam == kEnforceTimerId && active_) {
-                if (!nativeHeld_) {
+                if (!nativeWanted_) {
                     native_taskbar::EnforceHidden();
                 }
                 if (notification_) {

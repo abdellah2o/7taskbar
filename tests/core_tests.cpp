@@ -1550,43 +1550,6 @@ void NativeSurfaceTests() {
               IsNativeMenu(NativeSurface::Menu) && !IsNativeMenu(NativeSurface::Bar) &&
               !IsNativeMenu(NativeSurface::AppMenu) && !IsNativeMenu(NativeSurface::None),
           "menus de Windows");
-    // La souris quitte la barre pour un menu : elle doit etre retenue.
-    Check(NeedsHold(NativeSurface::QuickSettings) && NeedsHold(NativeSurface::Notifications) &&
-              NeedsHold(NativeSurface::Menu) && NeedsHold(NativeSurface::AppMenu) &&
-              !NeedsHold(NativeSurface::Bar) && !NeedsHold(NativeSurface::None),
-          "barre retenue pendant ses menus seulement");
-}
-
-void NativeRevealTests() {
-    using enum RevealFocus;
-    NativeReveal reveal(1500, 120);
-    Check(!reveal.active() && !reveal.Observe(Outside, false, 0), "rien de remonte");
-
-    reveal.Start(1000);
-    Check(!reveal.Observe(Outside, true, 1100), "la barre remonte : on attend");
-    Check(!reveal.Observe(Native, false, 1200), "barre au premier plan");
-    Check(!reveal.Observe(Native, false, 500000), "pas de duree maximale");
-    Check(reveal.Starting(2499) && !reveal.Starting(2500), "montee de la barre");
-    // Un menu s'ouvre : premier plan nulle part un instant, puis au menu.
-    Check(!reveal.Observe(Unknown, false, 500010) && !reveal.Observe(Unknown, false, 501000),
-          "entre deux fenetres");
-    Check(!reveal.Observe(Native, true, 501010) && !reveal.Observe(Native, true, 600000),
-          "menu ouvert, barre rentree par Windows");
-    // Une autre fenetre ne fait que passer.
-    Check(!reveal.Observe(Outside, false, 600010) && !reveal.Observe(Native, false, 600100) &&
-              !reveal.Observe(Outside, false, 600200) && !reveal.Observe(Outside, false, 600310),
-          "passage bref ignore");
-    Check(reveal.Observe(Outside, false, 600320), "clic dans une autre application");
-    reveal.Stop();
-    Check(!reveal.Observe(Outside, false, 700000), "arretee");
-
-    reveal.Start(0);
-    Check(!reveal.Observe(Outside, true, 1499) && reveal.Observe(Outside, true, 1500),
-          "jamais au premier plan");
-    reveal.Start(0);
-    Check(!reveal.Observe(Native, false, 100) && !reveal.Observe(Unknown, true, 200) &&
-              reveal.Observe(Unknown, true, 320),
-          "premier plan inconnu et barre rentree");
 }
 
 void HideButtonTests() {
@@ -1617,9 +1580,6 @@ void HideButtonTests() {
           "menu plus a droite : place habituelle");
     const Rect farLeft{0, 400, 600, 1032};
     Check(PlaceHideButton(bar, 1598, &farLeft, 96).right == 1588, "menu a gauche de l'ecran");
-    Check(!NativeRetracted(bar, 1080, 96) && !NativeRetracted({0, 1060, 1920, 1108}, 1080, 96) &&
-              NativeRetracted({0, 1078, 1920, 1126}, 1080, 96),
-          "barre rentree par Windows");
 }
 
 }  // namespace
@@ -1645,7 +1605,6 @@ int main() {
     VolumeKeyTests();
     CaptureWatchTests();
     NativeSurfaceTests();
-    NativeRevealTests();
     HideButtonTests();
     HoverIntentTests();
     ThumbnailLayoutTests();

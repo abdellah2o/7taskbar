@@ -41,13 +41,6 @@ bool IsNativeWindow(HWND window) noexcept {
     return surface == NativeSurface::Bar || IsNativeMenu(surface);
 }
 
-RevealFocus RevealFocusOf(HWND window, NativeSurface surface) noexcept {
-    if (surface != NativeSurface::None) {
-        return RevealFocus::Native;
-    }
-    return window && IsWindowVisible(window) ? RevealFocus::Outside : RevealFocus::Unknown;
-}
-
 bool NativeMenuWatch::Opened() noexcept {
     const HWND window = GetForegroundWindow();
     if (!window || window == last_) {

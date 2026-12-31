@@ -19,10 +19,6 @@ inline constexpr wchar_t kVolumeWindowClass[] = L"7taskbar.Volume";
 inline constexpr wchar_t kCalendarWindowClass[] = L"7taskbar.Calendar";
 // Bouton « Masquer » posé sur la barre de Windows remontée.
 inline constexpr wchar_t kNativeHideButtonClass[] = L"7taskbar.NativeHide";
-// Fenêtre invisible qui garde la barre de Windows affichée (NativeKeeper).
-inline constexpr wchar_t kNativeKeeperClass[] = L"7taskbar.NativeKeeper";
-// Propriété d'une fenêtre à nous qui n'a pas de bouton dans notre barre.
-inline constexpr wchar_t kNotTaskProperty[] = L"7taskbar.NotTask";
 // Ombre des deux précédentes et bulle du volume : jamais cliquables.
 inline constexpr wchar_t kLayerWindowClass[] = L"7taskbar.Layer";
 
