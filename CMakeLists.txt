@@ -40,6 +40,7 @@ add_library(taskbar_render STATIC
     src/render/calendar_paint.cpp
     src/render/flyout_paint.cpp
     src/render/gradients.cpp
+    src/render/hide_button_paint.cpp
     src/render/jump_menu_paint.cpp
     src/render/notification_paint.cpp
     src/render/orb.cpp
@@ -67,6 +68,7 @@ add_executable(7taskbar WIN32
     src/shell/journal.cpp
     src/shell/language.cpp
     src/shell/local_files.cpp
+    src/shell/native_surface.cpp
     src/shell/openshell_button.cpp
     src/shell/screen_capture.cpp
     src/shell/startup.cpp
@@ -89,6 +91,7 @@ add_executable(7taskbar WIN32
     src/ui/jump_menu.cpp
     src/ui/layer_window.cpp
     src/ui/maximized_refresh.cpp
+    src/ui/native_hide_button.cpp
     src/ui/notification_area.cpp
     src/ui/overflow_window.cpp
     src/ui/panel_window.cpp

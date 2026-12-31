@@ -31,11 +31,13 @@
 #include "core/icon_color.h"
 #include "core/jump_menu_layout.h"
 #include "core/layout.h"
+#include "core/native_reveal.h"
 #include "render/bar_background.h"
 #include "render/buttons.h"
 #include "render/calendar_paint.h"
 #include "render/app_icon.h"
 #include "render/gradients.h"
+#include "render/hide_button_paint.h"
 #include "render/jump_menu_paint.h"
 #include "render/metrics.h"
 #include "render/notification_paint.h"
@@ -858,6 +860,34 @@ int RunSymbols(int argc, wchar_t** argv) {
     return done ? 0 : 1;
 }
 
+// render_preview --masquer <sortie.png> <ppp> [couleur RRVVBB] : le bouton posé sur la
+// barre de Windows, au repos, survolé et enfoncé, puis en languette sur son bord.
+int RunHideButton(int argc, wchar_t** argv) {
+    if (argc < 4) {
+        return 2;
+    }
+    const int dpi = static_cast<int>(std::wcstol(argv[3], nullptr, 10));
+    const auto back = static_cast<UINT32>(argc > 4 ? std::wcstoul(argv[4], nullptr, 16) : 0x1F4FB4);
+    const int width = ScaleDip(kHideButtonWidthDip, dpi);
+    const int height = ScaleDip(kHideButtonHeightDip, dpi);
+    const int margin = ScaleDip(9, dpi);
+    GlowText text;
+    const bool done = RenderOffscreen(
+        argv[2], 6 * width + 7 * margin, height + 2 * margin, D2D1::ColorF(back),
+        [&](ID2D1DeviceContext* context) {
+            for (int state = 0; state < 6; ++state) {
+                const bool tab = state >= 3;
+                const int tall = tab ? ScaleDip(kHideTabHeightDip, dpi) : height;
+                context->SetTransform(D2D1::Matrix3x2F::Translation(
+                    static_cast<float>(margin + state * (width + margin)),
+                    static_cast<float>(margin)));
+                PaintHideButton(context, static_cast<float>(width), static_cast<float>(tall),
+                                dpi, tab, state % 3 > 0, state % 3 == 2, text);
+            }
+        });
+    return done ? 0 : 1;
+}
+
 // Fond uni flouté : ce que reçoit le cadre de verre.
 ComPtr<ID2D1Bitmap1> SolidBehind(ID2D1DeviceContext* context, const Size& dip, int dpi,
                                  std::uint32_t rgb) {
@@ -1041,6 +1071,7 @@ int wmain(int argc, wchar_t** argv) {
                  : mode == L"--etats" ? RunStates(argc, argv)
                  : mode == L"--apercu" ? RunPeek(argc, argv)
                  : mode == L"--symboles" ? RunSymbols(argc, argv)
+                 : mode == L"--masquer" ? RunHideButton(argc, argv)
                  : mode == L"--volume" ? RunVolume(argc, argv)
                  : mode == L"--calendrier" ? RunCalendar(argc, argv)
                                          : Run(argc, argv);

@@ -23,6 +23,7 @@
 #include "core/jump_menu_layout.h"
 #include "core/language.h"
 #include "core/layout.h"
+#include "core/native_reveal.h"
 #include "core/notify_settings.h"
 #include "core/panel_layout.h"
 #include "core/overflow_layout.h"
@@ -1452,6 +1453,98 @@ void StartButtonTests() {
     Check(FitStartButton(66, 66, 0, 50) == Size{}, "zone vide");
 }
 
+void NativeSurfaceTests() {
+    // Relevé sur Windows 11 (build 26300) le 31/12/2026.
+    Check(ClassifyNative(L"explorer.exe", L"Shell_TrayWnd") == NativeSurface::Bar,
+          "barre de Windows");
+    Check(ClassifyNative(L"ShellHost.exe", L"ControlCenterWindow") == NativeSurface::Menu,
+          "reglages rapides");
+    Check(ClassifyNative(L"ShellExperienceHost.exe", L"Windows.UI.Core.CoreWindow") ==
+              NativeSurface::Menu,
+          "calendrier et notifications");
+    Check(ClassifyNative(L"explorer.exe", L"TopLevelWindowForOverflowXamlIsland") ==
+              NativeSurface::Menu,
+          "icones cachees de Windows");
+    Check(ClassifyNative(L"Explorer.EXE", L"Xaml_WindowedPopupClass") == NativeSurface::Menu,
+          "menu de la barre, casse du programme ignoree");
+    Check(ClassifyNative(L"Discord.exe", L"#32768") == NativeSurface::AppMenu,
+          "menu d'une icone d'application");
+    Check(ClassifyNative(L"explorer.exe", L"CabinetWClass") == NativeSurface::None,
+          "fenetre de dossier");
+    // L'hote des icones de 7taskbar porte la meme classe que la barre de Windows.
+    Check(ClassifyNative(L"7taskbar.exe", L"Shell_TrayWnd") == NativeSurface::None,
+          "notre propre fenetre");
+    Check(ClassifyNative(L"SearchApp.exe", L"Windows.UI.Core.CoreWindow") ==
+              NativeSurface::None,
+          "autre application");
+    Check(ClassifyNative(L"", L"") == NativeSurface::None, "fenetre disparue");
+}
+
+void NativeRevealTests() {
+    using enum RevealFocus;
+    NativeReveal reveal(1500, 120);
+    Check(!reveal.active() && !reveal.Observe(Outside, false, 0), "rien de remonte");
+
+    reveal.Start(1000);
+    Check(!reveal.Observe(Outside, true, 1100), "la barre remonte : on attend");
+    Check(!reveal.Observe(Native, false, 1200), "barre au premier plan");
+    Check(!reveal.Observe(Native, false, 500000), "pas de duree maximale");
+    Check(reveal.Starting(2499) && !reveal.Starting(2500), "montee de la barre");
+    // Un menu s'ouvre : premier plan nulle part un instant, puis au menu.
+    Check(!reveal.Observe(Unknown, false, 500010) && !reveal.Observe(Unknown, false, 501000),
+          "entre deux fenetres");
+    Check(!reveal.Observe(Native, true, 501010) && !reveal.Observe(Native, true, 600000),
+          "menu ouvert, barre rentree par Windows");
+    // Une autre fenetre ne fait que passer.
+    Check(!reveal.Observe(Outside, false, 600010) && !reveal.Observe(Native, false, 600100) &&
+              !reveal.Observe(Outside, false, 600200) && !reveal.Observe(Outside, false, 600310),
+          "passage bref ignore");
+    Check(reveal.Observe(Outside, false, 600320), "clic dans une autre application");
+    reveal.Stop();
+    Check(!reveal.Observe(Outside, false, 700000), "arretee");
+
+    reveal.Start(0);
+    Check(!reveal.Observe(Outside, true, 1499) && reveal.Observe(Outside, true, 1500),
+          "jamais au premier plan");
+    reveal.Start(0);
+    Check(!reveal.Observe(Native, false, 100) && !reveal.Observe(Unknown, true, 200) &&
+              reveal.Observe(Unknown, true, 320),
+          "premier plan inconnu et barre rentree");
+}
+
+void HideButtonTests() {
+    // Mesure a 100 % : barre de 1032 a 1080, zone de droite a partir de 1598.
+    const Rect bar{0, 1032, 1920, 1080};
+    Check(PlaceHideButton(bar, 1598, nullptr, 96) == Rect{1490, 1041, 1588, 1071},
+          "bouton Masquer a gauche des icones");
+    // La barre glisse : le bouton garde sa place par rapport a elle.
+    Check(PlaceHideButton({0, 1060, 1920, 1108}, 1598, nullptr, 96) == Rect{1490, 1069, 1588, 1099},
+          "bouton pendant le glissement");
+    Check(PlaceHideButton({0, 1008, 1920, 1080}, 1437, nullptr, 144) == Rect{1275, 1021, 1422, 1066},
+          "bouton a 150 %");
+    const Rect fallback = PlaceHideButton(bar, 1490, nullptr, 96);
+    for (const int unknown : {0, 40, 1920, 5000}) {
+        const Rect place = PlaceHideButton(bar, unknown, nullptr, 96);
+        Check(place.right == 1490 && place.left == 1392, "zone de droite introuvable");
+    }
+    Check(fallback.right == 1480, "position lue suivie");
+    // Un menu ouvert : en languette sur le bord, a gauche du menu.
+    const Rect settings{1536, 0, 1920, 1032};
+    Check(PlaceHideButton(bar, 1598, &settings, 96) == Rect{1428, 1008, 1526, 1032},
+          "languette a gauche des reglages rapides");
+    const Rect hidden{1497, 958, 1731, 1032};
+    Check(PlaceHideButton(bar, 1598, &hidden, 96) == Rect{1389, 1008, 1487, 1032},
+          "languette a gauche des icones cachees");
+    const Rect farRight{1700, 900, 1920, 1032};
+    Check(PlaceHideButton(bar, 1598, &farRight, 96) == Rect{1490, 1008, 1588, 1032},
+          "menu plus a droite : place habituelle");
+    const Rect farLeft{0, 400, 600, 1032};
+    Check(PlaceHideButton(bar, 1598, &farLeft, 96).right == 1588, "menu a gauche de l'ecran");
+    Check(!NativeRetracted(bar, 1080, 96) && !NativeRetracted({0, 1060, 1920, 1108}, 1080, 96) &&
+              NativeRetracted({0, 1078, 1920, 1126}, 1080, 96),
+          "barre rentree par Windows");
+}
+
 }  // namespace
 
 int main() {
@@ -1471,6 +1564,9 @@ int main() {
     OverflowTests();
     JumpMenuTests();
     HostWatchTests();
+    NativeSurfaceTests();
+    NativeRevealTests();
+    HideButtonTests();
     HoverIntentTests();
     ThumbnailLayoutTests();
     FlagTests();

@@ -103,6 +103,7 @@ void OverflowWindow::Show(const std::vector<TrayHost::Icon>& icons, const RECT& 
         NotifyVisibility();
     }
     buttonsDown_ = MouseButtonsDown();  // le clic qui vient d'ouvrir le panneau
+    nativeMenu_.Start();
     SetTimer(window_, kWatchTimerId, kWatchIntervalMs, nullptr);
     Redraw();
 }
@@ -205,6 +206,9 @@ LRESULT OverflowWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam
                 }
             }
             buttonsDown_ = down;
+            if (nativeMenu_.Opened()) {
+                Hide();  // ouvert au clavier : aucun clic à voir
+            }
             return 0;
         }
         case WM_MOUSELEAVE:

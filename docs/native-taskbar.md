@@ -48,5 +48,45 @@ Conséquence : après avoir utilisé 7taskbar, un plantage de l'Explorateur peut
 
 Vérifié : fermeture, masquage automatique réactivé à la main pour imiter ce cas, puis `--restore` : le réglage d'origine est revenu.
 
+## Barre remontée à la demande (31/12/2026)
+L'icône du panneau de la flèche, ou un clic droit sur la flèche, fait remonter la barre de Windows (`Win+B`). Trois demandes : que nos menus se ferment quand un des siens s'ouvre, qu'un clic dans un de ses menus ne la chasse plus, et un bouton visible pour la remasquer avec tous ses menus.
+
+### Fenêtres relevées
+Windows 11, build 26300, fenêtre au premier plan après chaque clic :
+
+| Menu | Classe | Programme |
+|---|---|---|
+| Barre, et son menu du clic droit | `Shell_TrayWnd` | `explorer.exe` |
+| Icônes cachées | `TopLevelWindowForOverflowXamlIsland` | `explorer.exe` |
+| Réglages rapides (réseau, son, batterie) | `ControlCenterWindow` | `ShellHost.exe` |
+| Calendrier et notifications | `Windows.UI.Core.CoreWindow` | `ShellExperienceHost.exe` |
+
+Les deux dernières n'étaient pas reconnues : la barre était remasquée 80 ms après l'ouverture du menu. Elles le sont maintenant par leur **programme**, qui n'affiche que des panneaux de Windows. Pour `explorer.exe`, la classe reste nécessaire : il ouvre aussi les dossiers. Le menu d'une icône d'application (fil de la fenêtre active en mode menu) compte aussi.
+
+### Quand elle repart
+Règles dans `src/core/native_reveal.h`, testées sans fenêtre :
+- bouton « Masquer », ou une autre application garde le premier plan 120 ms ;
+- jamais au premier plan après 1,5 s.
+
+La limite de 2 minutes est supprimée. Une icône qui ouvre sa **propre fenêtre**, et non un menu, compte comme une autre application.
+
+**Ce qui dépend de Windows :** sa barre est en masquage automatique. Quand la souris la quitte pour un menu, il la rentre de lui-même en une seconde environ, même si 7taskbar ne fait rien ; le menu reste ouvert, et la barre remonte s'il est fermé avec Échap. L'en empêcher demanderait de suspendre le masquage automatique : mesuré, le changement prend 2 s, les fenêtres agrandies perdent 48 pixels et notre barre se pose au-dessus de la sienne. Écarté avec l'utilisateur.
+
+### Bouton « Masquer »
+Rien n'est ajouté dans la barre de Windows (il faudrait une injection) : c'est une petite fenêtre à nous posée dessus (`src/ui/native_hide_button.cpp`), à gauche de sa zone de notification (`TrayNotifyWnd`). Aperçu : `render_preview --masquer`.
+- **Menu ouvert, il monte sur le bord**, en languette à gauche du menu. Windows met alors sa barre dans une couche supérieure (relevé : 6 au lieu de 1), devant toutes les fenêtres ordinaires : resté dans la barre, le bouton serait caché dessous. Signe utilisé : la barre n'est plus dans la liste des fenêtres au premier plan permanent.
+- **Il ne prend le premier plan qu'au clic.** `SetForegroundWindow` seul est refusé quand les réglages rapides ou le calendrier sont ouverts : c'est le clic lui-même qui les ferme. Le premier plan revient ensuite à la fenêtre qui l'avait.
+- **Il suit la barre qui glisse** : toutes les 15 ms pendant la montée, puis toutes les 40 ms.
+
+Au passage : pendant la montée, Windows nous demandait de nous replacer, et `SHAppBarMessage` attendait l'Explorateur, occupé par son animation : 200 ms de blocage de notre barre. Le replacement est reporté de 400 ms.
+
+### Nos menus
+Volume, calendrier et menu d'un bouton se ferment en perdant le premier plan. Le panneau de la flèche et les miniatures ne le prennent jamais : tant qu'ils sont ouverts, ils regardent toutes les 40 ms si un menu de Windows vient de l'obtenir (`NativeMenuWatch`), ce qui couvre aussi le clavier (`Win+A`, `Win+N`). Pas de crochet.
+
+### Vérifié
+De vrais clics, à 100 % : réglages rapides, calendrier, icônes cachées et clic droit, chacun fermé par « Masquer » avec le premier plan rendu ; clic dans les réglages rapides, qui restent ouverts ; clic dans une autre application, qui le reçoit ; menu d'une application ouvert 1,6 s ; calendrier, volume, miniatures et menu d'un bouton fermés par `Win+A` et `Win+N`, et panneau de la flèche. Coût barre remontée : 0,6 % d'un cœur.
+
+**Non essayé :** autres échelles que 100 % en réel (position testée par calcul à 150 %), plusieurs écrans, menu Démarrer de Windows (Open-Shell le remplace ici), widgets et recherche.
+
 ## Dernier recours, sans 7taskbar
 Redémarrer « Explorateur Windows » dans le Gestionnaire des tâches réaffiche la barre. Si elle reste en masquage automatique : Paramètres > Personnalisation > Barre des tâches > Comportements.

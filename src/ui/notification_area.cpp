@@ -11,6 +11,7 @@
 #include "core/geometry.h"
 #include "shell/journal.h"
 #include "shell/language.h"
+#include "shell/native_surface.h"
 #include "tray/notify_settings_reader.h"
 #include "tray/tray_store.h"
 #include "ui/maximized_refresh.h"
@@ -28,11 +29,9 @@ constexpr UINT_PTR kConnectingTimerId = 22;
 // seconde. Plusieurs : pendant les 5 premières secondes, des questions posées à
 // l'hôte arrivent encore à la barre de Windows (DirectShellCall).
 constexpr int kWindowRefreshes = 8;
-constexpr UINT kRevealPollMs = 150;
-// Sans prise de focus après ce délai, ou au bout de la durée maximale, la barre
-// native est remasquée.
-constexpr ULONGLONG kRevealGraceMs = 1500;
-constexpr ULONGLONG kRevealMaxMs = 120000;
+// Barre de Windows remontée : suivie de près tant qu'elle glisse, puis moins souvent.
+constexpr UINT kRevealMovingMs = 15;
+constexpr UINT kRevealRestMs = 40;
 constexpr int kTooltipGapDip = 4;  // entre les infobulles et la barre
 // Le réglage « affichée dans la barre » de Windows est relu au plus tard après.
 constexpr ULONGLONG kNotifySettingsMaxAgeMs = 3000;
@@ -51,17 +50,6 @@ void SendWindowsShortcut(WORD key) noexcept {
     inputs[3].ki.wVk = VK_LWIN;
     inputs[3].ki.dwFlags = KEYEVENTF_KEYUP;
     SendInput(4, inputs, sizeof(INPUT));
-}
-
-// La fenêtre appartient-elle à la barre native, ou à l'un de ses menus ?
-bool IsExplorerTray(HWND window) noexcept {
-    wchar_t name[96] = {};
-    GetClassNameW(window, name, static_cast<int>(std::size(name)));
-    const std::wstring_view cls = name;
-    return cls == L"Shell_TrayWnd" || cls == L"Shell_SecondaryTrayWnd" ||
-           cls == L"TopLevelWindowForOverflowXamlIsland" ||
-           cls == L"NotifyIconOverflowWindow" || cls == L"#32768" ||
-           cls == L"Xaml_WindowedPopupClass";
 }
 
 }  // namespace
@@ -89,7 +77,6 @@ bool NotificationArea::Create(HINSTANCE instance, Host host) {
     overflow_.Create(instance, [this](std::uint64_t key, UINT message, POINT anchor) {
         if (key == OverflowWindow::kNativeBarKey) {
             if (message == WM_LBUTTONUP) {
-                overflow_.Hide();
                 RevealNative();
             }
             return;
@@ -108,6 +95,7 @@ bool NotificationArea::Create(HINSTANCE instance, Host host) {
     });
     peek_.Create(instance);
     calendar_.Create(instance);
+    hideButton_.Create(instance, [this] { HideNative(); });
     // L'indicateur du son suit la fenêtre du volume sans attendre sa relecture.
     volume_.Create(instance, [this](int volume, bool muted) {
         status_.volume = volume;
@@ -626,6 +614,7 @@ void NotificationArea::Click(const ZoneItem& item, UINT button) noexcept {
         // le panneau de Windows (notifications, réglages rapides).
         case ZoneKind::Clock:
             if (!left || !TogglePanel(calendar_, item)) {
+                CloseOwnMenus();
                 SendWindowsShortcut('N');
             }
             break;
@@ -634,6 +623,7 @@ void NotificationArea::Click(const ZoneItem& item, UINT button) noexcept {
             const auto index = static_cast<std::size_t>(item.index);
             const bool sound = index < system.size() && system[index] == SystemIconKind::Volume;
             if (!left || !sound || !TogglePanel(volume_, item)) {
+                CloseOwnMenus();
                 SendWindowsShortcut('A');
             }
             break;
@@ -716,29 +706,102 @@ void NotificationArea::ShowOverflow() noexcept {
     }
 }
 
-// La barre native, laissée en masquage automatique, remonte avec Win+B. Elle est
-// remasquée dès que le focus la quitte.
+void NotificationArea::CloseOwnMenus() noexcept {
+    overflow_.Hide();
+    volume_.Hide();
+    calendar_.Hide();
+    if (host_.closeMenus) {
+        host_.closeMenus();
+    }
+}
+
+// La barre native, laissée en masquage automatique, remonte avec Win+B. Elle reste
+// tant que le premier plan est à elle ou à l'un de ses menus (NativeReveal). Windows
+// peut la rentrer pendant qu'un menu est ouvert : elle remonte quand il se ferme.
 void NotificationArea::RevealNative() noexcept {
-    if (revealing_ || !host_.holdNative) {
+    if (!host_.holdNative) {
         return;
     }
-    revealing_ = true;
-    revealTookFocus_ = false;
-    revealedAt_ = GetTickCount64();
-    host_.holdNative(true);
+    CloseOwnMenus();
+    if (!reveal_.active()) {
+        beforeReveal_ = GetForegroundWindow();
+        if (NativeSurfaceOf(beforeReveal_) != NativeSurface::None) {
+            beforeReveal_ = nullptr;
+        }
+        host_.holdNative(true);
+    }
+    nativeMenu_.reset();
+    reveal_.Start(static_cast<std::int64_t>(GetTickCount64()));
     SendWindowsShortcut('B');
-    SetTimer(host_.window, kRevealTimerId, kRevealPollMs, nullptr);
+    SetTimer(host_.window, kRevealTimerId, kRevealMovingMs, nullptr);
 }
 
 void NotificationArea::EndReveal() noexcept {
-    if (!revealing_) {
+    if (!reveal_.active()) {
         return;
     }
-    revealing_ = false;
+    reveal_.Stop();
     KillTimer(host_.window, kRevealTimerId);
+    hideButton_.Hide();
     if (host_.holdNative) {
         host_.holdNative(false);
     }
+}
+
+void NotificationArea::FollowReveal() noexcept {
+    const HWND native = native_taskbar::FindNative();
+    RECT place{};
+    MONITORINFO monitor{sizeof(monitor)};
+    if (!native || !GetWindowRect(native, &place) ||
+        !GetMonitorInfoW(MonitorFromWindow(native, MONITOR_DEFAULTTONEAREST), &monitor)) {
+        EndReveal();  // l'Explorateur redémarre
+        return;
+    }
+    const Rect bar{place.left, place.top, place.right, place.bottom};
+    const auto now = static_cast<std::int64_t>(GetTickCount64());
+    const bool retracted =
+        !IsWindowVisible(native) ||
+        NativeRetracted(bar, monitor.rcMonitor.bottom, static_cast<int>(GetDpiForWindow(native)));
+    const HWND foreground = GetForegroundWindow();
+    const NativeSurface surface = NativeSurfaceOf(foreground);
+    // Notre bouton enfoncé : rien ne change jusqu'au relâchement.
+    const RevealFocus focus = foreground == hideButton_.window()
+                                  ? RevealFocus::Unknown
+                                  : RevealFocusOf(foreground, surface);
+    if (reveal_.Observe(focus, retracted, now)) {
+        EndReveal();
+        return;
+    }
+    if (focus != RevealFocus::Unknown) {
+        nativeMenu_.reset();
+        if (RECT menu{}; surface == NativeSurface::Menu && GetWindowRect(foreground, &menu)) {
+            nativeMenu_ = Rect{menu.left, menu.top, menu.right, menu.bottom};
+        }
+    }
+    bool moving = reveal_.Starting(now);
+    if (retracted) {
+        hideButton_.Hide();
+    } else {
+        moving = hideButton_.Follow(native, bar, nativeMenu_ ? &*nativeMenu_ : nullptr) || moving;
+    }
+    SetTimer(host_.window, kRevealTimerId, moving ? kRevealMovingMs : kRevealRestMs, nullptr);
+}
+
+bool NotificationArea::NativeRising() const noexcept {
+    return reveal_.Starting(static_cast<std::int64_t>(GetTickCount64()));
+}
+
+void NotificationArea::HideNative() noexcept {
+    // Le clic sur le bouton lui a donné le premier plan, ce qui a fermé les menus de
+    // Windows : il revient à la fenêtre qui l'avait, sinon au bureau.
+    DWORD process = 0;
+    if (beforeReveal_) {
+        GetWindowThreadProcessId(beforeReveal_, &process);
+    }
+    const bool usable = process != 0 && process != GetCurrentProcessId() &&
+                        IsWindowVisible(beforeReveal_) && !IsIconic(beforeReveal_);
+    SetForegroundWindow(usable ? beforeReveal_ : GetShellWindow());
+    EndReveal();
 }
 
 void NotificationArea::AnimateConnecting() noexcept {
@@ -802,14 +865,7 @@ bool NotificationArea::OnTimer(UINT_PTR id) noexcept {
         return true;
     }
     if (id == kRevealTimerId) {
-        const ULONGLONG elapsed = GetTickCount64() - revealedAt_;
-        const bool onTray = IsExplorerTray(GetForegroundWindow());
-        revealTookFocus_ = revealTookFocus_ || onTray;
-        const bool left = revealTookFocus_ && !onTray;
-        const bool never = !revealTookFocus_ && elapsed > kRevealGraceMs;
-        if (left || never || elapsed > kRevealMaxMs) {
-            EndReveal();
-        }
+        FollowReveal();
         return true;
     }
     return false;
