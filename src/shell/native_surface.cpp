@@ -36,6 +36,11 @@ NativeSurface NativeSurfaceOf(HWND window) noexcept {
                : NativeSurface::None;
 }
 
+bool IsNativeWindow(HWND window) noexcept {
+    const NativeSurface surface = NativeSurfaceOf(window);
+    return surface == NativeSurface::Bar || IsNativeMenu(surface);
+}
+
 RevealFocus RevealFocusOf(HWND window, NativeSurface surface) noexcept {
     if (surface != NativeSurface::None) {
         return RevealFocus::Native;
@@ -49,9 +54,8 @@ bool NativeMenuWatch::Opened() noexcept {
         return false;
     }
     last_ = window;
-    const NativeSurface surface = NativeSurfaceOf(window);
     // Le menu d'une icône d'application vient aussi de notre propre panneau.
-    return surface == NativeSurface::Bar || surface == NativeSurface::Menu;
+    return IsNativeWindow(window);
 }
 
 }  // namespace seventaskbar

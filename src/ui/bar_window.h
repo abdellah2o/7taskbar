@@ -12,6 +12,7 @@
 
 #include "core/animation.h"
 #include "core/geometry.h"
+#include "core/native_reveal.h"
 
 #include "appbar/appbar.h"
 #include "render/renderer.h"
@@ -60,6 +61,12 @@ private:
     static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
                                        LPARAM lParam) noexcept;
     LRESULT HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noexcept;
+    // Un clic sur la barre ferme le menu de Windows ouvert : préparé au survol, terminé
+    // quand le bouton s'enfonce.
+    void OnHover() noexcept;
+    void OnButtonDown() noexcept;
+    // La barre peut-elle prendre le premier plan ? Seulement survolée, menu ouvert.
+    void SetActivatable(bool activatable) noexcept;
     LRESULT HandleQuery(UINT message, std::size_t index) noexcept;
     void Reposition() noexcept;
     // Enregistre l'AppBar si besoin et réserve la bande du bas de l'écran
@@ -197,6 +204,9 @@ private:
     bool active_ = false;
     bool positioning_ = false;
     bool nativeHeld_ = false;  // barre native volontairement visible
+    bool hovered_ = false;  // curseur sur la barre
+    NativeSurface openMenu_ = NativeSurface::None;    // menu de Windows ouvert, au survol
+    NativeSurface closedMenu_ = NativeSurface::None;  // fermé par le clic en cours
     int ownBroadcasts_ = 0;    // TaskbarCreated que nous avons nous-mêmes envoyés
     // Fenêtre de la barre de Windows connue : une autre signale un redémarrage
     // de l'Explorateur.

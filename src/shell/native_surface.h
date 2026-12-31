@@ -11,6 +11,9 @@ namespace seventaskbar {
 // fenêtre invisible, puis montre son menu.
 NativeSurface NativeSurfaceOf(HWND window) noexcept;
 
+// La barre de Windows ou l'un de ses menus, sans compter ceux des applications.
+bool IsNativeWindow(HWND window) noexcept;
+
 // Même question pour la fenêtre au premier plan (`window` peut être nul), déjà
 // reconnue comme `surface`.
 RevealFocus RevealFocusOf(HWND window, NativeSurface surface) noexcept;
