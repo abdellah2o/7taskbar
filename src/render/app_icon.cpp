@@ -8,15 +8,54 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <numbers>
 #include <vector>
 
+#include "render/gradients.h"
 #include "render/orb.h"
 
 using Microsoft::WRL::ComPtr;
 
 namespace seventaskbar {
 namespace {
+
+// Carreau de verre bleu, comme le bouton « Masquer », et une flèche blanche vers le bas
+// posée sur un trait : la barre qui descend.
+void DrawHideNative(ID2D1DeviceContext* context, ID2D1Factory* factory, float s) noexcept {
+    ComPtr<ID2D1SolidColorBrush> brush;
+    if (FAILED(context->CreateSolidColorBrush(D2D1::ColorF(0x081C38), &brush))) {
+        return;
+    }
+    const D2D1_ROUNDED_RECT tile = D2D1::RoundedRect(
+        D2D1::RectF(s * 0.05f, s * 0.05f, s * 0.95f, s * 0.95f), s * 0.14f, s * 0.14f);
+    const D2D1_GRADIENT_STOP glass[] = {{0.0f, D2D1::ColorF(0x96BEE2)},
+                                        {0.5f, D2D1::ColorF(0x4A80B8)},
+                                        {0.5f, D2D1::ColorF(0x185496)},
+                                        {1.0f, D2D1::ColorF(0x4096D6)}};
+    if (const auto fill = VerticalGradient(context, s * 0.05f, s * 0.95f, glass)) {
+        context->FillRoundedRectangle(tile, fill.Get());
+    }
+    context->DrawRoundedRectangle(tile, brush.Get(), std::max(1.0f, s * 0.045f));
+    ComPtr<ID2D1PathGeometry> arrow;
+    ComPtr<ID2D1GeometrySink> sink;
+    if (FAILED(factory->CreatePathGeometry(&arrow)) || FAILED(arrow->Open(&sink))) {
+        return;
+    }
+    const D2D1_POINT_2F points[] = {
+        {s * 0.41f, s * 0.20f}, {s * 0.59f, s * 0.20f}, {s * 0.59f, s * 0.40f},
+        {s * 0.76f, s * 0.40f}, {s * 0.50f, s * 0.66f}, {s * 0.24f, s * 0.40f},
+        {s * 0.41f, s * 0.40f}};
+    sink->BeginFigure(points[0], D2D1_FIGURE_BEGIN_FILLED);
+    sink->AddLines(points + 1, static_cast<UINT32>(std::size(points) - 1));
+    sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+    if (FAILED(sink->Close())) {
+        return;
+    }
+    brush->SetColor(D2D1::ColorF(D2D1::ColorF::White));
+    context->FillGeometry(arrow.Get(), brush.Get());
+    context->FillRectangle(D2D1::RectF(s * 0.22f, s * 0.73f, s * 0.78f, s * 0.81f), brush.Get());
+}
 
 // Engrenage : corps rond, huit dents, trou au centre ; gris métallique.
 void DrawGear(ID2D1DeviceContext* context, ID2D1Factory* factory, D2D1_POINT_2F c,
@@ -111,6 +150,8 @@ std::vector<std::uint8_t> RenderAppIcon(int size, AppIconKind kind) noexcept {
     context->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
     if (kind == AppIconKind::Orb) {
         DrawOrb(context.Get(), D2D1::Point2F(s * 0.5f, s * 0.5f), s * 0.47f, OrbState::Normal);
+    } else if (kind == AppIconKind::HideNative) {
+        DrawHideNative(context.Get(), factory.Get(), s);
     } else {
         DrawOrb(context.Get(), D2D1::Point2F(s * 0.44f, s * 0.44f), s * 0.42f,
                 OrbState::Normal);
@@ -140,8 +181,8 @@ std::vector<std::uint8_t> RenderAppIcon(int size, AppIconKind kind) noexcept {
     }
 }
 
-HICON CreateSettingsIcon(int size) noexcept {
-    const std::vector<std::uint8_t> pixels = RenderAppIcon(size, AppIconKind::Settings);
+HICON CreateAppIcon(int size, AppIconKind kind) noexcept {
+    const std::vector<std::uint8_t> pixels = RenderAppIcon(size, kind);
     if (pixels.empty()) {
         return nullptr;
     }

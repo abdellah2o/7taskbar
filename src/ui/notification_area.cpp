@@ -96,6 +96,7 @@ bool NotificationArea::Create(HINSTANCE instance, Host host) {
     peek_.Create(instance);
     calendar_.Create(instance);
     hideButton_.Create(instance, [this] { HideNative(); });
+    keeper_.Create(instance, [this] { HideNative(); });
     // L'indicateur du son suit la fenêtre du volume sans attendre sa relecture.
     volume_.Create(instance, [this](int volume, bool muted) {
         status_.volume = volume;
@@ -730,8 +731,8 @@ void NotificationArea::CloseOwnMenus() noexcept {
 }
 
 // La barre native, laissée en masquage automatique, remonte avec Win+B. Elle reste
-// tant que le premier plan est à elle ou à l'un de ses menus (NativeReveal). Windows
-// peut la rentrer pendant qu'un menu est ouvert : elle remonte quand il se ferme.
+// tant que le premier plan est à elle ou à l'un de ses menus (NativeReveal) ; pendant
+// qu'un menu est ouvert, NativeKeeper empêche Windows de la rentrer.
 void NotificationArea::RevealNative() noexcept {
     if (!host_.holdNative) {
         return;
@@ -753,6 +754,7 @@ void NotificationArea::EndReveal() noexcept {
     }
     reveal_.Stop();
     KillTimer(host_.window, kRevealTimerId);
+    keeper_.Drop();
     hideButton_.Hide();
     if (host_.holdNative) {
         host_.holdNative(false);
@@ -784,6 +786,7 @@ void NotificationArea::FollowReveal() noexcept {
         return;
     }
     if (focus != RevealFocus::Unknown) {
+        keeper_.Hold(NeedsHold(surface));
         nativeMenu_.reset();
         if (RECT menu{}; IsNativeMenu(surface) && GetWindowRect(foreground, &menu)) {
             nativeMenu_ = Rect{menu.left, menu.top, menu.right, menu.bottom};

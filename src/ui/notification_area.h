@@ -25,6 +25,7 @@
 #include "tray/tray_host.h"
 #include "ui/calendar_window.h"
 #include "ui/native_hide_button.h"
+#include "ui/native_keeper.h"
 #include "ui/overflow_window.h"
 #include "ui/peek_window.h"
 #include "ui/volume_window.h"
@@ -163,6 +164,7 @@ private:
     VolumeWindow volume_;
     CalendarWindow calendar_;
     NativeHideButton hideButton_;
+    NativeKeeper keeper_;
     HoverIntent peekIntent_{500, 0, 0};
     RightZoneLayout layout_;
     std::vector<Rect> tooltipRects_;

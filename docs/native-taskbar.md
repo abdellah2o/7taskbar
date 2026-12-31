@@ -70,7 +70,20 @@ Règles dans `src/core/native_reveal.h`, testées sans fenêtre :
 
 La limite de 2 minutes est supprimée. Une icône qui ouvre sa **propre fenêtre**, et non un menu, compte comme une autre application.
 
-**Ce qui dépend de Windows :** sa barre est en masquage automatique. Quand la souris la quitte pour un menu, il la rentre de lui-même en une seconde environ, même si 7taskbar ne fait rien ; le menu reste ouvert, et la barre remonte s'il est fermé avec Échap. L'en empêcher demanderait de suspendre le masquage automatique : mesuré, le changement prend 2 s, les fenêtres agrandies perdent 48 pixels et notre barre se pose au-dessus de la sienne. Écarté avec l'utilisateur.
+### Elle ne se rentre plus pendant qu'un menu est ouvert (01/01/2027)
+Sa barre est en masquage automatique : quand la souris la quittait pour un menu, Windows la rentrait en une seconde environ, et le bouton « Masquer » partait avec elle. Une première version laissait faire, à tort : l'utilisateur avait demandé le contraire.
+
+Windows ne rentre pas sa barre tant qu'une application **demande l'attention**. Pendant qu'un menu natif est ouvert, une fenêtre invisible à nous le fait, par `FlashWindowEx`, une fonction publique (`src/ui/native_keeper.cpp`). Rien n'est forcé, et aucune fenêtre ne change de taille. Relevé :
+- la demande peut venir après l'ouverture du menu, mais doit durer autant que lui ;
+- elle ne vaut que si la fenêtre a un bouton dans la barre de Windows : retiré par `ITaskbarList::DeleteTab`, ou pour une fenêtre outil, la barre se rentre.
+
+**Le prix, accepté par l'utilisateur :** ce bouton se voit, teinté en rouge par Windows, tant que le menu est ouvert. Il porte notre dessin et le nom « Masquer la barre de Windows », et un clic dessus la masque. Il est retiré 400 ms après la fermeture du menu, jamais pendant un clic : appuyer dessus ferme déjà le menu.
+
+Écartés :
+- la reposer une fois rentrée : possible, mais Windows éteint aussi son contenu (`DesktopWindowContentBridge`), qu'il faut rallumer, et elle plonge un quart de seconde à chaque menu ;
+- suspendre le masquage automatique : 2 s, fenêtres agrandies réduites de 48 pixels.
+
+Si les icônes de Windows sont **centrées**, l'ajout de ce bouton devrait les décaler un peu ; vérifié seulement alignées à gauche.
 
 ### Bouton « Masquer »
 Rien n'est ajouté dans la barre de Windows (il faudrait une injection) : c'est une petite fenêtre à nous posée dessus (`src/ui/native_hide_button.cpp`), à gauche de sa zone de notification (`TrayNotifyWnd`). Aperçu : `render_preview --masquer`.
@@ -89,7 +102,7 @@ Volume, calendrier et menu d'un bouton se ferment en perdant le premier plan. Le
 - la barre retient quel menu ce clic a fermé : un second clic sur le réseau, ou un second clic droit sur l'horloge, le referme sans le rouvrir, et le bouton de l'application active ne la réduit pas.
 
 ### Vérifié
-De vrais clics, à 100 % : réglages rapides, calendrier, icônes cachées et clic droit, chacun fermé par « Masquer » avec le premier plan rendu ; clic dans les réglages rapides, qui restent ouverts ; clic dans une autre application, qui le reçoit ; menu d'une application ouvert 1,6 s ; calendrier, volume, miniatures et menu d'un bouton fermés par `Win+A` et `Win+N`, et panneau de la flèche. Coût barre remontée : 0,6 % d'un cœur.
+De vrais clics, à 100 % : réglages rapides, calendrier, icônes cachées et clic droit, chacun fermé par « Masquer » avec le premier plan rendu ; clic dans les réglages rapides, qui restent ouverts ; clic dans une autre application, qui le reçoit ; menu d'une application ouvert 1,6 s ; souris laissée 4 s dans les réglages rapides, le calendrier et les icônes cachées, barre immobile au pixel près ; clic sur le bouton rouge ; calendrier, volume, miniatures et menu d'un bouton fermés par `Win+A` et `Win+N`, et panneau de la flèche. Coût barre remontée : 0,6 % d'un cœur.
 
 Réglages rapides puis notifications, chacun face au volume, au calendrier, au panneau de la flèche et au menu d'un bouton : le nôtre s'ouvre, celui de Windows se ferme, et un clic ailleurs rend le premier plan à l'application. Même chose souris immobile (clic droit puis clic gauche sur le son).
 
