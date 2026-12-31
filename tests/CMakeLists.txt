@@ -25,3 +25,10 @@ add_executable(peek_tests
 target_link_libraries(peek_tests PRIVATE taskbar_render)
 add_test(NAME peek_tests COMMAND peek_tests)
 set_tests_properties(peek_tests PROPERTIES TIMEOUT 60)
+
+# Symboles de la zone de notification : dessinés hors écran et mesurés au pixel.
+add_executable(symbol_tests
+    symbol_tests.cpp)
+target_link_libraries(symbol_tests PRIVATE taskbar_render)
+add_test(NAME symbol_tests COMMAND symbol_tests)
+set_tests_properties(symbol_tests PROPERTIES TIMEOUT 60)
