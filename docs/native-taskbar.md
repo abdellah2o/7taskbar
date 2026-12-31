@@ -49,9 +49,23 @@ Conséquence : après avoir utilisé 7taskbar, un plantage de l'Explorateur peut
 Vérifié : fermeture, masquage automatique réactivé à la main pour imiter ce cas, puis `--restore` : le réglage d'origine est revenu.
 
 ## Barre remontée à la demande (31/12/2026)
-L'icône du panneau de la flèche, ou un clic droit sur la flèche, fait remonter la barre de Windows (`Win+B`). Trois demandes : que nos menus se ferment quand un des siens s'ouvre, qu'un clic dans un de ses menus ne la chasse plus, et un bouton visible pour la remasquer avec tous ses menus.
+L'icône du panneau de la flèche, ou un clic droit sur la flèche, affiche la barre de Windows. Depuis le 01/01/2027, elle **prend la place de la nôtre** jusqu'au bouton « Masquer », sur une idée de l'utilisateur : ses menus, un clic ailleurs ou une icône qui ouvre sa propre fenêtre ne la font plus partir.
 
-### Fenêtres relevées
+### L'échange des deux barres
+`BarWindow::ShowNative` suspend le masquage automatique de la barre de Windows (`native_taskbar::ShowInstead`) et cache la nôtre ; « Masquer » fait l'inverse. L'état d'origine reste enregistré : si 7taskbar est fermé ou arrêté de force pendant ce temps, la barre de Windows revient comme d'habitude.
+
+Mesuré :
+- une fenêtre agrandie change de **8 pixels** (48 de haut pour la barre de Windows, 40 pour la nôtre), une seule fois dans chaque sens. Notre réservation reste en place pendant ce temps : Windows ne retient que la plus haute des deux. La retirer d'abord faisait passer la zone de travail par tout l'écran, donc les fenêtres par un aller-retour de 40 pixels ;
+- affichage : 0,6 s, dont 0,5 s d'attente interne de Windows ; 1,4 s vu une fois, juste après une relance. Retour de notre barre : 30 à 60 ms à l'écran, le reste (0,6 s) en arrière-plan ;
+- le changement se fait sur un autre fil : Windows interroge nos fenêtres pendant l'appel, qui durait le double quand notre fil était bloqué.
+
+### Bouton « Masquer »
+Rien n'est ajouté dans la barre de Windows (il faudrait une injection) : c'est une petite fenêtre à nous posée dessus (`src/ui/native_hide_button.cpp`), à gauche de sa zone de notification (`TrayNotifyWnd`). Aperçu : `render_preview --masquer`.
+- **Menu ouvert, il monte sur le bord**, en languette à gauche du menu. Windows met alors sa barre dans une couche supérieure (relevé : 6 au lieu de 1), devant toutes les fenêtres ordinaires : resté dans la barre, le bouton serait caché dessous. Signe utilisé : la barre n'est plus dans la liste des fenêtres au premier plan permanent.
+- **Il ne prend le premier plan qu'au clic.** `SetForegroundWindow` seul est refusé quand les réglages rapides ou le calendrier sont ouverts : c'est le clic lui-même qui les ferme. Le premier plan revient ensuite à la fenêtre qui l'avait.
+- Il disparaît sous une application en plein écran, comme la barre.
+
+### Fenêtres des menus de Windows
 Windows 11, build 26300, fenêtre au premier plan après chaque clic :
 
 | Menu | Classe | Programme |
@@ -61,37 +75,7 @@ Windows 11, build 26300, fenêtre au premier plan après chaque clic :
 | Réglages rapides (réseau, son, batterie) | `ControlCenterWindow` | `ShellHost.exe` |
 | Calendrier et notifications | `Windows.UI.Core.CoreWindow` | `ShellExperienceHost.exe` |
 
-Les deux dernières n'étaient pas reconnues : la barre était remasquée 80 ms après l'ouverture du menu. Elles le sont maintenant par leur **programme**, qui n'affiche que des panneaux de Windows. Pour `explorer.exe`, la classe reste nécessaire : il ouvre aussi les dossiers. Le menu d'une icône d'application (fil de la fenêtre active en mode menu) compte aussi.
-
-### Quand elle repart
-Règles dans `src/core/native_reveal.h`, testées sans fenêtre :
-- bouton « Masquer », ou une autre application garde le premier plan 120 ms ;
-- jamais au premier plan après 1,5 s.
-
-La limite de 2 minutes est supprimée. Une icône qui ouvre sa **propre fenêtre**, et non un menu, compte comme une autre application.
-
-### Elle ne se rentre plus pendant qu'un menu est ouvert (01/01/2027)
-Sa barre est en masquage automatique : quand la souris la quittait pour un menu, Windows la rentrait en une seconde environ, et le bouton « Masquer » partait avec elle. Une première version laissait faire, à tort : l'utilisateur avait demandé le contraire.
-
-Windows ne rentre pas sa barre tant qu'une application **demande l'attention**. Pendant qu'un menu natif est ouvert, une fenêtre invisible à nous le fait, par `FlashWindowEx`, une fonction publique (`src/ui/native_keeper.cpp`). Rien n'est forcé, et aucune fenêtre ne change de taille. Relevé :
-- la demande peut venir après l'ouverture du menu, mais doit durer autant que lui ;
-- elle ne vaut que si la fenêtre a un bouton dans la barre de Windows : retiré par `ITaskbarList::DeleteTab`, ou pour une fenêtre outil, la barre se rentre.
-
-**Le prix, accepté par l'utilisateur :** ce bouton se voit, teinté en rouge par Windows, tant que le menu est ouvert. Il porte notre dessin et le nom « Masquer la barre de Windows », et un clic dessus la masque. Il est retiré 400 ms après la fermeture du menu, jamais pendant un clic : appuyer dessus ferme déjà le menu.
-
-Écartés :
-- la reposer une fois rentrée : possible, mais Windows éteint aussi son contenu (`DesktopWindowContentBridge`), qu'il faut rallumer, et elle plonge un quart de seconde à chaque menu ;
-- suspendre le masquage automatique : 2 s, fenêtres agrandies réduites de 48 pixels.
-
-Si les icônes de Windows sont **centrées**, l'ajout de ce bouton devrait les décaler un peu ; vérifié seulement alignées à gauche.
-
-### Bouton « Masquer »
-Rien n'est ajouté dans la barre de Windows (il faudrait une injection) : c'est une petite fenêtre à nous posée dessus (`src/ui/native_hide_button.cpp`), à gauche de sa zone de notification (`TrayNotifyWnd`). Aperçu : `render_preview --masquer`.
-- **Menu ouvert, il monte sur le bord**, en languette à gauche du menu. Windows met alors sa barre dans une couche supérieure (relevé : 6 au lieu de 1), devant toutes les fenêtres ordinaires : resté dans la barre, le bouton serait caché dessous. Signe utilisé : la barre n'est plus dans la liste des fenêtres au premier plan permanent.
-- **Il ne prend le premier plan qu'au clic.** `SetForegroundWindow` seul est refusé quand les réglages rapides ou le calendrier sont ouverts : c'est le clic lui-même qui les ferme. Le premier plan revient ensuite à la fenêtre qui l'avait.
-- **Il suit la barre qui glisse** : toutes les 15 ms pendant la montée, puis toutes les 40 ms.
-
-Au passage : pendant la montée, Windows nous demandait de nous replacer, et `SHAppBarMessage` attendait l'Explorateur, occupé par son animation : 200 ms de blocage de notre barre. Le replacement est reporté de 400 ms.
+Les deux derniers sont reconnus par leur **programme**, qui n'affiche que des panneaux de Windows. Pour `explorer.exe`, la classe reste nécessaire : il ouvre aussi les dossiers.
 
 ### Nos menus
 Volume, calendrier et menu d'un bouton se ferment en perdant le premier plan. Le panneau de la flèche et les miniatures ne le prennent jamais : tant qu'ils sont ouverts, ils regardent toutes les 40 ms si un menu de Windows vient de l'obtenir (`NativeMenuWatch`), ce qui couvre aussi le clavier (`Win+A`, `Win+N`). Pas de crochet.
@@ -102,11 +86,18 @@ Volume, calendrier et menu d'un bouton se ferment en perdant le premier plan. Le
 - la barre retient quel menu ce clic a fermé : un second clic sur le réseau, ou un second clic droit sur l'horloge, le referme sans le rouvrir, et le bouton de l'application active ne la réduit pas.
 
 ### Vérifié
-De vrais clics, à 100 % : réglages rapides, calendrier, icônes cachées et clic droit, chacun fermé par « Masquer » avec le premier plan rendu ; clic dans les réglages rapides, qui restent ouverts ; clic dans une autre application, qui le reçoit ; menu d'une application ouvert 1,6 s ; souris laissée 4 s dans les réglages rapides, le calendrier et les icônes cachées, barre immobile au pixel près ; clic sur le bouton rouge ; calendrier, volume, miniatures et menu d'un bouton fermés par `Win+A` et `Win+N`, et panneau de la flèche. Coût barre remontée : 0,6 % d'un cœur.
+De vrais clics, à 100 % : barre de Windows toujours là après un clic dans une autre application, souris laissée dans les réglages rapides, le calendrier et les icônes cachées, clic dans les réglages rapides, plein écran ouvert puis fermé ; « Masquer » avec chacun de ces menus ouverts, clic droit compris, premier plan rendu ; calendrier, volume, miniatures et menu d'un bouton fermés par `Win+A` et `Win+N`, et panneau de la flèche.
 
 Réglages rapides puis notifications, chacun face au volume, au calendrier, au panneau de la flèche et au menu d'un bouton : le nôtre s'ouvre, celui de Windows se ferme, et un clic ailleurs rend le premier plan à l'application. Même chose souris immobile (clic droit puis clic gauche sur le son).
 
-**Non essayé :** autres échelles que 100 % en réel (position testée par calcul à 150 %), plusieurs écrans, menu Démarrer de Windows (Open-Shell le remplace ici), widgets et recherche.
+Sans la souris : appels très rapprochés, arrêt de force et fermeture pendant que la barre de Windows est affichée, dix échanges sans fuite.
+
+**Non essayé :** autres échelles que 100 % en réel (position du bouton testée par calcul à 150 %), plusieurs écrans, redémarrage de l'Explorateur pendant que sa barre est affichée, menu Démarrer de Windows (Open-Shell le remplace ici), widgets et recherche.
+
+### Versions abandonnées
+- Barre remontée par `Win+B`, en masquage automatique, et remasquée quand le premier plan la quittait : Windows la rentrait dès que la souris allait dans un de ses menus.
+- La même, retenue par une fenêtre invisible qui demandait l'attention (`FlashWindowEx`) : elle restait, mais avec un bouton rouge en plus dans la barre de Windows.
+- Les deux barres affichées ensemble : les fenêtres agrandies perdaient 48 pixels.
 
 ## Dernier recours, sans 7taskbar
 Redémarrer « Explorateur Windows » dans le Gestionnaire des tâches réaffiche la barre. Si elle reste en masquage automatique : Paramètres > Personnalisation > Barre des tâches > Comportements.

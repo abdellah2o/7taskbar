@@ -25,7 +25,6 @@
 #include "tray/tray_host.h"
 #include "ui/calendar_window.h"
 #include "ui/native_hide_button.h"
-#include "ui/native_keeper.h"
 #include "ui/overflow_window.h"
 #include "ui/peek_window.h"
 #include "ui/volume_window.h"
@@ -42,8 +41,10 @@ public:
         std::function<void()> redraw;
         // Fenêtres à représenter dans l'aperçu du bureau.
         std::function<std::vector<HWND>()> windows;
-        // La barre native doit rester visible (true) ou être remasquée (false).
-        std::function<void(bool)> holdNative;
+        // La barre de Windows prend la place de la nôtre (true), ou la lui rend (false).
+        std::function<void(bool)> showNative;
+        // Une application en plein écran est devant.
+        std::function<bool()> fullscreen;
         // Ferme les menus de la barre qui ne sont pas à la zone de notification.
         std::function<void()> closeMenus;
         // Appelé juste avant que l'hébergement diffuse TaskbarCreated.
@@ -81,9 +82,8 @@ public:
     // Rend le premier plan à la dernière application active, sinon au bureau.
     void GiveForegroundBack() noexcept;
     bool OnTimer(UINT_PTR id) noexcept;
-    // La barre de Windows, appelée à l'instant, est peut-être en train de monter :
-    // l'Explorateur ne répond pas pendant cette animation (200 ms).
-    bool NativeRising() const noexcept;
+    // Rend sa place à notre barre, si celle de Windows l'a prise.
+    void EndReveal() noexcept;
     // `result` : valeur à renvoyer pour WM_NOTIFY quand la fonction renvoie true.
     bool OnNotify(NMHDR* header, LRESULT& result) noexcept;
     // Garde l'hôte devant la barre de Windows ; l'arrête si elle reste
@@ -117,10 +117,9 @@ private:
     std::vector<TrayHost::Icon> HiddenIcons() const;
     void ShowOverflow() noexcept;
     void Click(const ZoneItem& item, UINT button) noexcept;
-    // Fait remonter la barre de Windows, avec le bouton « Masquer ».
+    // Met la barre de Windows à la place de la nôtre, avec le bouton « Masquer ».
     void RevealNative() noexcept;
-    void EndReveal() noexcept;
-    // Suit la barre de Windows remontée, et la remasque quand on la quitte.
+    // Garde le bouton « Masquer » à sa place sur la barre de Windows.
     void FollowReveal() noexcept;
     // Bouton « Masquer » : ferme les menus de Windows et remasque sa barre.
     void HideNative() noexcept;
@@ -164,7 +163,6 @@ private:
     VolumeWindow volume_;
     CalendarWindow calendar_;
     NativeHideButton hideButton_;
-    NativeKeeper keeper_;
     HoverIntent peekIntent_{500, 0, 0};
     RightZoneLayout layout_;
     std::vector<Rect> tooltipRects_;
@@ -186,9 +184,7 @@ private:
     HostWatch watch_{2000, 5000};
     bool aeroPeek_ = true;
     bool peeking_ = false;
-    // Remasquée si elle n'a pas pris le premier plan après 1,5 s, ou dès qu'une autre
-    // application le garde 120 ms.
-    NativeReveal reveal_{1500, 120};
+    bool nativeShown_ = false;  // la barre de Windows a pris la place de la nôtre
     NativeSurface closedMenu_ = NativeSurface::None;  // voir OnClickStart
     std::optional<Rect> nativeMenu_;  // menu de Windows ouvert pendant ce temps
     ULONGLONG connectingSince_ = 0;  // 0 : pas de connexion Wi-Fi en cours

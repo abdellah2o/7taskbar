@@ -29,9 +29,10 @@ constexpr UINT_PTR kConnectingTimerId = 22;
 // seconde. Plusieurs : pendant les 5 premières secondes, des questions posées à
 // l'hôte arrivent encore à la barre de Windows (DirectShellCall).
 constexpr int kWindowRefreshes = 8;
-// Barre de Windows remontée : suivie de près tant qu'elle glisse, puis moins souvent.
+// Bouton « Masquer » sur la barre de Windows : suivi de près tant qu'elle bouge, puis
+// moins souvent, car elle peut rester là des heures.
 constexpr UINT kRevealMovingMs = 15;
-constexpr UINT kRevealRestMs = 40;
+constexpr UINT kRevealRestMs = 100;
 constexpr int kTooltipGapDip = 4;  // entre les infobulles et la barre
 // Le réglage « affichée dans la barre » de Windows est relu au plus tard après.
 constexpr ULONGLONG kNotifySettingsMaxAgeMs = 3000;
@@ -96,7 +97,6 @@ bool NotificationArea::Create(HINSTANCE instance, Host host) {
     peek_.Create(instance);
     calendar_.Create(instance);
     hideButton_.Create(instance, [this] { HideNative(); });
-    keeper_.Create(instance, [this] { HideNative(); });
     // L'indicateur du son suit la fenêtre du volume sans attendre sa relecture.
     volume_.Create(instance, [this](int volume, bool muted) {
         status_.volume = volume;
@@ -730,79 +730,53 @@ void NotificationArea::CloseOwnMenus() noexcept {
     }
 }
 
-// La barre native, laissée en masquage automatique, remonte avec Win+B. Elle reste
-// tant que le premier plan est à elle ou à l'un de ses menus (NativeReveal) ; pendant
-// qu'un menu est ouvert, NativeKeeper empêche Windows de la rentrer.
+// La barre de Windows prend la place de la nôtre, comme si 7taskbar était fermé : elle
+// reste jusqu'au bouton « Masquer », quoi qu'on fasse entre-temps.
 void NotificationArea::RevealNative() noexcept {
-    if (!host_.holdNative) {
+    if (nativeShown_ || !host_.showNative) {
         return;
     }
     CloseOwnMenus();
-    if (!reveal_.active()) {
-        TrackLastApp();
-        host_.holdNative(true);
-    }
-    nativeMenu_.reset();
-    reveal_.Start(static_cast<std::int64_t>(GetTickCount64()));
-    SendWindowsShortcut('B');
+    nativeShown_ = true;
+    host_.showNative(true);
     SetTimer(host_.window, kRevealTimerId, kRevealMovingMs, nullptr);
 }
 
 void NotificationArea::EndReveal() noexcept {
-    if (!reveal_.active()) {
+    if (!nativeShown_) {
         return;
     }
-    reveal_.Stop();
+    nativeShown_ = false;
     KillTimer(host_.window, kRevealTimerId);
-    keeper_.Drop();
     hideButton_.Hide();
-    if (host_.holdNative) {
-        host_.holdNative(false);
+    if (host_.showNative) {
+        host_.showNative(false);
     }
 }
 
 void NotificationArea::FollowReveal() noexcept {
     const HWND native = native_taskbar::FindNative();
     RECT place{};
-    MONITORINFO monitor{sizeof(monitor)};
-    if (!native || !GetWindowRect(native, &place) ||
-        !GetMonitorInfoW(MonitorFromWindow(native, MONITOR_DEFAULTTONEAREST), &monitor)) {
-        EndReveal();  // l'Explorateur redémarre
+    if (!native || !IsWindowVisible(native) || !GetWindowRect(native, &place) ||
+        (host_.fullscreen && host_.fullscreen())) {
+        // L'Explorateur redémarre, ou un jeu couvre la barre : le bouton attend.
+        hideButton_.Hide();
+        SetTimer(host_.window, kRevealTimerId, kRevealRestMs, nullptr);
         return;
     }
-    const Rect bar{place.left, place.top, place.right, place.bottom};
-    const auto now = static_cast<std::int64_t>(GetTickCount64());
-    const bool retracted =
-        !IsWindowVisible(native) ||
-        NativeRetracted(bar, monitor.rcMonitor.bottom, static_cast<int>(GetDpiForWindow(native)));
     const HWND foreground = GetForegroundWindow();
-    const NativeSurface surface = NativeSurfaceOf(foreground);
     // Notre bouton enfoncé : rien ne change jusqu'au relâchement.
-    const RevealFocus focus = foreground == hideButton_.window()
-                                  ? RevealFocus::Unknown
-                                  : RevealFocusOf(foreground, surface);
-    if (reveal_.Observe(focus, retracted, now)) {
-        EndReveal();
-        return;
-    }
-    if (focus != RevealFocus::Unknown) {
-        keeper_.Hold(NeedsHold(surface));
+    if (foreground && foreground != hideButton_.window()) {
         nativeMenu_.reset();
-        if (RECT menu{}; IsNativeMenu(surface) && GetWindowRect(foreground, &menu)) {
+        if (RECT menu{}; IsNativeMenu(NativeSurfaceOf(foreground)) &&
+                         GetWindowRect(foreground, &menu)) {
             nativeMenu_ = Rect{menu.left, menu.top, menu.right, menu.bottom};
         }
     }
-    bool moving = reveal_.Starting(now);
-    if (retracted) {
-        hideButton_.Hide();
-    } else {
-        moving = hideButton_.Follow(native, bar, nativeMenu_ ? &*nativeMenu_ : nullptr) || moving;
-    }
+    const bool moving =
+        hideButton_.Follow(native, {place.left, place.top, place.right, place.bottom},
+                           nativeMenu_ ? &*nativeMenu_ : nullptr);
     SetTimer(host_.window, kRevealTimerId, moving ? kRevealMovingMs : kRevealRestMs, nullptr);
-}
-
-bool NotificationArea::NativeRising() const noexcept {
-    return reveal_.Starting(static_cast<std::int64_t>(GetTickCount64()));
 }
 
 void NotificationArea::HideNative() noexcept {
