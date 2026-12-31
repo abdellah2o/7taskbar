@@ -371,9 +371,23 @@ void BarWindow::UpdateFullscreenLayer() noexcept {
         // Fermée, réduite, ou sortie du plein écran pendant qu'on est ailleurs.
         fullscreenWindow_ = nullptr;
     }
-    const bool below = fullscreenLayer_.Update(
-        foregroundFullscreen, fullscreenWindow_ != nullptr, IsStartMenu(foreground),
-        static_cast<long long>(GetTickCount64()));
+    const auto processOf = [](HWND window) {
+        DWORD process = 0;
+        if (window) {
+            GetWindowThreadProcessId(window, &process);
+        }
+        return process;
+    };
+    const DWORD process = processOf(foreground);
+    const FullscreenFocus focus =
+        foregroundFullscreen      ? FullscreenFocus::Game
+        : IsStartMenu(foreground) ? FullscreenFocus::StartMenu
+        : process == 0 || process == GetCurrentProcessId() ||
+                process == processOf(fullscreenWindow_)
+            ? FullscreenFocus::Neutral
+            : FullscreenFocus::Other;
+    const bool below = fullscreenLayer_.Update(focus, fullscreenWindow_ != nullptr,
+                                               static_cast<long long>(GetTickCount64()));
     if (below != belowFullscreen_) {
         belowFullscreen_ = below;
         if (below && flyout_) {

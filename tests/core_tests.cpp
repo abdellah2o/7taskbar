@@ -1329,23 +1329,44 @@ void FullscreenTests() {
     Check(!Covers({1920, 0, 3840, 1080}, screen), "plein ecran sur un autre ecran");
     Check(!Covers(screen, Rect{}), "ecran vide");
 
-    // Arguments : jeu au premier plan, jeu encore ouvert, menu Démarrer ouvert,
-    // instant en millisecondes.
+    // Alt+Tab : comme la barre de Windows, un peu plus tard pour ignorer les passages.
+    using enum FullscreenFocus;
     FullscreenLayer layer;
-    Check(layer.Update(true, true, false, 0), "jeu au premier plan : dessous");
-    Check(layer.Update(true, true, false, 1000), "jeu toujours au premier plan");
-    Check(layer.Update(false, true, false, 1100), "fenetre transitoire devant le jeu : dessous");
-    Check(!layer.Update(false, true, true, 1200), "menu Demarrer : au-dessus");
-    // Fermeture du menu : le jeu reprend la main 100 ms, puis l'application choisie.
-    Check(layer.Update(true, true, false, 1300), "bref retour au jeu : dessous");
-    Check(!layer.Update(false, true, false, 1400), "application lancee depuis le menu : au-dessus");
-    Check(!layer.Update(false, true, false, 5000), "et le reste");
-    // Vrai retour au jeu : une demi-seconde au premier plan.
-    Check(layer.Update(true, true, false, 6000), "retour au jeu : dessous");
-    Check(layer.Update(true, true, false, 6600), "toujours dans le jeu");
-    Check(layer.Update(false, true, false, 6700), "nouvelle fenetre transitoire : dessous");
-    Check(!layer.Update(false, false, false, 7000), "jeu ferme ou reduit : au-dessus");
-    Check(!layer.Update(false, false, false, 8000), "sans jeu : au-dessus");
+    Check(layer.Update(Game, true, 0) && layer.Update(Game, true, 1000),
+          "jeu au premier plan : dessous");
+    Check(layer.Update(Other, true, 1100) && layer.Update(Other, true, 1390),
+          "autre application devant depuis un instant : encore dessous");
+    Check(!layer.Update(Other, true, 1400) && !layer.Update(Other, true, 60000),
+          "Alt+Tab : au-dessus, et le reste");
+    Check(layer.Update(Game, true, 60100) && layer.Update(Game, true, 60700),
+          "retour au jeu : dessous tout de suite");
+    // Un jeu cede la main un instant pendant un chargement.
+    Check(layer.Update(Other, true, 60800) && layer.Update(Game, true, 61000) &&
+              layer.Update(Other, true, 61100) && layer.Update(Other, true, 61300) &&
+              layer.Update(Game, true, 61350),
+          "passages brefs : toujours dessous");
+    Check(layer.Update(Game, true, 62000) && layer.Update(Neutral, true, 62100) &&
+              layer.Update(Neutral, true, 90000),
+          "autre fenetre du jeu, ou aucune : dessous");
+    // Nos propres fenetres ne changent rien non plus une fois la barre revenue.
+    Check(layer.Update(Other, true, 90100) && !layer.Update(Other, true, 90400) &&
+              !layer.Update(Neutral, true, 90500),
+          "menu de la barre ouvert apres Alt+Tab : au-dessus");
+
+    // Menu Demarrer depuis le jeu : tout de suite, puis l'application lancee.
+    FullscreenLayer menu;
+    Check(menu.Update(Game, true, 0) && menu.Update(Game, true, 1000) &&
+              !menu.Update(StartMenu, true, 1100),
+          "menu Demarrer : au-dessus tout de suite");
+    Check(menu.Update(Game, true, 1200) && !menu.Update(Other, true, 1300),
+          "bref retour au jeu a la fermeture du menu, puis l'application");
+    Check(menu.Update(Game, true, 2000) && menu.Update(Game, true, 2600) &&
+              menu.Update(Other, true, 2700),
+          "vrai retour au jeu : la regle repart de zero");
+    Check(!menu.Update(Other, false, 2800) && !menu.Update(Neutral, false, 9000),
+          "jeu ferme ou reduit : au-dessus");
+    Check(!menu.Update(Neutral, false, 9100) && menu.Update(Game, false, 9200),
+          "un jeu s'ouvre : dessous");
 }
 
 void WallpaperTests() {

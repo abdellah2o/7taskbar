@@ -63,7 +63,7 @@ Mesuré :
 Rien n'est ajouté dans la barre de Windows (il faudrait une injection) : c'est une petite fenêtre à nous posée dessus (`src/ui/native_hide_button.cpp`), à gauche de sa zone de notification (`TrayNotifyWnd`). Aperçu : `render_preview --masquer`.
 - **Menu ouvert, il monte sur le bord**, en languette à gauche du menu. Windows met alors sa barre dans une couche supérieure (relevé : 6 au lieu de 1), devant toutes les fenêtres ordinaires : resté dans la barre, le bouton serait caché dessous. Signe utilisé : la barre n'est plus dans la liste des fenêtres au premier plan permanent.
 - **Il ne prend le premier plan qu'au clic.** `SetForegroundWindow` seul est refusé quand les réglages rapides ou le calendrier sont ouverts : c'est le clic lui-même qui les ferme. Le premier plan revient ensuite à la fenêtre qui l'avait.
-- **Pendant un jeu en plein écran**, il suit l'état réel de la barre de Windows (`WS_EX_TOPMOST`), qui passe dessous. Avec un jeu sans bordure, elle revient dès qu'une autre application passe devant (Alt+Tab), alors que la nôtre attend le menu Démarrer ou la fin du jeu : suivre notre règle laissait la barre sans son bouton. Vérifié avec un faux jeu sans bordure (`jeu.py`, hors git), pas avec un vrai.
+- **Pendant un jeu en plein écran**, il suit l'état réel de la barre de Windows (`WS_EX_TOPMOST`), qui passe dessous. Avec un jeu sans bordure, elle revient dès qu'une autre application passe devant (Alt+Tab). Vérifié avec un faux jeu sans bordure (`jeu.py`, hors git), pas avec un vrai.
 
 ### Fenêtres des menus de Windows
 Windows 11, build 26300, fenêtre au premier plan après chaque clic :

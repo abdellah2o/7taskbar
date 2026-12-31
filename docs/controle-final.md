@@ -25,7 +25,7 @@ En cas de problème : `Ctrl+Alt+Maj+Q` pour quitter, puis au besoin, depuis le d
 - [ ] Une application qui clignote (message reçu).
 - [ ] Un second bureau virtuel : seules ses fenêtres ont un bouton.
 - [ ] Une application web installée (Chrome ou Edge) : bouton distinct, épinglage.
-- [ ] Vidéo et jeu en plein écran : la barre passe derrière, revient avec la touche Windows et reste visible pour l'application ouverte depuis le menu, puis redescend au retour au jeu ; elle reste cachée entre deux parties et avec Alt+Tab ; elle revient à la fermeture du jeu (fermeture non essayée).
+- [ ] Vidéo et jeu en plein écran : la barre passe derrière, revient avec la touche Windows et reste visible pour l'application ouverte depuis le menu, puis redescend au retour au jeu ; elle reste cachée entre deux parties ; elle revient après un Alt+Tab vers une autre application, et à la fermeture du jeu (fermeture non essayée).
 - [ ] Fond `"blur"` : une vidéo ou une application protégée (lecteur avec protection) glissée sous la barre ; aspect et fluidité, coût sur la durée.
 - [ ] Panneau des miniatures en `"clear"` et en `"openshell"`, et passage d'un bouton à l'autre panneau ouvert.
 - [ ] Couleur `"openshell"` : changer la couleur du menu dans Open-Shell pendant que la barre tourne.
