@@ -40,6 +40,8 @@ Non relevé, choisi ici : la molette change de mois dans le calendrier.
 - `core_tests` : tous les jours de 1900 à 2099, navigation, limites, zones cliquables.
 - `render_preview --volume` et `--calendrier`, comparés aux captures : 0,3 à 1 niveau d'écart moyen sur 255 pour le cadre et l'ombre, 0,8 pour la glissière, 0,1 à 0,4 pour les lettres. L'enceinte (8,6) et le cadran (4,5) sont redessinés d'après leur allure, pas copiés. Rendu aussi à 125, 150 et 200 %.
 - Barre réelle, par messages envoyés à ses fenêtres : ouverture, glissement, touches, molette, coupure, clic sur la glissière, volume changé ailleurs, Échap, navigation et animations du calendrier. Ouverture en 20 ms, 0,3 s la première fois. 43 ouvertures de chaque fenêtre : handles et mémoire stables.
+- Barre réelle, avec de vrais clics : la fenêtre prend le clavier, un clic ailleurs la ferme et arrive à sa cible, le second clic la ferme et rend le premier plan. Les trois liens ouvrent la bonne fenêtre de Windows.
+- Non vérifiés : plusieurs écrans, changement d'échelle à chaud, casque ou sortie débranchée pendant l'ouverture, autre langue que le français.
 
 ## Écarts connus
 
