@@ -284,7 +284,16 @@ void PaintWired(const Glyph& g, bool connected) noexcept {
     }
 }
 
-void PaintBattery(const Glyph& g, const SystemStatus& status) noexcept {
+void PaintBattery(const Glyph& grid, const SystemStatus& status) noexcept {
+    Glyph g = grid;
+    if (!status.charging) {
+        // Sur secteur, la prise occupe la droite de la grille. Seule, la batterie se
+        // recentre ; s'il reste un nombre impair de pixels, elle penche à droite,
+        // comme sous Windows 7.
+        const float width = g.X(10.0f) - g.X(1.0f);
+        const float left = std::ceil(std::round(8.0f * g.u) - width / 2.0f);
+        g.x0 += left - (g.X(1.0f) - g.x0);
+    }
     g.Outline([&g] {
         g.Rim(1.0f, 3.0f, 10.0f, 14.0f, 1.0f);
         g.Rim(2.0f, 2.0f, 9.0f, 15.0f, 1.0f);
