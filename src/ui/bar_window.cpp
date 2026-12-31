@@ -195,7 +195,6 @@ void BarWindow::CreateNotificationArea(HINSTANCE instance) noexcept {
             return windows;
         };
         host.showNative = [this](bool show) { ShowNative(show); };
-        host.fullscreen = [this] { return belowFullscreen_; };
         host.closeMenus = [this] {
             if (flyout_) {
                 flyout_->Dismiss(hoverButton_);

@@ -43,8 +43,6 @@ public:
         std::function<std::vector<HWND>()> windows;
         // La barre de Windows prend la place de la nôtre (true), ou la lui rend (false).
         std::function<void(bool)> showNative;
-        // Une application en plein écran est devant.
-        std::function<bool()> fullscreen;
         // Ferme les menus de la barre qui ne sont pas à la zone de notification.
         std::function<void()> closeMenus;
         // Appelé juste avant que l'hébergement diffuse TaskbarCreated.
