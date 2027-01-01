@@ -49,6 +49,8 @@ Mesures (script local `memoire.ps1`, instance neuve avec la configuration de l'u
 
 Corrections, sans effet sur le rendu : la capture des fenêtres utilise le même périphérique Direct3D que les surfaces (`AcquireSharedGraphics`, `src/render/surface.cpp`) au lieu d'en créer un second (+44 Mo jamais rendus), et le relâche quand plus aucune fenêtre n'est sous la barre ; seule la zone utile du fond d'écran est gardée et envoyée à la carte graphique (au lieu de l'écran entier, 8 Mo par copie). Au repos, rien ne croît (handles, objets GDI et mémoire stables sur une minute). Le reste est surtout le coût fixe du rendu par la carte graphique (pilote, Direct2D, DirectWrite) et des bibliothèques du shell (icônes).
 
+**Relevé du 01/01/2027**, même grandeur (jeu de travail privé, la colonne « Mémoire » du Gestionnaire des tâches) : 59 Mo au démarrage, stables pendant 30 s ; 78 Mo après avoir ouvert le volume et le calendrier. L'écart avec les 44,7 Mo du tableau n'a pas été expliqué : les conditions diffèrent (fenêtres ouvertes, icônes hébergées) et les versions n'ont pas été comparées entre elles.
+
 ## Capture sur son propre fil (31/12/2026)
 **Défaut :** la barre pouvait rester figée jusqu'à sa relance. Vu une fois pendant des essais, puis reproduit dans un programme à part, avec la même pile d'appels : `IGraphicsCaptureSession::Close()`, l'arrêt d'une capture, ne revient jamais quand le programme capturé vient d'être **arrêté de force**. L'appel était fait sur le fil d'interface.
 
