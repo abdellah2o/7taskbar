@@ -49,6 +49,8 @@ inline constexpr Rect kVolumeMixerDip{8, 254, 76, 297};
 inline constexpr double kVolumeTopDip = 77.5;
 inline constexpr double kVolumeBottomDip = 191.0;
 inline constexpr double kVolumeThumbHalfDip = 5.0;
+// La souris est sur le curseur jusqu'à cette distance de son milieu (relevée au pixel).
+inline constexpr double kVolumeThumbReachDip = kVolumeThumbHalfDip + 1.0;
 
 constexpr double VolumeY(double volume) noexcept {
     return kVolumeBottomDip -
@@ -62,8 +64,8 @@ constexpr int VolumeAt(double y) noexcept {
 
 constexpr bool OnVolumeThumb(double x, double y, double volume) noexcept {
     const double middle = VolumeY(volume);
-    return x >= 28 && x < 48 && y >= middle - kVolumeThumbHalfDip - 1 &&
-           y < middle + kVolumeThumbHalfDip + 1;
+    return x >= 28 && x < 48 && y >= middle - kVolumeThumbReachDip &&
+           y < middle + kVolumeThumbReachDip;
 }
 
 constexpr VolumePart VolumePartAt(double x, double y) noexcept {
@@ -99,6 +101,44 @@ constexpr std::optional<int> VolumeAfterKey(unsigned key, int volume) noexcept {
             return 0;
         default:
             return std::nullopt;
+    }
+}
+
+// Clic maintenu sur la glissière, à la hauteur `y` : sens qui rapproche le curseur de la
+// souris (1 : plus fort, -1 : moins fort), 0 si elle est déjà dessus.
+constexpr int VolumePageWay(double y, int volume) noexcept {
+    const double middle = VolumeY(volume);
+    return y < middle - kVolumeThumbReachDip    ? 1
+           : y >= middle + kVolumeThumbReachDip ? -1
+                                                : 0;
+}
+
+// Volume après une page de ce clic. Relevé sous Windows 7 : le sens `way`, pris à l'appui,
+// ne change plus. Le curseur peut donc dépasser la souris, mais ne revient pas en arrière.
+constexpr int VolumeAfterPage(double y, int volume, int way) noexcept {
+    return way != 0 && VolumePageWay(y, volume) == way
+               ? std::clamp(volume + way * kVolumePage, 0, 100)
+               : volume;
+}
+
+// Ce que fait un caractère tapé dans la fenêtre du volume, relevé sous Windows 7.
+enum class VolumeTyping { Nothing, Sample, Mixer };
+
+constexpr VolumeTyping VolumeAfterCharacter(wchar_t character) noexcept {
+    switch (character) {
+        case L'm':  // « Mélangeur »
+        case L'M':
+            return VolumeTyping::Mixer;
+        case L'v':  // muette, sans effet visible
+        case L'V':
+        case L' ':
+        case L'\t':
+        case L'\n':
+        case L'\r':
+        case 0x1B:  // Échap
+            return VolumeTyping::Nothing;
+        default:
+            return VolumeTyping::Sample;
     }
 }
 

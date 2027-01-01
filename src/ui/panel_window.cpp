@@ -273,6 +273,11 @@ LRESULT PanelWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) n
         case WM_KEYUP:
             OnKeyUp(wParam);
             return 0;
+        case WM_CHAR:
+            if (visible_) {  // celui d'Échap arrive une fois la fenêtre fermée
+                OnCharacter(static_cast<wchar_t>(wParam));
+            }
+            return 0;
         case WM_DPICHANGED:
         case WM_DISPLAYCHANGE:
             Hide();  // rouverte à la bonne place au prochain clic

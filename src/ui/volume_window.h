@@ -28,6 +28,7 @@ protected:
     void OnMouseLeave() noexcept override;
     void OnKey(WPARAM key) noexcept override;
     void OnKeyUp(WPARAM key) noexcept override;
+    void OnCharacter(wchar_t character) noexcept override;
     void OnWheel(int delta, bool modified) noexcept override;
     void OnTimer(UINT_PTR id) noexcept override;
     bool OverLink() const noexcept override { return hover_ == VolumePart::Mixer; }
@@ -39,7 +40,9 @@ private:
     // Une autre sortie est prise (casque branché ou débranché, fenêtre ouverte).
     void OnOutputSwitched() noexcept;
     void SetVolume(int volume) noexcept;
-    void PageTowards(double y) noexcept;
+    // Clic maintenu sur la glissière : une page de plus vers la souris, s'il le faut.
+    void Page() noexcept;
+    void OpenMixer() noexcept;
     void Press(double x, double y) noexcept;
     void Release(double x, double y) noexcept;
     void ShowBubble() noexcept;
@@ -55,7 +58,8 @@ private:
     bool onThumb_ = false;
     bool dragging_ = false;
     double grab_ = 0.0;   // écart entre la souris et le milieu du curseur
-    double pageTo_ = 0.0;  // hauteur visée par un clic maintenu sur la glissière
+    double pageTo_ = 0.0;  // hauteur de la souris pendant un clic maintenu sur la glissière
+    int pageWay_ = 0;      // sens de ce clic, gardé jusqu'au relâchement
     int wheel_ = 0;       // fraction de cran en attente
     int sinceCheck_ = 0;  // relectures depuis le dernier contrôle de la sortie
     int unread_ = 0;      // relectures manquées d'affilée

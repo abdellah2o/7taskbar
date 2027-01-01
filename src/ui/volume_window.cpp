@@ -17,8 +17,7 @@ constexpr UINT kRefreshMs = 33;  // niveau du son : 30 images par seconde
 constexpr int kChecksEvery = 8;  // relectures entre deux contrôles de la sortie par défaut
 // Changement de sortie : Windows peut n'en avoir aucune un court instant.
 constexpr int kUnreadLimit = 30;
-constexpr UINT kPageDelayMs = 350;
-constexpr UINT kPageRepeatMs = 90;
+constexpr UINT kPageMs = 500;  // clic maintenu sur la glissière, relevé sous Windows 7
 constexpr UINT kTipDevice = 1;
 constexpr UINT kTipMute = 2;
 constexpr float kPeakStep = 114.0f;  // hauteur du niveau, en unités
@@ -165,14 +164,11 @@ void VolumeWindow::ShowBubble() noexcept {
                  });
 }
 
-// Un clic sur la glissière rapproche le curseur d'une page, sans dépasser la souris.
-void VolumeWindow::PageTowards(double y) noexcept {
-    const double middle = VolumeY(state_.volume);
-    if (std::abs(y - middle) <= kVolumeThumbHalfDip) {
-        KillTimer(window(), kPageTimerId);
-        return;
+void VolumeWindow::Page() noexcept {
+    const int volume = VolumeAfterPage(pageTo_, state_.volume, pageWay_);
+    if (volume != state_.volume) {
+        SetVolume(volume);
     }
-    SetVolume(state_.volume + (y < middle ? kVolumePage : -kVolumePage));
 }
 
 void VolumeWindow::Press(double x, double y) noexcept {
@@ -189,8 +185,9 @@ void VolumeWindow::Press(double x, double y) noexcept {
             ShowBubble();
         } else {
             pageTo_ = y;
-            SetTimer(window(), kPageTimerId, kPageDelayMs, nullptr);
-            PageTowards(y);  // peut arrêter ce minuteur
+            pageWay_ = VolumePageWay(y, state_.volume);
+            SetTimer(window(), kPageTimerId, kPageMs, nullptr);
+            Page();
         }
     }
     Redraw();
@@ -224,8 +221,7 @@ void VolumeWindow::Release(double x, double y) noexcept {
             OpenControlPanel(L"mmsys.cpl,,0");
             break;
         case VolumePart::Mixer:
-            Hide();
-            OpenSystemTool(L"sndvol.exe");
+            OpenMixer();
             break;
         default:
             break;
@@ -249,6 +245,10 @@ void VolumeWindow::OnMouse(UINT message, double x, double y) noexcept {
                 }
             } else {
                 Point(x, y);
+                if (pressed_ == VolumePart::Slider) {
+                    pageTo_ = y;
+                    Page();  // sans attendre le minuteur, comme Windows 7
+                }
             }
             break;
     }
@@ -263,17 +263,37 @@ void VolumeWindow::OnMouseLeave() noexcept {
 }
 
 void VolumeWindow::OnKey(WPARAM key) noexcept {
-    if (const auto volume = VolumeAfterKey(static_cast<unsigned>(key), state_.volume)) {
+    if (key == VK_RETURN) {
+        Hide();
+    } else if (const auto volume = VolumeAfterKey(static_cast<unsigned>(key), state_.volume)) {
         SetVolume(*volume);
     }
 }
 
 // Comme Windows 7 : le son au relâchement d'une touche de réglage, même si le volume n'a
-// pas changé ; jamais pour une autre touche, ni pour la molette.
+// pas changé ; jamais pour la molette. Les lettres, elles, sonnent à l'appui.
 void VolumeWindow::OnKeyUp(WPARAM key) noexcept {
     if (VolumeAfterKey(static_cast<unsigned>(key), state_.volume)) {
         PlayVolumeSample();
     }
+}
+
+void VolumeWindow::OnCharacter(wchar_t character) noexcept {
+    switch (VolumeAfterCharacter(character)) {
+        case VolumeTyping::Mixer:
+            OpenMixer();
+            break;
+        case VolumeTyping::Sample:
+            PlayVolumeSample();
+            break;
+        default:
+            break;
+    }
+}
+
+void VolumeWindow::OpenMixer() noexcept {
+    Hide();
+    OpenSystemTool(L"sndvol.exe");
 }
 
 void VolumeWindow::OnWheel(int delta, bool modified) noexcept {
@@ -292,8 +312,7 @@ void VolumeWindow::OnTimer(UINT_PTR id) noexcept {
     if (id == kRefreshTimerId) {
         Refresh();
     } else if (id == kPageTimerId) {
-        SetTimer(window(), kPageTimerId, kPageRepeatMs, nullptr);
-        PageTowards(pageTo_);
+        Page();
     }
 }
 

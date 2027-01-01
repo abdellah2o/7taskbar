@@ -71,11 +71,34 @@ Quand il sonne, relevé dans la machine virtuelle en écoutant sa sortie audio, 
 | Maj ou Ctrl enfoncée et molette | non, et le volume ne bouge pas |
 | relâcher Maj ou Tab ; couper ou rétablir le son | non |
 
+Les lettres, elles, sonnent à l'appui : voir plus bas.
+
 La première version ne sonnait que si le volume avait changé, et gardait ce son en attente après la molette, jusqu'à la touche suivante. Vérifié sur la barre réelle, son compris.
+
+## Clic maintenu et touches (01/01/2027)
+
+**Défaut :** en gardant le bouton enfoncé sur la glissière, le curseur pouvait faire des allers-retours sans fin (50, 70, 50… en visant 60). Le sens était recalculé à chaque page, toutes les 90 ms, une cadence estimée et non relevée.
+
+Relevé dans la machine virtuelle, image par image, et refait à l'identique :
+- le **sens est fixé à l'appui** et ne change plus. De 70 en visant 60, le volume passe à 50 et y reste ;
+- une page tout de suite, puis une **toutes les 500 ms**, et une à chaque mouvement de la souris, tant qu'elle est plus loin dans ce sens. De 70 en visant 60 puis 20 : 50, 30, 10. Remonter la souris ne fait rien ;
+- arrêt quand la souris est sur le curseur : jusqu'à 6 unités de son milieu, mesuré au pixel dans les deux sens.
+
+| Touche | Effet sous Windows 7 |
+|---|---|
+| lettres (avec Maj ou Ctrl aussi), é, chiffres, virgule, Retour arrière | « ding » à l'appui |
+| M | ferme la fenêtre et ouvre le mélangeur, sans « ding » |
+| V, Espace | rien |
+| Suppr, F5 | rien |
+| Entrée | ferme la fenêtre, sans « ding » |
+
+Les 26 lettres ont été essayées une par une. V n'a aucun effet visible ; c'est sans doute un raccourci vers le curseur, qui a déjà le clavier (supposé).
+
+Décisions dans `src/core/panel_layout.h` (`VolumePageWay`, `VolumeAfterPage`, `VolumeAfterCharacter`), testées. Les mêmes gestes, refaits sur la vraie fenêtre avec un faux volume (hors git), donnent les mêmes valeurs que Windows 7. Touches essayées aussi sur la barre réelle, son compris.
 
 ## Écarts connus
 
-- Windows 7 fait aussi « ding » quand on tape une lettre dans cette fenêtre ; ici, rien.
+- Alt avec une lettre ne fait rien sous Windows 7 ; non essayé ici.
 - Les chiffres diffèrent un peu : Segoe UI a changé depuis Windows 7.
 - L'image de l'appareil est toujours une enceinte, même avec un casque.
 - Pas de navigation au clavier entre les boutons du volume (touche Tab).

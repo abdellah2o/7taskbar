@@ -3,7 +3,9 @@
 #include <span>
 #include <string>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
+#include <initializer_list>
 #include <iterator>
 #include <optional>
 #include <string_view>
@@ -1112,6 +1114,55 @@ void PanelLayoutTests() {
               VolumePartAt(42, 221) == VolumePart::Mute && VolumePartAt(42, 276) == VolumePart::Mixer &&
               VolumePartAt(3, 100) == VolumePart::None && VolumePartAt(42, 245) == VolumePart::None,
           "zones du volume");
+    // Clic maintenu, relevé sous Windows 7. Une page à l'appui, puis toutes les 500 ms et
+    // à chaque mouvement de la souris ; ici, `aims` : hauteur de la souris à chaque page.
+    const auto hold = [](int volume, std::initializer_list<int> aims) {
+        const int way = VolumePageWay(VolumeY(*aims.begin()), volume);
+        for (const int aim : aims) {
+            volume = VolumeAfterPage(VolumeY(aim), volume, way);
+        }
+        return volume;
+    };
+    Check(hold(70, {60}) == 50 && hold(70, {60, 60, 60, 60}) == 50 &&
+              hold(50, {60, 60, 60, 60}) == 70,
+          "clic maintenu : une page trop loin, et il y reste");
+    Check(hold(50, {95}) == 70 && hold(50, {95, 95, 95, 95}) == 90 &&
+              hold(50, {88, 88, 88, 88}) == 90 && hold(0, {100, 100, 100, 100, 100}) == 100 &&
+              hold(100, {0, 0, 0, 0, 0, 0}) == 0,
+          "clic maintenu : page apres page jusqu'a la souris");
+    Check(hold(70, {60, 20, 20, 20}) == 10 && hold(70, {60, 90, 90}) == 50 &&
+              hold(70, {60, 10, 10, 95}) == 10,
+          "clic maintenu : suit la souris, sans jamais changer de sens");
+    Check(VolumePageWay(139, 40) == 1 && VolumePageWay(140, 40) == 0 &&
+              VolumePageWay(128, 60) == 0 && VolumePageWay(129, 60) == -1,
+          "clic maintenu : arret au pixel pres comme Windows 7");
+    bool settles = true;
+    for (int from = 0; from <= 100; ++from) {
+        for (int aim = 0; aim <= 100; ++aim) {
+            const int there = hold(from, {aim, aim, aim, aim, aim, aim});
+            settles = settles && there == hold(from, {aim, aim, aim, aim, aim, aim, aim}) &&
+                      std::abs(there - aim) <= kVolumePage;
+        }
+    }
+    Check(settles, "clic maintenu : le curseur s'arrete toujours");
+    bool letters = true;
+    for (wchar_t c = L'a'; c <= L'z'; ++c) {
+        const VolumeTyping wanted = c == L'm'   ? VolumeTyping::Mixer
+                                    : c == L'v' ? VolumeTyping::Nothing
+                                                : VolumeTyping::Sample;
+        letters = letters && VolumeAfterCharacter(c) == wanted &&
+                  VolumeAfterCharacter(static_cast<wchar_t>(c - L'a' + L'A')) == wanted;
+    }
+    Check(letters, "lettres : ding, sauf M (melangeur) et V (rien)");
+    Check(VolumeAfterCharacter(L'1') == VolumeTyping::Sample &&
+              VolumeAfterCharacter(L',') == VolumeTyping::Sample &&
+              VolumeAfterCharacter(L'\b') == VolumeTyping::Sample &&
+              VolumeAfterCharacter(0x01) == VolumeTyping::Sample &&
+              VolumeAfterCharacter(L' ') == VolumeTyping::Nothing &&
+              VolumeAfterCharacter(L'\t') == VolumeTyping::Nothing &&
+              VolumeAfterCharacter(L'\r') == VolumeTyping::Nothing &&
+              VolumeAfterCharacter(0x1B) == VolumeTyping::Nothing,
+          "autres touches : ding, sauf Espace, Tab, Entree et Echap");
     Check(OnVolumeThumb(38, 98, 82) && !OnVolumeThumb(38, 120, 82) && !OnVolumeThumb(52, 98, 82),
           "souris sur le curseur");
     using View = CalendarView;
