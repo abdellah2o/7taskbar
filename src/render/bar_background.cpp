@@ -2,6 +2,10 @@
 
 #include <wrl/client.h>
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
+
 #include "core/color.h"
 #include "render/aero_glass.h"
 #include "render/gradients.h"
@@ -14,6 +18,31 @@ namespace {
 constexpr float kTintOpacity = 0.45f;
 // Part des liserés conservée quand le reste du verre est invisible.
 constexpr float kMinimumEdge = 0.4f;
+
+// Un bout de la barre : plein de `outer` à `inner`, puis en fondu vers le milieu.
+void PaintShade(ID2D1DeviceContext* context, ID2D1SolidColorBrush* brush, float outer, float inner,
+                float top, float height, float unit, float strength) noexcept {
+    const float fade = kBarShadeFadeDip * unit;
+    const float end = inner + (inner < outer ? -fade : fade);
+    brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, kBarShadeStops.front().opacity * strength));
+    context->FillRectangle(
+        D2D1::RectF(std::min(outer, inner), top, std::max(outer, inner), height), brush);
+    std::array<D2D1_GRADIENT_STOP, kBarShadeStops.size()> stops{};
+    for (std::size_t i = 0; i < stops.size(); ++i) {
+        stops[i] = {kBarShadeStops[i].distance / kBarShadeFadeDip,
+                    D2D1::ColorF(0.0f, 0.0f, 0.0f, kBarShadeStops[i].opacity * strength)};
+    }
+    ComPtr<ID2D1GradientStopCollection> collection;
+    ComPtr<ID2D1LinearGradientBrush> gradient;
+    if (SUCCEEDED(context->CreateGradientStopCollection(
+            stops.data(), static_cast<UINT32>(stops.size()), &collection)) &&
+        SUCCEEDED(context->CreateLinearGradientBrush(
+            D2D1::LinearGradientBrushProperties({inner, 0.0f}, {end, 0.0f}), collection.Get(),
+            &gradient))) {
+        context->FillRectangle(D2D1::RectF(std::min(inner, end), top, std::max(inner, end), height),
+                               gradient.Get());
+    }
+}
 
 }  // namespace
 
@@ -55,7 +84,7 @@ void PaintGlassLayers(ID2D1DeviceContext* context, const D2D1_RECT_F& area,
 
 void PaintBarBackground(ID2D1DeviceContext* context, float width, float height, float line,
                         std::uint32_t colorization, float strength, ID2D1Bitmap* behind,
-                        ComPtr<ID2D1Effect>& effect) noexcept {
+                        ComPtr<ID2D1Effect>& effect, const BarEnds& ends, int dpi) noexcept {
     ComPtr<ID2D1SolidColorBrush> brush;
     if (FAILED(context->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f), &brush))) {
         return;
@@ -74,6 +103,14 @@ void PaintBarBackground(ID2D1DeviceContext* context, float width, float height, 
         const Rgba layer = GlassWithoutBehind(colorization, strength);
         brush->SetColor(D2D1::ColorF(layer.r, layer.g, layer.b, layer.a));
         context->FillRectangle(D2D1::RectF(0.0f, 0.0f, width, height), brush.Get());
+    }
+
+    if (ends.right > ends.left && strength > 0.0f) {
+        const float unit = static_cast<float>(dpi) / 96.0f;
+        PaintShade(context, brush.Get(), 0.0f, static_cast<float>(ends.left), 2.0f * line, height,
+                   unit, strength);
+        PaintShade(context, brush.Get(), width, static_cast<float>(ends.right), 2.0f * line,
+                   height, unit, strength);
     }
 
     // Bord haut : un filet sombre, puis le liseré clair juste en dessous.

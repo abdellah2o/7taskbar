@@ -74,7 +74,7 @@ IconPtr SolidIcon(std::uint32_t argb) {
 
 // La barre devant ce qui est déjà dessiné, `top` pixels sous le haut de l'image.
 void PaintBar(ID2D1DeviceContext* context, int width, int height, int top, float line,
-              std::uint32_t color) {
+              std::uint32_t color, const BarEnds& ends = {}, int dpi = 96) {
     ComPtr<ID2D1Bitmap> behind;
     ComPtr<ID2D1Effect> effect;
     const D2D1_RECT_U area{0, static_cast<UINT32>(top), static_cast<UINT32>(width),
@@ -89,7 +89,7 @@ void PaintBar(ID2D1DeviceContext* context, int width, int height, int top, float
         behind.Reset();
     }
     PaintBarBackground(context, static_cast<float>(width), static_cast<float>(height), line,
-                       color, 1.0f, behind.Get(), effect);
+                       color, 1.0f, behind.Get(), effect, ends, dpi);
 }
 
 bool SavePng(ID2D1Bitmap1* readback, D2D1_SIZE_U size, const wchar_t* output);
@@ -498,7 +498,8 @@ bool RenderStates(const wchar_t* output, int dpi, int width, std::uint32_t color
                                                static_cast<float>(height)),
                                    fill.Get());
         }
-        PaintBar(context.Get(), width, height, i * height, line, color);
+        PaintBar(context.Get(), width, height, i * height, line, color,
+                 BarEndsFor(startZone, zone.items.front().bounds.left, dpi), dpi);
 
         ButtonVisual button;
         button.bounds = {startZone, 0, startZone + buttonWidth, height};
