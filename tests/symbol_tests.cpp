@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <vector>
 
+#include "render/bar_background.h"
 #include "render/metrics.h"
 #include "render/notification_paint.h"
 
@@ -88,6 +89,82 @@ Columns BatteryColumns(IWICImagingFactory* imaging, ID2D1Factory* factory, int d
     return found;
 }
 
+// Colonne de la barre devant un fond uni, de haut en bas (0xRRGGBB).
+std::vector<std::uint32_t> BarColumn(IWICImagingFactory* imaging, ID2D1Factory* factory,
+                                     std::uint32_t behind) {
+    constexpr UINT kHeight = 40;
+    ComPtr<IWICBitmap> bitmap;
+    ComPtr<ID2D1RenderTarget> target;
+    ComPtr<ID2D1DeviceContext> context;
+    ComPtr<ID2D1Bitmap> back;
+    const D2D1_PIXEL_FORMAT format =
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
+    const std::vector<std::uint32_t> fill(kHeight, 0xFF000000u | behind);
+    if (FAILED(imaging->CreateBitmap(1, kHeight, GUID_WICPixelFormat32bppPBGRA,
+                                     WICBitmapCacheOnDemand, &bitmap)) ||
+        FAILED(factory->CreateWicBitmapRenderTarget(
+            bitmap.Get(),
+            D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE, format, 96.0f, 96.0f),
+            &target)) ||
+        FAILED(target.As(&context)) ||
+        FAILED(target->CreateBitmap(D2D1::SizeU(1, kHeight), fill.data(), 4,
+                                    D2D1::BitmapProperties(format), &back))) {
+        return {};
+    }
+    ComPtr<ID2D1Effect> effect;
+    context->BeginDraw();
+    context->Clear(D2D1::ColorF(0x000000));
+    PaintBarBackground(context.Get(), 1.0f, static_cast<float>(kHeight), 1.0f, 0xFF74B8FCu, 1.0f,
+                       back.Get(), effect);
+    std::vector<std::uint32_t> pixels(kHeight);
+    if (FAILED(context->EndDraw()) ||
+        FAILED(bitmap->CopyPixels(nullptr, 4, kHeight * 4,
+                                  reinterpret_cast<BYTE*>(pixels.data())))) {
+        return {};
+    }
+    for (std::uint32_t& pixel : pixels) {
+        pixel &= 0xFFFFFFu;
+    }
+    return pixels;
+}
+
+bool Near(std::uint32_t a, std::uint32_t b) {
+    for (const int shift : {0, 8, 16}) {
+        const int gap = static_cast<int>((a >> shift) & 0xFF) - static_cast<int>((b >> shift) & 0xFF);
+        if (gap < -2 || gap > 2) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Relevé sous Windows 7 : filet sombre, liseré clair, puis un corps uniforme.
+void BarTests(IWICImagingFactory* imaging, ID2D1Factory* factory) {
+    struct Sample {
+        std::uint32_t behind, dark, light, body;
+    };
+    constexpr Sample kSamples[] = {
+        {0x000000, 0x040608, 0x6B6F72, 0x090F14}, {0x808080, 0x272F37, 0xA0ACB8, 0x617589},
+        {0xFFFFFF, 0x4A5865, 0xD4E9FE, 0xB8DBFD}, {0xFF0000, 0x3A0D11, 0xBD7980, 0x91202B},
+        {0x00FF00, 0x124E27, 0x81DCA1, 0x2DC462}, {0x0000FF, 0x05083D, 0x6E72C2, 0x0D1499},
+        {0x1E8CF0, 0x13314C, 0x83AFD8, 0x307ABE},
+    };
+    for (const Sample& sample : kSamples) {
+        const std::vector<std::uint32_t> column = BarColumn(imaging, factory, sample.behind);
+        bool same = column.size() == 40 && Near(column[0], sample.dark) &&
+                    Near(column[1], sample.light);
+        for (std::size_t y = 2; same && y < column.size(); ++y) {
+            same = Near(column[y], sample.body);
+        }
+        std::printf("%s  barre devant %06X comme sous Windows 7\n", same ? "ok   " : "ECHEC",
+                    sample.behind);
+        if (!same && column.size() == 40) {
+            std::printf("       %06X %06X %06X\n", column[0], column[1], column[20]);
+        }
+        failures += same ? 0 : 1;
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -116,6 +193,7 @@ int main() {
     Check(alone.first == 8 && alone.last == 16, "débranchée, comme Windows 7", 96, 80);
     const Columns plugged = BatteryColumns(imaging.Get(), factory.Get(), 96, 80, true);
     Check(plugged.first == 5 && plugged.last == 17, "sur secteur, inchangée", 96, 80);
+    BarTests(imaging.Get(), factory.Get());
     std::printf("%d échec(s)\n", failures);
     return failures == 0 ? 0 : 1;
 }

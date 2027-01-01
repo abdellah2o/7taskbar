@@ -11,6 +11,24 @@ Pour chaque état (survol, appui, bouton actif...), on compare la capture à cel
 - Hauteur 40 (confirmée). Ligne 0 : filet sombre (environ 0,6 de noir sur le corps), ligne 1 : liseré clair (environ 0,4 de blanc), puis le corps. *Retirées dans la 1.2.0 par erreur de diagnostic, puis remises : voir [demarrage.md](demarrage.md#autres-demandes-du-même-jour).*
 - Le corps est **uniforme** sur toute la hauteur : sur un fond uni, la couleur est la même de la ligne 2 à la ligne 39. Notre barre avait un reflet sur la moitié haute qui s'arrêtait net à mi-hauteur, et un assombrissement en dégradé : remplacés par un assombrissement constant (0,31, la moyenne de l'ancien dégradé). Le panneau des miniatures garde son dégradé.
 
+### Verre exact (01/01/2027)
+Barre et menu Démarrer de Windows 7 capturés devant sept fonds unis (noir, gris, blanc, rouge, vert, bleu, bleu ciel), couleur d'origine `#74B8FC`. Une seule formule redonne les sept couleurs du corps de la barre, à une unité près par canal :
+
+`0,49 × fond flouté + 0,43 × couleur × luminosité du fond + 0,08 × couleur` (luminosité Rec. 709)
+
+C'est celle déjà relevée pour le cadre du volume et du calendrier ([volets.md](volets.md)) ; elle est maintenant commune (`src/core/aero_glass.h`, `src/render/aero_glass.cpp`). L'ancien fond de la barre (teinte à 45 %, puis noir à 31 %) n'en tenait pas compte : trop clair devant du noir (36, 57, 78 au lieu de 9, 15, 20), bien trop sombre devant du blanc (133, 154, 175 au lieu de 184, 219, 253). Aucun réglage ne pouvait le compenser.
+
+- **Filets du haut** : 0,60 de noir, puis 0,40 de blanc (avant : 0,55 et 0,38).
+- **`barOpacity`** dose le verre : 100, celui de Windows 7 ; 0, le fond seul.
+- **Fond `"clear"`** : il ne peut pas être lu ; une couche unie donne le même résultat devant un gris moyen.
+- **Bouton Démarrer** : 54 unités contre le bord de l'écran, puis 5 de vide. Il était centré dans les 59 de sa zone, donc 2 pixels trop à droite.
+
+Vérifié : `core_tests` et `symbol_tests` comparent le calcul puis le rendu aux valeurs relevées. Sur la barre réelle, avec `"color": "#74B8FC"`, une colonne vide est identique à celle de la machine virtuelle sur les 40 lignes et les sept fonds.
+
+Le panneau des miniatures garde son ancien verre, non comparé à Windows 7.
+
+**Menu Démarrer de Windows 7** : le même verre, sous un voile noir qui en garde 85 % en haut, 40 % au milieu et 99 % en bas ; ni ombre autour du menu, ni ombre sous le texte, ni bandes de reflet dans la machine virtuelle. Ce que permet Open-Shell : voir [m1.md](m1.md#menu-dopen-shell-au-plus-près-de-windows-7-01012027).
+
 ## Boutons
 
 - Premier bouton à x = 59, boutons de 60 de large (avec des icônes de 32), séparés de 2 (avant : 56, 56 et 1). Avec `iconSize` 28, le bouton fait 56. La valeur par défaut de `startZoneWidth` passe à 59.

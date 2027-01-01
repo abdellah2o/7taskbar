@@ -59,6 +59,7 @@ La zone de gauche est réservée au bouton Démarrer. Avec Open-Shell et un bout
 
 Réglages d'Open-Shell conseillés (cocher **Show all settings**, puis chercher par mot-clé) :
 - **Align start menu to working area** : le menu se pose juste sur 7taskbar, sans écart (sinon il s'aligne sur la barre de Windows, plus haute).
+- Couleur proche de Windows 7, avec le thème « Windows 7 » et son fond d'écran d'origine : décocher **Enable menu glass**, cocher **Override glass color**, mettre **Menu glass color** à `80D4FF`, et choisir **High** pour « Glass color intensity » dans les options du thème.
 - Menu transparent : décocher **Enable menu glass**, puis cocher **Override glass color** et choisir la couleur dans **Menu glass color** (essayé avec un thème Aero de type Windows 7).
 
 ### Boutons d'applications
@@ -107,6 +108,8 @@ Survolez le bouton d'une application ouverte : ses fenêtres apparaissent en min
 - **Verre** : `barOpacity` dose la teinte, l'assombrissement et le reflet (0 = aucun, 100 = verre Aero).
 - **Couleur** : celle de Windows, celle du menu d'Open-Shell (verre opaque comme son menu) ou une couleur au choix.
 
+- **Comme Windows 7** : `"backdrop": "blur", "blurRadius": 4, "barOpacity": 100, "color": "#74B8FC"` (sa couleur d'origine).
+
 Exemples : barre totalement transparente `"backdrop": "clear", "barOpacity": 0` ; verre Aero marqué `"backdrop": "blur", "blurRadius": 12, "barOpacity": 100`.
 
 ### Fenêtre Paramètres
@@ -142,7 +145,7 @@ Les réglages sont dans `%APPDATA%\7taskbar\config.json`, modifiable par la fen�
 | `startButton` | `"auto"` | `"auto"`, `"orb"` | Image du bouton d'Open-Shell, ou toujours l'orbe « 7 ». |
 | `backdrop` | `"blur"` | `"blur"`, `"clear"` | Fond flouté ou transparent net. |
 | `blurRadius` | `4` | 0 à 64 | Intensité du flou. |
-| `barOpacity` | `100` | 0 à 100 | Dose du verre. |
+| `barOpacity` | `100` | 0 à 100 | Dose du verre ; 100 : celui de Windows 7. |
 | `color` | `"auto"` | `"auto"`, `"openshell"`, `"#RRGGBB"` | Teinte du verre : couleur de Windows, du menu d'Open-Shell, ou au choix. |
 | `thumbnails` | `true` | booléen | Miniatures au survol. |
 | `aeroPeek` | `true` | booléen | Aperçu au survol d'une miniature ou d'« Afficher le bureau ». |

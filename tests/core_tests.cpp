@@ -1,4 +1,5 @@
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <span>
 #include <string>
@@ -12,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/aero_glass.h"
 #include "core/animation.h"
 #include "core/calendar.h"
 #include "core/capture_watch.h"
@@ -1093,6 +1095,42 @@ void CalendarModelTests() {
           "limite haute");
 }
 
+// Barre de Windows 7 relevée devant sept fonds unis, couleur d'origine (#74B8FC).
+void AeroGlassTests() {
+    struct Sample {
+        std::uint32_t behind;
+        std::uint32_t seen;
+    };
+    constexpr Sample kSamples[] = {
+        {0x000000, 0x090F14}, {0x808080, 0x617589}, {0xFFFFFF, 0xB8DBFD}, {0xFF0000, 0x91202B},
+        {0x00FF00, 0x2DC462}, {0x0000FF, 0x0D1499}, {0x1E8CF0, 0x307ABE},
+    };
+    const auto near = [](const Rgba& a, const Rgba& b, float gap) {
+        return std::abs(a.r - b.r) * 255.0f <= gap && std::abs(a.g - b.g) * 255.0f <= gap &&
+               std::abs(a.b - b.b) * 255.0f <= gap;
+    };
+    bool exact = true;
+    for (const Sample& sample : kSamples) {
+        exact = exact && near(ThroughGlass(GlassTint(sample.behind, 1.0f), 0xFF74B8FCu,
+                                           AeroGlassFor(1.0f)),
+                              GlassTint(sample.seen, 1.0f), 1.5f);
+    }
+    Check(exact, "verre : les sept couleurs relevees sous Windows 7");
+    const Rgba blue = GlassTint(0x1E8CF0, 1.0f);
+    Check(near(ThroughGlass(blue, 0xFF74B8FCu, AeroGlassFor(0.0f)), blue, 0.1f),
+          "verre a 0 : le fond seul");
+    // Sans pouvoir lire le fond : juste pour un gris moyen.
+    const Rgba gray{0.5f, 0.5f, 0.5f, 1.0f};
+    const Rgba layer = GlassWithoutBehind(0xFF74B8FCu, 1.0f);
+    const auto over = [&](float back, float front) {
+        return front * layer.a + back * (1.0f - layer.a);
+    };
+    Check(near({over(gray.r, layer.r), over(gray.g, layer.g), over(gray.b, layer.b), 1.0f},
+               ThroughGlass(gray, 0xFF74B8FCu, AeroGlassFor(1.0f)), 0.5f) &&
+              GlassWithoutBehind(0xFF74B8FCu, 0.0f).a == 0.0f,
+          "verre sans fond : couche unie equivalente");
+}
+
 void PanelLayoutTests() {
     // Positions relevées sur Windows 7 : écran de 1280 sur 954, barre à 914.
     const Rect screen{0, 0, 1280, 954};
@@ -1525,6 +1563,9 @@ void StartButtonTests() {
     Check(FitStartButton(90, 90, 100, 50) == Size{66, 66}, "reduite a la hauteur");
     Check(FitStartButton(120, 40, 60, 50) == Size{60, 20}, "reduite a la largeur");
     Check(FitStartButton(66, 66, 0, 50) == Size{}, "zone vide");
+    Check(StartButtonCenter(59, 96) == 27.0f && StartButtonCenter(118, 192) == 54.0f &&
+              StartButtonCenter(0, 96) == 0.0f,
+          "bouton Demarrer a sa place, comme sous Windows 7");
 }
 
 void VolumeSampleTests() {
@@ -1691,6 +1732,7 @@ int main() {
     WirelessTests();
     CalendarDateTests();
     CalendarModelTests();
+    AeroGlassTests();
     PanelLayoutTests();
     RightZoneTests();
     LanguageTests();

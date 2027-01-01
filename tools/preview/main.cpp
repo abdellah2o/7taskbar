@@ -32,6 +32,7 @@
 #include "core/jump_menu_layout.h"
 #include "core/layout.h"
 #include "core/native_reveal.h"
+#include "core/start_button.h"
 #include "render/bar_background.h"
 #include "render/buttons.h"
 #include "render/calendar_paint.h"
@@ -69,6 +70,26 @@ IconPtr SolidIcon(std::uint32_t argb) {
     }
     icon->glow = DominantColor(icon->pixels);
     return icon;
+}
+
+// La barre devant ce qui est déjà dessiné, `top` pixels sous le haut de l'image.
+void PaintBar(ID2D1DeviceContext* context, int width, int height, int top, float line,
+              std::uint32_t color) {
+    ComPtr<ID2D1Bitmap> behind;
+    ComPtr<ID2D1Effect> effect;
+    const D2D1_RECT_U area{0, static_cast<UINT32>(top), static_cast<UINT32>(width),
+                           static_cast<UINT32>(top + height)};
+    context->Flush();
+    if (FAILED(context->CreateBitmap(
+            D2D1::SizeU(static_cast<UINT32>(width), static_cast<UINT32>(height)),
+            D2D1::BitmapProperties(
+                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)),
+            &behind)) ||
+        FAILED(behind->CopyFromRenderTarget(nullptr, context, &area))) {
+        behind.Reset();
+    }
+    PaintBarBackground(context, static_cast<float>(width), static_cast<float>(height), line,
+                       color, 1.0f, behind.Get(), effect);
 }
 
 bool SavePng(ID2D1Bitmap1* readback, D2D1_SIZE_U size, const wchar_t* output);
@@ -152,10 +173,9 @@ bool Render(const wchar_t* output, int dpi, std::uint32_t color,
                                brush.Get());
     }
     const float line = LineWidth(dpi);
-    PaintBarBackground(context.Get(), static_cast<float>(width), static_cast<float>(height),
-                       line, color, 1.0f);
+    PaintBar(context.Get(), width, height, 0, line, color);
     DrawOrb(context.Get(),
-            D2D1::Point2F(static_cast<float>(startZone) * 0.5f,
+            D2D1::Point2F(StartButtonCenter(startZone, dpi),
                           static_cast<float>(height) * 0.5f),
             static_cast<float>(height) * kOrbRadiusRatio, OrbState::Normal);
 
@@ -336,8 +356,7 @@ bool RenderMenu(const wchar_t* output, int dpi, std::uint32_t color, const IconP
     const float line = LineWidth(dpi);
     context->SetTransform(
         D2D1::Matrix3x2F::Translation(0.0f, static_cast<float>(height - barHeight)));
-    PaintBarBackground(context.Get(), static_cast<float>(width),
-                       static_cast<float>(barHeight), line, color, 1.0f);
+    PaintBar(context.Get(), width, barHeight, height - barHeight, line, color);
 
     int left = margin;
     for (std::size_t m = 0; m < layouts.size(); ++m) {
@@ -479,8 +498,7 @@ bool RenderStates(const wchar_t* output, int dpi, int width, std::uint32_t color
                                                static_cast<float>(height)),
                                    fill.Get());
         }
-        PaintBarBackground(context.Get(), static_cast<float>(width), static_cast<float>(height),
-                           line, color, 1.0f);
+        PaintBar(context.Get(), width, height, i * height, line, color);
 
         ButtonVisual button;
         button.bounds = {startZone, 0, startZone + buttonWidth, height};
