@@ -1,10 +1,9 @@
 #include "render/aero_panel.h"
 
-#include <d2d1effects.h>
-
 #include <algorithm>
 
 #include "core/panel_layout.h"
+#include "render/aero_glass.h"
 #include "render/metrics.h"
 #include "render/panel_canvas.h"
 #include "render/window_frame.h"
@@ -16,46 +15,22 @@ namespace {
 
 constexpr D2D1_COLOR_F White(float alpha) noexcept { return {1.0f, 1.0f, 1.0f, alpha}; }
 
-// Verre de Windows 7 : part du fond flouté, part de la couleur selon la luminosité de ce
-// fond, part fixe de la couleur. Retrouve les couleurs relevées à une unité près.
-constexpr float kBehindShare = 0.49f;
-constexpr float kGlowShare = 0.43f;
-constexpr float kColorShare = 0.08f;
-
 ComPtr<ID2D1Brush> GlassBrush(ID2D1DeviceContext* context, const AeroPanelStyle& style,
                               const D2D1_RECT_F& window) noexcept {
-    const D2D1_COLOR_F c = Hex(style.colorization);
     ComPtr<ID2D1Brush> result;
-    ComPtr<ID2D1Effect> matrix;
-    if (style.behind && SUCCEEDED(context->CreateEffect(CLSID_D2D1ColorMatrix, &matrix))) {
-        // Chaque ligne : ce que donne un canal du fond (rouge, vert, bleu, opacité), puis
-        // la part fixe.
-        const auto row = [](float weight, const D2D1_COLOR_F& color, float r, float g, float b) {
-            return D2D1_VECTOR_4F{kGlowShare * weight * color.r + r,
-                                  kGlowShare * weight * color.g + g,
-                                  kGlowShare * weight * color.b + b, 0.0f};
-        };
-        const D2D1_VECTOR_4F red = row(0.2126f, c, kBehindShare, 0.0f, 0.0f);
-        const D2D1_VECTOR_4F green = row(0.7152f, c, 0.0f, kBehindShare, 0.0f);
-        const D2D1_VECTOR_4F blue = row(0.0722f, c, 0.0f, 0.0f, kBehindShare);
-        const D2D1_MATRIX_5X4_F values = D2D1::Matrix5x4F(
-            red.x, red.y, red.z, 0.0f, green.x, green.y, green.z, 0.0f, blue.x, blue.y, blue.z,
-            0.0f, 0.0f, 0.0f, 0.0f, 1.0f, kColorShare * c.r, kColorShare * c.g,
-            kColorShare * c.b, 0.0f);
-        matrix->SetInput(0, style.behind);
-        matrix->SetValue(D2D1_COLORMATRIX_PROP_COLOR_MATRIX, values);
-        ComPtr<ID2D1Image> image;
-        ComPtr<ID2D1ImageBrush> brush;
-        matrix->GetOutput(&image);
-        if (SUCCEEDED(context->CreateImageBrush(
-                image.Get(), D2D1::ImageBrushProperties(window), &brush))) {
-            result = brush;
-            return result;
-        }
+    ComPtr<ID2D1Effect> effect;
+    ComPtr<ID2D1ImageBrush> brush;
+    if (const auto image =
+            AeroGlassImage(context, effect, style.behind, style.colorization, AeroGlass{});
+        image && SUCCEEDED(context->CreateImageBrush(
+                     image.Get(), D2D1::ImageBrushProperties(window), &brush))) {
+        result = brush;
+        return result;
     }
     // Sans fond : la même part de couleur, à l'opacité moyenne du verre.
     ComPtr<ID2D1SolidColorBrush> plain;
-    context->CreateSolidColorBrush({c.r, c.g, c.b, kColorShare + kGlowShare}, &plain);
+    const D2D1_COLOR_F c = Hex(style.colorization);
+    context->CreateSolidColorBrush({c.r, c.g, c.b, 1.0f - AeroGlass{}.behind}, &plain);
     result = plain;
     return result;
 }

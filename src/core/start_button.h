@@ -49,4 +49,12 @@ constexpr Size FitStartButton(int frameWidth, int frameHeight, int zoneWidth,
             static_cast<int>(maxHeight)};
 }
 
+// Milieu du bouton dans sa zone, en pixels. Relevé sous Windows 7 : un bouton de 54 unités
+// contre le bord de l'écran, puis 5 de vide avant le premier bouton de la barre, soit les
+// 59 de la zone.
+inline constexpr int kStartButtonGapDip = 5;
+constexpr float StartButtonCenter(int zoneWidth, int dpi) noexcept {
+    return static_cast<float>(std::max(0, zoneWidth - ScaleDip(kStartButtonGapDip, dpi))) * 0.5f;
+}
+
 }  // namespace seventaskbar

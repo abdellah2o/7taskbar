@@ -61,6 +61,7 @@ private:
     std::unordered_map<std::uint64_t, Microsoft::WRL::ComPtr<ID2D1Bitmap1>> iconCache_;
     std::uint64_t cacheGeneration_ = 0;
     BackdropCache backdrop_;
+    Microsoft::WRL::ComPtr<ID2D1Effect> glass_;
 };
 
 }  // namespace seventaskbar

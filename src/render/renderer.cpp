@@ -17,6 +17,7 @@ namespace seventaskbar {
 void Renderer::Discard() noexcept {
     iconCache_.clear();
     backdrop_.Reset();
+    glass_.Reset();
     surface_.Discard();
 }
 
@@ -25,24 +26,21 @@ bool Renderer::Draw(HWND window, int width, int height, const BarVisual& visual,
     return surface_.Draw(window, width, height, [&](ID2D1DeviceContext* context) {
         if (cacheGeneration_ != surface_.generation()) {
             iconCache_.clear();
+            glass_.Reset();
             cacheGeneration_ = surface_.generation();
         }
-        if (ID2D1Bitmap1* backdrop =
-                backdrop_.Get(context, surface_.generation(), visual.wallpaper, visual.blurSigma,
-                              visual.barLeft, visual.barTop, width, height)) {
-            context->DrawBitmap(backdrop, D2D1::RectF(0.0f, 0.0f, static_cast<float>(width),
-                                                      static_cast<float>(height)),
-                                1.0f, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
-        }
+        ID2D1Bitmap1* behind =
+            backdrop_.Get(context, surface_.generation(), visual.wallpaper, visual.blurSigma,
+                          visual.barLeft, visual.barTop, width, height);
         const float line = LineWidth(visual.dpi);
         const float barHeight = static_cast<float>(height);
         PaintBarBackground(context, static_cast<float>(width), barHeight, line,
-                           visual.colorization, visual.strength);
+                           visual.colorization, visual.strength, behind, glass_);
         if (visual.startZoneWidth > 0 && visual.startImage) {
             PaintStartImage(context, visual, height);
         } else if (visual.startZoneWidth > 0) {
             DrawOrb(context,
-                    D2D1::Point2F(static_cast<float>(visual.startZoneWidth) * 0.5f,
+                    D2D1::Point2F(StartButtonCenter(visual.startZoneWidth, visual.dpi),
                                   barHeight * 0.5f),
                     barHeight * kOrbRadiusRatio, visual.orb);
         }
@@ -80,8 +78,9 @@ void Renderer::PaintStartImage(ID2D1DeviceContext* context, const BarVisual& vis
     const Rect normal = StartButtonFrame(width, height, 0);
     const Size size = FitStartButton(normal.right - normal.left, normal.bottom - normal.top,
                                      visual.startZoneWidth, barHeight);
-    // Centrée dans la zone, calée sur des pixels entiers pour rester nette.
-    const float left = std::floor(static_cast<float>(visual.startZoneWidth - size.width) * 0.5f);
+    // Calée sur des pixels entiers pour rester nette.
+    const float left = std::floor(StartButtonCenter(visual.startZoneWidth, visual.dpi) -
+                                  static_cast<float>(size.width) * 0.5f);
     const float top = std::floor(static_cast<float>(barHeight - size.height) * 0.5f);
     const D2D1_RECT_F target = D2D1::RectF(left, top, left + static_cast<float>(size.width),
                                            top + static_cast<float>(size.height));

@@ -33,6 +33,7 @@ target_link_libraries(taskbar_core PUBLIC project_options)
 
 # Dessin et icônes : partagés avec l'outil d'aperçu.
 add_library(taskbar_render STATIC
+    src/render/aero_glass.cpp
     src/render/aero_panel.cpp
     src/render/app_icon.cpp
     src/render/bar_background.cpp
