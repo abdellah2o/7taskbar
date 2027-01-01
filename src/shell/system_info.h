@@ -6,7 +6,11 @@
 #include <mmdeviceapi.h>
 #include <wrl/client.h>
 
+#include <cstdint>
 #include <string>
+
+#include "core/wireless.h"
+#include "shell/wireless.h"
 
 // Heure, état du système et « Afficher le bureau », par des API publiques.
 // COM doit être initialisé.
@@ -20,13 +24,12 @@ struct ClockText {
 
 ClockText ReadClock();
 
-enum class NetworkKind { None, Wired, Wireless };
-
 struct SystemStatus {
     bool hasAudio = false;
     bool muted = false;
     int volume = 0;  // 0 à 100
     NetworkKind network = NetworkKind::None;
+    int signalBars = -1;  // Wi-Fi : 0 à 5, -1 si la force est inconnue
     // Nom de la connexion tel que Windows l'affiche (pour le Wi-Fi, en général
     // le nom du réseau), vide s'il est inconnu, et accès à Internet.
     std::wstring networkName;
@@ -41,7 +44,8 @@ struct SystemStatus {
 class SystemStatusReader {
 public:
     SystemStatusReader() noexcept;
-    // Le réseau, plus coûteux à interroger, n'est relu qu'une fois sur trois.
+    // Le réseau, plus coûteux à interroger, n'est relu qu'une fois sur trois, ou
+    // dès que le Wi-Fi change d'état et pendant toute une connexion.
     SystemStatus Read() noexcept;
 
 private:
@@ -50,7 +54,11 @@ private:
 
     Microsoft::WRL::ComPtr<IMMDeviceEnumerator> audio_;
     Microsoft::WRL::ComPtr<IAudioEndpointVolume> volume_;
-    NetworkKind network_ = NetworkKind::None;
+    WirelessReader wireless_;
+    WirelessLink link_ = WirelessLink::None;
+    // Réseau configuré attendu 30 s au plus après la connexion ; force attendue 5 s.
+    WirelessTracker tracker_{30000, 5000};
+    WirelessTracker::View network_;
     std::wstring networkName_;
     bool internet_ = false;
     unsigned reads_ = 0;

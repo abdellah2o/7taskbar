@@ -25,7 +25,7 @@ Windows réserve la bande de la barre : les fenêtres agrandies s'arrêtent au-d
 ### Fenêtres qui passent dessous
 Quand on fait passer une fenêtre sous la barre, elle y apparaît floutée :
 - **Détection**, toutes les 100 ms (`WindowsBehindBar`) : fenêtres visibles, non réduites, non masquées par DWM, hors bureau, hors fenêtres traversables et hors 7taskbar, d'après leurs **bords visibles** (`DWMWA_EXTENDED_FRAME_BOUNDS` : le rectangle d'une fenêtre agrandie déborde de 9 px sous la barre).
-- **Capture fenêtre par fenêtre** (`WindowCapturer`, `src/shell/window_capture.cpp`, API Windows.Graphics.Capture) : une session par fenêtre, sans bordure de capture ni curseur, au plus 8 fenêtres. Seule la partie qui recouvre la barre est copiée en mémoire. Les fenêtres sont posées sur le fond d'écran de la plus basse à la plus haute, puis l'ensemble est flouté. La barre n'a jamais à être cachée des captures : elle reste visible dans les captures d'écran et les enregistrements de l'utilisateur.
+- **Capture fenêtre par fenêtre** (`src/shell/window_capture.cpp`, API Windows.Graphics.Capture), sur son propre fil depuis le 31/12/2026 (`WindowCapturer`, [plus bas](#capture-sur-son-propre-fil-31122026)) : une session par fenêtre, sans bordure de capture ni curseur, au plus 8 fenêtres. Seule la partie qui recouvre la barre est copiée en mémoire. Les fenêtres sont posées sur le fond d'écran de la plus basse à la plus haute, puis l'ensemble est flouté. La barre n'a jamais à être cachée des captures : elle reste visible dans les captures d'écran et les enregistrements de l'utilisateur.
 - **Cadence : celle de l'écran** (fréquence réglée dans les paramètres d'affichage, `EnumDisplaySettingsW` ; 60 si inconnue). Les minuteurs ordinaires ne descendant pas sous environ 15,6 ms, un fil dédié attend sur un minuteur haute résolution (`FramePacer`, `src/ui/frame_pacer.cpp`) et prévient la barre, sans accumulation de messages. Il ne tourne que tant qu'une fenêtre est sous la barre. Entre deux détections, chaque image ne reprend que les fenêtres déjà repérées ; rien n'est recomposé si aucune image n'a changé.
 - Pas de capture en `"clear"` (transparence déjà réelle) ni sous un jeu en plein écran.
 
@@ -47,7 +47,33 @@ Mesures (script local `memoire.ps1`, instance neuve avec la configuration de l'u
 | Après des survols (panneau, aperçu) | 59,1 Mo | 33,7 Mo |
 | Après une fenêtre sous la barre | 103,1 Mo, 2 424 handles, 40 fils | 48,6 Mo, 1 617 handles, 24 fils |
 
-Corrections, sans effet sur le rendu : la capture des fenêtres utilise le même périphérique Direct3D que les surfaces (`SharedD3D11Device`, `src/render/surface.cpp`) au lieu d'en créer un second (+44 Mo jamais rendus), et le relâche quand plus aucune fenêtre n'est sous la barre ; seule la zone utile du fond d'écran est gardée et envoyée à la carte graphique (au lieu de l'écran entier, 8 Mo par copie). Au repos, rien ne croît (handles, objets GDI et mémoire stables sur une minute). Le reste est surtout le coût fixe du rendu par la carte graphique (pilote, Direct2D, DirectWrite) et des bibliothèques du shell (icônes).
+Corrections, sans effet sur le rendu : la capture des fenêtres utilise le même périphérique Direct3D que les surfaces (`AcquireSharedGraphics`, `src/render/surface.cpp`) au lieu d'en créer un second (+44 Mo jamais rendus), et le relâche quand plus aucune fenêtre n'est sous la barre ; seule la zone utile du fond d'écran est gardée et envoyée à la carte graphique (au lieu de l'écran entier, 8 Mo par copie). Au repos, rien ne croît (handles, objets GDI et mémoire stables sur une minute). Le reste est surtout le coût fixe du rendu par la carte graphique (pilote, Direct2D, DirectWrite) et des bibliothèques du shell (icônes).
+
+**Relevé du 01/01/2027**, même grandeur (jeu de travail privé, la colonne « Mémoire » du Gestionnaire des tâches) : 59 Mo au démarrage, stables pendant 30 s ; 78 Mo après avoir ouvert le volume et le calendrier. L'écart avec les 44,7 Mo du tableau n'a pas été expliqué : les conditions diffèrent (fenêtres ouvertes, icônes hébergées) et les versions n'ont pas été comparées entre elles.
+
+## Capture sur son propre fil (31/12/2026)
+**Défaut :** la barre pouvait rester figée jusqu'à sa relance. Vu une fois pendant des essais, puis reproduit dans un programme à part, avec la même pile d'appels : `IGraphicsCaptureSession::Close()`, l'arrêt d'une capture, ne revient jamais quand le programme capturé vient d'être **arrêté de force**. L'appel était fait sur le fil d'interface.
+
+| Fin du programme capturé | Résultat |
+|---|---|
+| arrêté de force, capture fermée aussitôt | bloqué, après 3 à 45 essais |
+| arrêté de force, capture fermée 100 à 500 ms après | aucun blocage en 72 essais |
+| fermeture normale | aucun blocage en 290 essais |
+| fenêtre détruite proprement | aucun blocage en 138 essais |
+
+Le type de fil COM (STA ou MTA) et `put_IsBorderRequired` n'y changent rien. L'incident d'origine suivait la fermeture normale d'un script : l'appel est le même, mais cette circonstance n'a pas été reproduite.
+
+**Correction**, en deux protections :
+1. **Fermeture retardée** (`CloseDelay`, `src/core/capture_watch.h`) : une capture devenue inutile est fermée 500 ms plus tard, et ce délai repart si la fenêtre vient de disparaître. Une fenêtre qui revient entre-temps garde sa capture. À l'écran, elle disparaît tout de suite.
+2. **Fil séparé** (`src/shell/capture_thread.cpp`) : la barre envoie ses demandes et lit la dernière image, sans jamais attendre. Si un appel dure plus de 5 s, elle abandonne ce fil, en démarre un autre et l'écrit au journal. Au quatrième blocage, elle garde le fond d'écran seul jusqu'à sa relance.
+
+Le périphérique graphique reste partagé avec le dessin de la barre : ses appels sur ce fil se font sous le verrou de Direct2D (`ID2D1Multithread`).
+
+Vérifié :
+- `capture_tests` : un faux Windows qui refuse, ou qui ne répond jamais (remplacement du fil, renoncement, fermeture de la barre pendant un blocage) ;
+- vrai Windows, programme d'essai : 245 programmes arrêtés de force sans aucun blocage ; sans le délai, 4 blocages sur 230, pendant lesquels le fil d'interface n'a pas attendu plus de 0,2 ms ;
+- vraie barre : 123 programmes arrêtés de force sous elle, images toujours composées, ni fil ni handle en plus ;
+- fenêtre glissée en continu dessous : 143,7 images par seconde, environ 20 % d'un cœur.
 
 ## Coût processeur (écran à 144 Hz)
 Script local `barre_cadence2.ps1` (message de diagnostic `kQueryBehindFramesMessage` : nombre d'images composées) :

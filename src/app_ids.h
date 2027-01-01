@@ -15,6 +15,12 @@ inline constexpr wchar_t kFlyoutWindowClass[] = L"7taskbar.Thumbnails";
 inline constexpr wchar_t kPeekWindowClass[] = L"7taskbar.Peek";
 inline constexpr wchar_t kJumpMenuWindowClass[] = L"7taskbar.JumpMenu";
 inline constexpr wchar_t kOverflowWindowClass[] = L"7taskbar.Overflow";
+inline constexpr wchar_t kVolumeWindowClass[] = L"7taskbar.Volume";
+inline constexpr wchar_t kCalendarWindowClass[] = L"7taskbar.Calendar";
+// Bouton « Masquer » posé sur la barre de Windows remontée.
+inline constexpr wchar_t kNativeHideButtonClass[] = L"7taskbar.NativeHide";
+// Ombre des deux précédentes et bulle du volume : jamais cliquables.
+inline constexpr wchar_t kLayerWindowClass[] = L"7taskbar.Layer";
 
 // Messages de diagnostic en lecture seule, utilisés par les essais. wParam est
 // l'indice du bouton (sauf pour le nombre de boutons).

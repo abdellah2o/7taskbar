@@ -20,6 +20,7 @@ namespace seventaskbar {
 inline constexpr std::uint32_t kTraySignature = 0x34753423u;
 inline constexpr std::size_t kTrayHeaderBytes = 8;
 inline constexpr std::size_t kTrayIconDataBytes = 956;
+inline constexpr std::size_t kTrayTipChars = 128;  // infobulle, zéro final compris
 
 enum class TrayOperation : std::uint32_t {
     Add = 0,
@@ -74,7 +75,6 @@ inline std::optional<TrayMessage> ParseTrayMessage(std::span<const std::byte> da
     constexpr std::size_t base = kTrayHeaderBytes;
     // Positions dans NOTIFYICONDATAW 32 bits.
     constexpr std::size_t kTip = 24;
-    constexpr std::size_t kTipChars = 128;
     constexpr std::size_t kState = 280;
     constexpr std::size_t kVersion = 800;
     constexpr std::size_t kGuid = 936;
@@ -86,7 +86,7 @@ inline std::optional<TrayMessage> ParseTrayMessage(std::span<const std::byte> da
     message.flags = read32(base + 12);
     message.callback = read32(base + 16);
     message.icon = read32(base + 20);
-    for (std::size_t i = 0; i < kTipChars; ++i) {
+    for (std::size_t i = 0; i < kTrayTipChars; ++i) {
         wchar_t c = 0;
         std::memcpy(&c, data.data() + base + kTip + i * 2, sizeof(c));
         if (c == L'\0') {

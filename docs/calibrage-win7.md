@@ -63,11 +63,11 @@ Les anciens symboles étaient lissés et posés sur une ombre floue ; ceux de Wi
 
 - **Commun** : grille de 16 unités au milieu de la case de 24, une unité sous le milieu de la barre ; formes blanches opaques, contour noir d'un pixel à 50 %, gris moyen pour les creux. L'ombre floue ne sert plus qu'au survol et à l'appui sur la flèche.
 - **Flèche** : triangle en escalier de 7 sur 4, du blanc au gris bleuté (212, 217, 224), ombre plus dense en dessous.
-- **Batterie** : corps de 9 sur 14 et niveau de 9 lignes ; sur secteur, une prise et son câble devant, au lieu de l'éclair.
-- **Wi-Fi** : cinq barres de 2, espacées de 1, hautes de 2 à 10.
+- **Batterie** : corps de 9 sur 14 et niveau de 9 lignes ; sur secteur, une prise et son câble devant, au lieu de l'éclair. Débranchée (mesurée le 31/12/2026, VM débranchée) : même corps, sans la prise, recentré dans la grille : colonnes 8 à 16 de la case de 24, au lieu de 5 à 13 auparavant. Aux échelles où il reste un nombre impair de pixels, le pixel en trop est à gauche, comme sous Windows 7. Écart moyen avec Windows 7 : 0,9 niveau sur 255, 6 au plus. `tests/symbol_tests.cpp` mesure le centrage de 100 à 200 %.
+- **Wi-Fi** : cinq barres de 2, espacées de 1, hautes de 2 à 10. Barre éteinte (mesurée le 29/12/2026 sur la même planche, qui contient les six états de 0 à 5) : même contour, intérieur noir à 30 % au lieu de 50 %, sous un voile blanc réglé sur la hauteur dans la grille et non dans la barre : 12 % à la ligne 3, 19 % à la ligne 6, 38 % à la ligne 12.
 - **Réseau filaire** : écran sur pied avec un reflet coupé en biais, prise devant ; croix rouge sans connexion.
 - **Son** : une, deux ou trois ondes (la première n'est alors qu'un point) ; le haut-parleur se recentre quand il y a moins de deux ondes. Coupé : pastille rouge « sens interdit » ; sans sortie audio : pastille à croix.
 
 Vérifié avec `render_preview --symboles`, comparé pixel à pixel : Wi-Fi identique, écart moyen de 0,6 à 3 niveaux sur 255 pour les autres (4 à 6 pour les états barrés de rouge). Rendu aussi à 125, 150 et 200 %.
 
-Limites : la batterie débranchée est déduite de celle sur secteur (la VM ne montre pas cet état), sans les avertissements de batterie faible. Les barres du Wi-Fi restent toutes allumées : la force du signal n'est pas lue.
+Limites : pas d'avertissement de batterie faible. Force du Wi-Fi : les six dessins sont ceux de Windows 7 (écart moyen de 0,3 niveau sur 255 au plus, 2,3 au pire pixel), mais pas forcément ses seuils, que la VM en réseau filaire ne montre pas ; voir [m6.md](m6.md#force-du-signal-wi-fi-29122026).

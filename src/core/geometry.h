@@ -33,44 +33,60 @@ constexpr bool Covers(const Rect& window, const Rect& area) noexcept {
            window.bottom >= area.bottom;
 }
 
-// Barre face à une application plein écran (un jeu). Elle reste dessous tant
-// que le jeu est ouvert, même si une fenêtre passe un instant devant (chargement
-// d'une partie). L'ouverture du menu Démarrer la fait remonter, et elle reste
-// alors visible, quelle que soit l'application lancée ensuite, jusqu'au retour
-// dans le jeu. Elle revient pour de bon quand le jeu est fermé ou réduit.
-// À la fermeture du menu, Windows rend un instant la main au jeu avant
-// l'application choisie : le retour au jeu ne compte qu'après `kReturnMs` de
-// premier plan continu.
+// Ce qui est au premier plan pendant qu'un jeu en plein écran est ouvert.
+enum class FullscreenFocus {
+    Game,       // le jeu
+    Neutral,    // une autre fenêtre du même programme, l'une des nôtres, ou aucune
+    StartMenu,
+    Other,      // une autre application
+};
+
+// Barre face à une application plein écran (un jeu), comme celle de Windows : dessous
+// tant que le jeu est devant, au-dessus dès qu'une autre application y passe (Alt+Tab),
+// ou que le jeu est fermé ou réduit. Une fenêtre du jeu lui-même ne change rien.
+// Deux délais évitent les clignotements : une autre application ne compte qu'après
+// `kLeaveMs` (un jeu cède parfois la main un instant), le menu Démarrer tout de suite ; et
+// un retour au jeu ne compte qu'après `kReturnMs`, car à la fermeture de ce menu,
+// Windows lui rend un instant la main avant l'application choisie.
 class FullscreenLayer {
 public:
+    static constexpr long long kLeaveMs = 300;
     static constexpr long long kReturnMs = 500;
 
-    // Renvoie true si la barre doit être sous le jeu. `nowMs` : horloge monotone.
-    constexpr bool Update(bool foregroundFullscreen, bool fullscreenStillOpen,
-                          bool startMenuOpen, long long nowMs) noexcept {
-        if (!fullscreenStillOpen && !foregroundFullscreen) {
-            released_ = false;  // plus de jeu
-        } else if (startMenuOpen) {
-            released_ = true;
-        }
-        if (foregroundFullscreen) {
-            if (!inGame_) {
-                inGame_ = true;
-                inGameSince_ = nowMs;
+    // Renvoie true si la barre doit être sous le jeu. `gameOpen` : il est ouvert et non
+    // réduit. `nowMs` : horloge monotone.
+    constexpr bool Update(FullscreenFocus focus, bool gameOpen, long long nowMs) noexcept {
+        if (focus == FullscreenFocus::Game) {
+            if (focus_ != focus) {
+                since_ = nowMs;
             }
-            if (nowMs - inGameSince_ >= kReturnMs) {
+            focus_ = focus;
+            if (nowMs - since_ >= kReturnMs) {
                 released_ = false;  // vraiment revenu dans le jeu
             }
-        } else {
-            inGame_ = false;
+            return true;
         }
-        return foregroundFullscreen || (fullscreenStillOpen && !released_);
+        if (!gameOpen) {
+            released_ = false;
+            focus_ = FullscreenFocus::Neutral;
+            return false;
+        }
+        if (focus == FullscreenFocus::StartMenu) {
+            released_ = true;
+        } else if (focus == FullscreenFocus::Other) {
+            if (focus_ != focus) {
+                since_ = nowMs;
+            }
+            released_ = released_ || nowMs - since_ >= kLeaveMs;
+        }
+        focus_ = focus;
+        return !released_;
     }
 
 private:
-    bool released_ = false;  // le menu Démarrer a été ouvert depuis le jeu
-    bool inGame_ = false;
-    long long inGameSince_ = 0;
+    bool released_ = false;  // une autre application est passée devant le jeu
+    FullscreenFocus focus_ = FullscreenFocus::Neutral;
+    long long since_ = 0;  // début de `focus_`
 };
 
 // Bande de `height` pixels collée au bord bas de `area`. Sert à la proposition

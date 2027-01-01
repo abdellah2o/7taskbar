@@ -120,6 +120,30 @@ struct Glyph {
     }
 };
 
+// Pastille bleue marquée d'un « ? », en bas à droite, de la taille de celles du son.
+// Demandée par l'utilisateur, dessin original.
+void PaintQuestionBadge(const Glyph& g) noexcept {
+    g.Disc(11.5f, 11.5f, 5.0f, D2D1::ColorF(0.0f, 0.13f, 0.36f, 0.75f));
+    g.Disc(11.5f, 11.5f, 4.5f, D2D1::ColorF(0.10f, 0.45f, 0.88f));
+    // Crochet : trois quarts de tour depuis la gauche, puis une courte hampe.
+    ComPtr<ID2D1PathGeometry> path;
+    ComPtr<ID2D1GeometrySink> sink;
+    if (FAILED(g.factory->CreatePathGeometry(&path)) || FAILED(path->Open(&sink))) {
+        return;
+    }
+    sink->BeginFigure(g.At(9.9f, 10.1f), D2D1_FIGURE_BEGIN_HOLLOW);
+    sink->AddArc(D2D1::ArcSegment(g.At(12.3f, 11.45f), D2D1::SizeF(1.6f * g.u, 1.6f * g.u), 0.0f,
+                                  D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_LARGE));
+    sink->AddLine(g.At(11.5f, 12.0f));
+    sink->AddLine(g.At(11.5f, 13.0f));
+    sink->EndFigure(D2D1_FIGURE_END_OPEN);
+    if (SUCCEEDED(sink->Close())) {
+        g.brush->SetColor(kWhite);
+        g.context->DrawGeometry(path.Get(), g.brush, 1.2f * g.u);
+    }
+    g.Disc(11.5f, 14.5f, 0.75f, kWhite);
+}
+
 void PaintVolume(const Glyph& g, const SystemStatus& status) noexcept {
     const bool silent = status.muted || !status.hasAudio;
     // Zéro à trois ondes selon le niveau. Le haut-parleur se recentre quand il y a
@@ -182,17 +206,37 @@ void PaintVolume(const Glyph& g, const SystemStatus& status) noexcept {
     }
 }
 
-void PaintWireless(const Glyph& g) noexcept {
-    const auto bars = [&g](const auto& paint) {
-        for (int i = 0; i < 5; ++i) {
+// `lit` : barres allumées, de 0 à 5. Une barre éteinte garde le contour des autres,
+// sur un fond plus transparent et sous un voile blanc qui se renforce vers le bas.
+// `unknown` : force inconnue, un « ? » en bas à droite.
+void PaintWireless(const Glyph& g, int lit, bool unknown) noexcept {
+    const auto bars = [&g](int from, int to, const auto& paint) {
+        for (int i = from; i < to; ++i) {
             const float x = 1.0f + 3.0f * static_cast<float>(i);
             paint(x, 11.0f - 2.0f * static_cast<float>(i), x + 2.0f, 13.0f);
         }
     };
     g.Outline([&] {
-        bars([&g](float l, float t, float r, float b) { g.Rim(l, t, r, b, 0.0f); });
+        bars(0, kSignalBars, [&g](float l, float t, float r, float b) { g.Rim(l, t, r, b, 0.0f); });
+        g.context->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+        bars(lit, kSignalBars, [&g](float l, float t, float r, float b) {
+            g.Box(l, t, r, b, Black(0.6f));
+        });
+        g.context->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
     });
-    bars([&g](float l, float t, float r, float b) { g.Box(l, t, r, b, kWhite); });
+    bars(0, lit, [&g](float l, float t, float r, float b) { g.Box(l, t, r, b, kWhite); });
+    const D2D1_GRADIENT_STOP veil[] = {
+        {0.05f, White(0.122f)}, {0.15f, White(0.137f)}, {0.35f, White(0.192f)},
+        {0.95f, White(0.384f)},
+    };
+    if (const auto light = VerticalGradient(g.context, g.Y(3.0f), g.Y(13.0f), veil)) {
+        bars(lit, kSignalBars, [&](float l, float t, float r, float b) {
+            g.context->FillRectangle(D2D1::RectF(g.X(l), g.Y(t), g.X(r), g.Y(b)), light.Get());
+        });
+    }
+    if (unknown) {
+        PaintQuestionBadge(g);
+    }
 }
 
 // Écran sur pied, une prise de câble devant.
@@ -240,7 +284,16 @@ void PaintWired(const Glyph& g, bool connected) noexcept {
     }
 }
 
-void PaintBattery(const Glyph& g, const SystemStatus& status) noexcept {
+void PaintBattery(const Glyph& grid, const SystemStatus& status) noexcept {
+    Glyph g = grid;
+    if (!status.charging) {
+        // Sur secteur, la prise occupe la droite de la grille. Seule, la batterie se
+        // recentre ; s'il reste un nombre impair de pixels, elle penche à droite,
+        // comme sous Windows 7.
+        const float width = g.X(10.0f) - g.X(1.0f);
+        const float left = std::ceil(std::round(8.0f * g.u) - width / 2.0f);
+        g.x0 += left - (g.X(1.0f) - g.x0);
+    }
     g.Outline([&g] {
         g.Rim(1.0f, 3.0f, 10.0f, 14.0f, 1.0f);
         g.Rim(2.0f, 2.0f, 9.0f, 15.0f, 1.0f);
@@ -660,7 +713,12 @@ void PaintNotificationArea(ID2D1DeviceContext* context, const NotificationVisual
                         } else if (v.system == SystemIconKind::Battery) {
                             PaintBattery(glyph, visual.status);
                         } else if (visual.status.network == NetworkKind::Wireless) {
-                            PaintWireless(glyph);
+                            const int bars = visual.status.signalBars;
+                            PaintWireless(glyph, std::clamp(bars, 0, kSignalBars), bars < 0);
+                        } else if (visual.status.network == NetworkKind::Connecting) {
+                            PaintWireless(glyph,
+                                          std::clamp(visual.connectingBars, 0, kSignalBars),
+                                          false);
                         } else {
                             PaintWired(glyph, visual.status.network == NetworkKind::Wired);
                         }

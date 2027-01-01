@@ -5,6 +5,7 @@
 #include <iterator>
 
 #include "render/gradients.h"
+#include "render/window_frame.h"
 
 using Microsoft::WRL::ComPtr;
 
@@ -53,46 +54,6 @@ constexpr Streak kStreaks[] = {
 // L'axe : t = (x/largeur + kStreakSlope * (1 - y/hauteur)) / (1 + kStreakSlope).
 constexpr float kStreakSlope = 0.4157f;
 
-// Ombre : rectangles arrondis empilés, du plus petit au plus grand. Débords en
-// filets de chaque côté ; elle porte vers le bas et la droite.
-struct ShadowStep {
-    float alpha;
-    float left;
-    float top;
-    float right;
-    float bottom;
-};
-constexpr ShadowStep kActiveShadow[] = {
-    {0.1746f, 0.2f, 0.0f, 1.0f, 1.4f},
-    {0.1195f, 0.4f, 0.0f, 2.0f, 2.5f},
-    {0.0961f, 0.5f, 0.6f, 3.0f, 3.7f},
-    {0.0687f, 1.2f, 0.9f, 4.0f, 5.0f},
-    {0.0685f, 2.0f, 1.5f, 5.0f, 6.0f},
-    {0.0667f, 2.3f, 1.7f, 6.0f, 7.0f},
-    {0.0613f, 2.9f, 2.2f, 7.0f, 8.1f},
-    {0.0507f, 3.9f, 3.2f, 8.0f, 9.0f},
-    {0.0415f, 4.9f, 3.4f, 9.0f, 10.0f},
-    {0.0399f, 5.9f, 4.7f, 10.0f, 10.9f},
-    {0.0309f, 6.9f, 5.7f, 11.0f, 12.0f},
-    {0.0279f, 7.9f, 6.8f, 12.0f, 13.0f},
-    {0.0231f, 8.8f, 7.8f, 13.0f, 14.1f},
-    {0.0165f, 10.1f, 9.0f, 14.0f, 15.1f},
-    {0.0142f, 11.0f, 9.7f, 15.0f, 15.7f},
-    {0.0071f, 12.0f, 10.7f, 16.0f, 17.0f},
-    {0.0090f, 12.9f, 11.7f, 17.0f, 18.5f},
-};
-constexpr ShadowStep kInactiveShadow[] = {
-    {0.0843f, 0.0f, 0.1f, 1.0f, 1.0f},
-    {0.0666f, 0.9f, 0.7f, 2.0f, 2.0f},
-    {0.0495f, 1.2f, 1.6f, 3.0f, 3.0f},
-    {0.0419f, 2.2f, 1.6f, 4.0f, 3.9f},
-    {0.0361f, 2.7f, 2.9f, 5.0f, 5.0f},
-    {0.0259f, 4.1f, 4.1f, 6.0f, 6.1f},
-    {0.0193f, 5.1f, 5.1f, 7.0f, 7.1f},
-    {0.0101f, 5.9f, 5.9f, 8.0f, 7.9f},
-    {0.0050f, 6.8f, 6.8f, 9.0f, 8.9f},
-};
-
 // Coins hauts : voile blanc hors d'un grand cercle, de taille fixe quelle que soit
 // la fenêtre. Centre depuis le coin de la fenêtre, rayon du dégradé.
 constexpr float kCornerCenterX = 346.8f;
@@ -107,47 +68,6 @@ constexpr D2D1_GRADIENT_STOP kCorner[] = {
     CornerStop(452.0f, 0.235f), CornerStop(460.0f, 0.283f), CornerStop(468.0f, 0.316f),
     CornerStop(480.0f, 0.341f), CornerStop(500.0f, 0.364f), CornerStop(532.0f, 0.384f),
 };
-
-// Coins de la fenêtre : presque un pan coupé, relevé au pixel. En filets : retrait
-// du bord, début de la courbe et point de contrôle, depuis le coin.
-struct FrameShape {
-    float inset;
-    float end;
-    float control;
-};
-constexpr FrameShape kOuterShape{0.0f, 5.0f, 1.2f};
-constexpr FrameShape kInnerShape{1.0f, 6.0f, 2.2f};
-constexpr FrameShape kBlackLine{0.5f, 5.6f, 1.7f};
-constexpr FrameShape kWhiteLine{1.5f, 6.5f, 2.8f};
-
-ComPtr<ID2D1PathGeometry> FrameGeometry(ID2D1Factory* factory, const D2D1_RECT_F& rect,
-                                        const FrameShape& shape, float line) noexcept {
-    ComPtr<ID2D1PathGeometry> path;
-    ComPtr<ID2D1GeometrySink> sink;
-    if (FAILED(factory->CreatePathGeometry(&path)) || FAILED(path->Open(&sink))) {
-        return nullptr;
-    }
-    const D2D1_RECT_F r = Inset(rect, shape.inset * line);
-    const float room = std::max(0.0f, std::min(rect.right - rect.left,
-                                               rect.bottom - rect.top) * 0.5f);
-    const float e = std::min(shape.end * line, room);
-    const float c = std::min(shape.control * line, room);
-    const auto corner = [&](float cx, float cy, float x, float y) {
-        sink->AddQuadraticBezier(
-            D2D1::QuadraticBezierSegment(D2D1::Point2F(cx, cy), D2D1::Point2F(x, y)));
-    };
-    sink->BeginFigure(D2D1::Point2F(rect.left + e, r.top), D2D1_FIGURE_BEGIN_FILLED);
-    sink->AddLine(D2D1::Point2F(rect.right - e, r.top));
-    corner(rect.right - c, rect.top + c, r.right, rect.top + e);
-    sink->AddLine(D2D1::Point2F(r.right, rect.bottom - e));
-    corner(rect.right - c, rect.bottom - c, rect.right - e, r.bottom);
-    sink->AddLine(D2D1::Point2F(rect.left + e, r.bottom));
-    corner(rect.left + c, rect.bottom - c, r.left, rect.bottom - e);
-    sink->AddLine(D2D1::Point2F(r.left, rect.top + e));
-    corner(rect.left + c, rect.top + c, rect.left + e, r.top);
-    sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-    return SUCCEEDED(sink->Close()) ? path : nullptr;
-}
 
 ComPtr<ID2D1LinearGradientBrush> StreakBrush(ID2D1DeviceContext* context,
                                              const D2D1_RECT_F& screen) noexcept {
@@ -214,48 +134,6 @@ void PaintStreaks(ID2D1DeviceContext* context, ID2D1Factory* factory,
     }
 }
 
-// Ombre portée, seulement hors de la fenêtre.
-void PaintShadow(ID2D1DeviceContext* context, ID2D1Factory* factory,
-                 ID2D1SolidColorBrush* brush, const PeekSheet& sheet, float line) noexcept {
-    const D2D1_RECT_F& r = sheet.rect;
-    const ComPtr<ID2D1PathGeometry> window = FrameGeometry(factory, r, kOuterShape, line);
-    ComPtr<ID2D1RectangleGeometry> extent;
-    ComPtr<ID2D1PathGeometry> outside;
-    ComPtr<ID2D1GeometrySink> sink;
-    ComPtr<ID2D1Layer> layer;
-    if (!window ||
-        FAILED(factory->CreateRectangleGeometry(Inset(r, -20.0f * line), &extent)) ||
-        FAILED(factory->CreatePathGeometry(&outside)) || FAILED(outside->Open(&sink)) ||
-        FAILED(extent->CombineWithGeometry(window.Get(), D2D1_COMBINE_MODE_EXCLUDE, nullptr,
-                                           sink.Get())) ||
-        FAILED(sink->Close()) || FAILED(context->CreateLayer(&layer))) {
-        return;
-    }
-    context->PushLayer(D2D1::LayerParameters(Inset(r, -20.0f * line), outside.Get()),
-                       layer.Get());
-    const auto paint = [&](const ShadowStep& step) {
-        // Arrondi relevé sur les diagonales : il s'ouvre avec la distance.
-        const float reach = step.right;
-        const float round =
-            (sheet.active ? 9.0f + 0.9f * reach
-                          : 8.0f + 0.5f * reach + 0.04f * reach * reach) *
-            line;
-        brush->SetColor(Black(step.alpha));
-        context->FillRoundedRectangle(
-            D2D1::RoundedRect(
-                D2D1::RectF(r.left - step.left * line, r.top - step.top * line,
-                            r.right + step.right * line, r.bottom + step.bottom * line),
-                round, round),
-            brush);
-    };
-    if (sheet.active) {
-        std::for_each(std::begin(kActiveShadow), std::end(kActiveShadow), paint);
-    } else {
-        std::for_each(std::begin(kInactiveShadow), std::end(kInactiveShadow), paint);
-    }
-    context->PopLayer();
-}
-
 void PaintCorners(ID2D1DeviceContext* context, ID2D1Factory* factory, const PeekSheet& sheet,
                   float line) noexcept {
     const D2D1_RECT_F r = Inset(sheet.rect, line);
@@ -307,7 +185,7 @@ void PaintPeekGlass(ID2D1DeviceContext* context, const std::vector<PeekSheet>& s
         if (sheet.maximized) {
             continue;
         }
-        PaintShadow(context, factory.Get(), brush.Get(), sheet, line);
+        PaintWindowShadow(context, sheet.rect, sheet.active, line);
         PaintCorners(context, factory.Get(), sheet, line);
         // Filet noir à l'extérieur, filet blanc à l'intérieur.
         const float edge = sheet.active ? 0.8f : 0.6f;

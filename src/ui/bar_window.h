@@ -8,15 +8,18 @@
 #include <memory>
 #include <optional>
 #include <utility>
+#include <thread>
 #include <vector>
 
 #include "core/animation.h"
 #include "core/geometry.h"
+#include "core/native_reveal.h"
 
 #include "appbar/appbar.h"
 #include "render/renderer.h"
 #include "shell/config_store.h"
 #include "shell/wallpaper.h"
+#include "shell/journal.h"
 #include "shell/window_capture.h"
 #include "ui/button_list.h"
 #include "ui/button_tip.h"
@@ -59,8 +62,18 @@ private:
     static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
                                        LPARAM lParam) noexcept;
     LRESULT HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noexcept;
+    // Un clic sur la barre ferme le menu de Windows ouvert : préparé au survol, terminé
+    // quand le bouton s'enfonce.
+    void OnHover() noexcept;
+    void OnButtonDown() noexcept;
+    // La barre peut-elle prendre le premier plan ? Seulement survolée, menu ouvert.
+    void SetActivatable(bool activatable) noexcept;
     LRESULT HandleQuery(UINT message, std::size_t index) noexcept;
     void Reposition() noexcept;
+    void ShowNative(bool show) noexcept;
+    void ApplyNative() noexcept;
+    void OnNativeApplied(bool shown, bool done) noexcept;
+    void FinishNativeWork() noexcept;
     // Enregistre l'AppBar si besoin et réserve la bande du bas de l'écran
     // principal, sans afficher la fenêtre ni rien redessiner.
     bool ReserveWorkArea() noexcept;
@@ -171,7 +184,7 @@ private:
     std::shared_ptr<const WallpaperStrip> wallpaper_;
     // Capture de ce qu'il y a sous la barre, quand une fenêtre y passe.
     std::shared_ptr<const WallpaperStrip> behind_;
-    WindowCapturer capturer_;
+    WindowCapturer capturer_{&CreateWindowCaptureEngine, &WriteJournal};
     FramePacer behindPacer_;
     SettingsWindow settings_;
     // Fenêtre agrandie vers le bas jusque sous la barre : ramenée au-dessus.
@@ -195,7 +208,11 @@ private:
     int startupTicksLeft_ = 0;
     bool active_ = false;
     bool positioning_ = false;
-    bool nativeHeld_ = false;  // barre native volontairement visible
+    bool nativeWanted_ = false;  // la barre de Windows à la place de la nôtre
+    std::thread nativeWork_;     // changement en cours chez Windows
+    bool hovered_ = false;  // curseur sur la barre
+    NativeSurface openMenu_ = NativeSurface::None;    // menu de Windows ouvert, au survol
+    NativeSurface closedMenu_ = NativeSurface::None;  // fermé par le clic en cours
     int ownBroadcasts_ = 0;    // TaskbarCreated que nous avons nous-mêmes envoyés
     // Fenêtre de la barre de Windows connue : une autre signale un redémarrage
     // de l'Explorateur.

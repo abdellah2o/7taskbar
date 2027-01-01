@@ -4,18 +4,29 @@
 
 #include <windows.h>
 
+#include <shellapi.h>
+
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
 
 #include "core/tray_protocol.h"
+#include "core/tray_snapshot.h"
 #include "tray/tray_host.h"
+#include "tray/tray_store.h"
 
 using namespace seventaskbar;
 
@@ -52,8 +63,49 @@ std::atomic<HWND> nativeBar{nullptr};
 // Appelé une fois, pendant que l'hôte attend la réponse de la barre de Windows.
 std::function<void()> duringForward;
 
+// Ce que Windows sait des icônes, désignées par leur identifiant ou, pour une icône
+// à GUID, par son premier octet.
+struct NativeKnowledge {
+    std::uint32_t id = 0;
+    std::uint8_t guid = 0;
+    bool hidden = false;
+};
+std::mutex nativeMutex;
+std::vector<NativeKnowledge> nativeIcons;
+
+void SetNativeIcons(std::vector<NativeKnowledge> icons) {
+    const std::lock_guard lock(nativeMutex);
+    nativeIcons = std::move(icons);
+}
+
+// Réponse à Shell_NotifyIconGetRect. shell32 (relevé sur Windows 11 build 26300)
+// demande la taille (2), puis la position (1), en 40 octets : signature, question,
+// taille, 0, fenêtre, identifiant, GUID. L'Explorateur répond 0 pour une icône
+// inconnue, 0xFFFFFFFF pour une icône masquée par son application.
+LRESULT AnswerPlace(const COPYDATASTRUCT& data) {
+    std::uint32_t fields[10] = {};
+    if (data.cbData != sizeof(fields)) {
+        return 0;
+    }
+    std::memcpy(fields, data.lpData, sizeof(fields));
+    const auto guid = static_cast<std::uint8_t>(fields[6] & 0xFFu);
+    const std::lock_guard lock(nativeMutex);
+    for (const NativeKnowledge& icon : nativeIcons) {
+        if (guid != 0 ? icon.guid == guid : icon.guid == 0 && icon.id == fields[5]) {
+            return icon.hidden       ? LRESULT{0xFFFFFFFFu}
+                   : fields[1] == 2 ? LRESULT{MAKELONG(32, 48)}
+                                    : LRESULT{MAKELONG(1598, 1040)};
+        }
+    }
+    return 0;
+}
+
 LRESULT CALLBACK NativeProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     if (message == WM_COPYDATA) {
+        if (const auto* data = reinterpret_cast<const COPYDATASTRUCT*>(lParam);
+            data->dwData == 3) {
+            return AnswerPlace(*data);
+        }
         if (duringForward) {
             const auto action = std::exchange(duringForward, nullptr);
             action();
@@ -106,6 +158,10 @@ struct IconMessage {
     std::uint32_t id = 1;
     std::uint32_t callback = WM_APP + 1;
     HICON icon = nullptr;
+    const wchar_t* tip = nullptr;
+    bool hidden = false;
+    std::uint8_t guid = 0;  // premier octet du GUID, 0 : sans GUID
+    std::uint32_t version = 0;
 };
 
 LRESULT Send(HWND host, const IconMessage& icon) {
@@ -120,9 +176,18 @@ LRESULT Send(HWND host, const IconMessage& icon) {
     write32(4, static_cast<std::uint32_t>(icon.operation));
     write32(8 + 4, handle(icon.window));
     write32(8 + 8, icon.id);
-    write32(8 + 12, kTrayHasMessage | (icon.icon ? kTrayHasIcon : 0u));
+    write32(8 + 12, kTrayHasMessage | (icon.icon ? kTrayHasIcon : 0u) |
+                        (icon.tip ? kTrayHasTip : 0u) | (icon.hidden ? kTrayHasState : 0u) |
+                        (icon.guid ? kTrayHasGuid : 0u));
     write32(8 + 16, icon.callback);
     write32(8 + 20, handle(icon.icon));
+    for (std::size_t i = 0; icon.tip && icon.tip[i] != L'\0' && i < 127; ++i) {
+        std::memcpy(bytes.data() + 8 + 24 + i * 2, &icon.tip[i], 2);
+    }
+    write32(8 + 280, icon.hidden ? kTrayStateHidden : 0u);
+    write32(8 + 284, icon.hidden ? kTrayStateHidden : 0u);
+    write32(8 + 800, icon.version);
+    bytes[8 + 936] = std::byte{icon.guid};
     COPYDATASTRUCT data{1, static_cast<DWORD>(bytes.size()), bytes.data()};
     return SendMessageW(host, WM_COPYDATA, reinterpret_cast<WPARAM>(icon.window),
                         reinterpret_cast<LPARAM>(&data));
@@ -193,8 +258,9 @@ struct Bar {
     HWND window = nullptr;
     int changes = 0;
 
-    Bar() {
-        if (!host->Start(GetModuleHandleW(nullptr), {0, 0, 100, 40}, [this] { ++changes; })) {
+    explicit Bar(std::vector<SavedTrayIcon> saved = {}) {
+        if (!host->Start(GetModuleHandleW(nullptr), {0, 0, 100, 40}, [this] { ++changes; },
+                         std::move(saved))) {
             Abandon("démarrage de l'hôte");
         }
         window = FindHost();
@@ -318,10 +384,196 @@ void ClickTest(HWND barWindow) {
     Check(received == std::vector<UINT>{WM_APP + 7}, "clic transmis, message de Windows refuse");
 }
 
+const SavedTrayIcon* FindSaved(const std::vector<SavedTrayIcon>& icons, std::uint32_t id) {
+    const auto found = std::find_if(icons.begin(), icons.end(), [id](const SavedTrayIcon& i) {
+        return i.entry.id == id;
+    });
+    return found != icons.end() ? &*found : nullptr;
+}
+
+// Notre fausse barre répond comme l'Explorateur de Windows 11 (build 26300), mais
+// c'est le shell32 de la machine qui traduit : S_FALSE sur cette build pour une icône
+// masquée, une erreur sur Windows Server 2022, comme pour une icône inconnue.
+bool WindowsTellsHiddenIcons(HWND window) {
+    SetNativeIcons({{1, 0, true}});
+    NOTIFYICONIDENTIFIER identifier{};
+    identifier.cbSize = sizeof(identifier);
+    identifier.hWnd = window;
+    identifier.uID = 1;
+    RECT place{};
+    const HRESULT answer = Shell_NotifyIconGetRect(&identifier, &place);
+    SetNativeIcons({});
+    std::printf("       shell32 repond 0x%08lX pour une icone masquee\n",
+                static_cast<unsigned long>(answer));
+    return answer == S_FALSE;
+}
+
+// 7taskbar est fermé puis relancé pendant que les applications continuent, sans
+// redéposer leurs icônes.
+void RestartTest(HWND barWindow) {
+    std::vector<SavedTrayIcon> saved;
+    std::vector<SavedTrayIcon> before;
+    std::vector<SavedTrayIcon> after;
+    std::vector<TrayHost::Icon> shown;
+    std::uint64_t restoredKey = 0;
+    std::size_t afterAdd = 0;
+    std::uint64_t keyAfterAdd = 0;
+    std::wstring tipAfterAdd;
+    std::size_t afterDelete = 0;
+    const bool tellsHidden = WindowsTellsHiddenIcons(barWindow);
+    received.clear();
+    std::optional<Bar> bar;
+    bar.emplace();
+    RunApplication([&](HWND window) {
+        const auto onBar = [barWindow](const std::function<void()>& action) {
+            SendMessageW(barWindow, kRunOnBar, 0, reinterpret_cast<LPARAM>(&action));
+        };
+        const HICON icon = SquareIcon(32);
+        const HWND closed = CreateHidden(L"7taskbar.Application");
+        const HWND first = bar->window;
+        Send(first, {TrayOperation::Add, window, 1, WM_APP + 7, icon, L"Avant"});
+        Send(first, {TrayOperation::SetVersion, window, 1, 0, nullptr, nullptr, false, 0, 3});
+        Send(first, {TrayOperation::Add, window, 2, WM_APP + 1, icon, L"Masquée", true});
+        Send(first, {TrayOperation::Add, window, 3, WM_APP + 1, icon, L"Retirée ensuite"});
+        Send(first, {TrayOperation::Add, window, 4, WM_APP + 1, icon, L"Masquée ensuite"});
+        Send(first, {TrayOperation::Add, window, 5, WM_APP + 1, icon, L"GUID", false, 9});
+        Send(first, {TrayOperation::Add, window, 6, WM_APP + 1, icon, L"Autre processus"});
+        Send(first, {TrayOperation::Add, window, 7, WM_APP + 1, icon, L"Processus relancé"});
+        Send(first, {TrayOperation::Add, closed, 8, WM_APP + 1, icon, L"Fenêtre fermée"});
+        DestroyIcon(icon);
+        onBar([&] {
+            before = bar->host->Snapshot();
+            bar.reset();  // fermeture de 7taskbar
+        });
+        DestroyWindow(closed);
+        SetNativeIcons({{1}, {2, 0, true}, {4, 0, true}, {0, 9}, {6}, {7}, {8}});
+        onBar([&] {
+            // Par le même chemin que le vrai fichier.
+            if (auto parsed = ParseTrayIcons(SerializeTrayIcons(before))) {
+                saved = std::move(*parsed);
+            }
+            for (SavedTrayIcon& i : saved) {
+                i.process += i.entry.id == 6 ? 4 : 0;
+                i.processStarted -= i.entry.id == 7 ? 1 : 0;
+            }
+            bar.emplace(saved);  // relance
+            after = bar->host->Snapshot();
+            shown = bar->host->VisibleIcons();
+            if (!shown.empty()) {
+                restoredKey = shown[0].key;
+                bar->host->SendMouse(restoredKey, WM_LBUTTONUP, {5, 5});
+            }
+        });
+        MSG message;
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+            DispatchMessageW(&message);
+        }
+        // Une application qui, elle, redépose son icône.
+        const HWND second = bar->window;
+        Send(second, {TrayOperation::Add, window, 1, WM_APP + 7, nullptr, L"Après"});
+        onBar([&] {
+            afterAdd = bar->host->count();
+            const auto icons = bar->host->VisibleIcons();
+            keyAfterAdd = icons.empty() ? 0 : icons[0].key;
+            tipAfterAdd = icons.empty() ? L"" : icons[0].tip;
+        });
+        Send(second, {TrayOperation::Delete, window, 1, 0, nullptr});
+        onBar([&] { afterDelete = bar->host->count(); });
+    });
+    SetNativeIcons({});
+
+    Check(before.size() == 8 && saved.size() == 8, "toutes les icones enregistrees");
+    const SavedTrayIcon* plain = FindSaved(after, 1);
+    const SavedTrayIcon* original = FindSaved(before, 1);
+    Check(plain && original && plain->entry.tip == L"Avant" && plain->entry.version == 3 &&
+              plain->entry.callback == WM_APP + 7 && !plain->entry.hidden &&
+              plain->width == 32 && plain->height == 32 && plain->pixels == original->pixels &&
+              plain->process == GetCurrentProcessId() && plain->processStarted != 0,
+          "icone reprise a l'identique");
+    // Sans réponse sûre de Windows, une icône masquée est écartée comme une inconnue.
+    const auto hiddenAsExpected = [&](std::uint32_t id) {
+        const SavedTrayIcon* icon = FindSaved(after, id);
+        return tellsHidden ? icon && icon->entry.hidden : !icon;
+    };
+    Check(hiddenAsExpected(2), tellsHidden ? "icone masquee reprise"
+                                           : "icone masquee ecartee (reponse ambigue)");
+    Check(!FindSaved(after, 3), "icone retiree entre-temps ecartee");
+    Check(hiddenAsExpected(4), tellsHidden ? "icone masquee entre-temps : etat de Windows"
+                                           : "icone masquee entre-temps ecartee (idem)");
+    Check(FindSaved(after, 5) && FindSaved(after, 5)->entry.hasGuid, "icone a GUID reprise");
+    Check(!FindSaved(after, 6), "autre processus ecarte");
+    Check(!FindSaved(after, 7), "processus relance sous le meme numero ecarte");
+    Check(!FindSaved(after, 8), "fenetre fermee ecartee");
+    const std::size_t kept = tellsHidden ? 4 : 2;
+    Check(after.size() == kept && shown.size() == 2, "seules les icones montrees sont affichees");
+    // En version 3, le clic est suivi de NIN_SELECT, par le même message.
+    Check(received == std::vector<UINT>{WM_APP + 7, WM_APP + 7}, "clic sur une icone reprise");
+    Check(afterAdd == kept && keyAfterAdd == restoredKey && tipAfterAdd == L"Après",
+          "icone redeposee : mise a jour, pas de doublon");
+    Check(afterDelete == kept - 1, "icone reprise puis retiree");
+}
+
+// L'enregistrement est refait quand une icône arrive, part ou reçoit une image, pas
+// à chaque image d'une icône animée.
+void RevisionTest() {
+    Bar bar;
+    std::vector<std::uint64_t> revisions;
+    RunApplication([&](HWND window) {
+        const HICON icon = SquareIcon(16);
+        const auto step = [&](const IconMessage& message) {
+            Send(bar.window, message);
+            revisions.push_back(bar.host->revision());
+        };
+        step({TrayOperation::Add, window, 1});
+        step({TrayOperation::Modify, window, 1, WM_APP + 1, icon});
+        step({TrayOperation::Modify, window, 1, WM_APP + 1, icon, L"Nouvelle infobulle"});
+        step({TrayOperation::Delete, window, 1});
+        DestroyIcon(icon);
+    });
+    Check(revisions.size() == 4 && revisions[0] != revisions[1] &&
+              revisions[1] == revisions[2] && revisions[2] != revisions[3],
+          "changements qui meritent un enregistrement");
+}
+
+// Le vrai fichier, dans un dossier temporaire.
+void StoreTest() {
+    wchar_t temporary[MAX_PATH + 1] = {};
+    GetTempPathW(static_cast<DWORD>(std::size(temporary)), temporary);
+    const std::filesystem::path directory =
+        std::filesystem::path(temporary) /
+        (L"7taskbar-essais-" + std::to_wstring(GetCurrentProcessId()));
+    SetEnvironmentVariableW(L"SEVENTASKBAR_CONFIG_DIR", directory.c_str());
+    const std::filesystem::path file = directory / L"icones.bin";
+    Check(LoadTrayIcons().empty(), "sans fichier : rien a reprendre");
+
+    SavedTrayIcon icon;
+    icon.entry.window = 0x1234;
+    icon.entry.tip = L"Été";
+    icon.process = 42;
+    Check(SaveTrayIcons({icon}), "fichier ecrit, dossier cree");
+    const std::vector<SavedTrayIcon> loaded = LoadTrayIcons();
+    Check(loaded.size() == 1 && loaded[0].entry.tip == L"Été", "fichier relu");
+    Check(SaveTrayIcons({}) && LoadTrayIcons().empty(), "fichier remplace");
+
+    std::ofstream(file, std::ios::binary) << "n'importe quoi";
+    Check(LoadTrayIcons().empty(), "fichier abime ignore");
+    std::error_code error;
+    std::filesystem::resize_file(file, kMaxTraySnapshotBytes + 1, error);
+    Check(!error && LoadTrayIcons().empty(), "fichier trop gros ignore");
+
+    std::filesystem::remove(file, error);
+    std::filesystem::remove(directory, error);
+    Check(!std::filesystem::exists(directory), "dossier d'essai retire");
+    SetEnvironmentVariableW(L"SEVENTASKBAR_CONFIG_DIR", nullptr);
+}
+
 }  // namespace
 
 int main() {
-    desktop = CreateDesktopW(L"7taskbar-essais", nullptr, nullptr, 0, GENERIC_ALL, nullptr);
+    // Un bureau par lancement : deux essais simultanés (Release et Debug) verraient
+    // sinon les fenêtres l'un de l'autre.
+    const std::wstring name = L"7taskbar-essais-" + std::to_wstring(GetCurrentProcessId());
+    desktop = CreateDesktopW(name.c_str(), nullptr, nullptr, 0, GENERIC_ALL, nullptr);
     if (!desktop) {
         Abandon("création du bureau d'essai");
     }
@@ -339,6 +591,9 @@ int main() {
     FilterTest();
     ImageSizeTest();
     ClickTest(barWindow);
+    RestartTest(barWindow);
+    RevisionTest();
+    StoreTest();
 
     std::printf("%s\n", failures == 0 ? "tout est bon" : "des essais ont echoue");
     std::fflush(stdout);

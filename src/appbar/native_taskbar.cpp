@@ -217,6 +217,25 @@ bool Hide() noexcept {
     }
 }
 
+bool ShowInstead() noexcept {
+    const MutexLock lock(kStateMutexName, kStateLockTimeoutMs);
+    if (!lock.owned() || !FindNative() || !StateFileExists()) {
+        return false;
+    }
+    ApplyAppBarState(QueryAppBarState() & ~static_cast<UINT>(ABS_AUTOHIDE));
+    ShowAllTaskbarWindows(SW_SHOWNA);
+    return true;
+}
+
+void HideWindows() noexcept {
+    for (const wchar_t* className : {kPrimaryClass, kSecondaryClass}) {
+        HWND window = nullptr;
+        while ((window = NextForeignWindow(window, className)) != nullptr) {
+            ShowWindowAsync(window, SW_HIDE);
+        }
+    }
+}
+
 void EnforceHidden() noexcept {
     const MutexLock lock(kStateMutexName, 0);
     if (!lock.owned() || !StateFileExists()) {

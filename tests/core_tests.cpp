@@ -3,13 +3,18 @@
 #include <span>
 #include <string>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
+#include <initializer_list>
 #include <iterator>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/animation.h"
+#include "core/calendar.h"
+#include "core/capture_watch.h"
 #include "core/color.h"
 #include "core/command_line.h"
 #include "core/config.h"
@@ -21,10 +26,13 @@
 #include "core/jump_menu_layout.h"
 #include "core/language.h"
 #include "core/layout.h"
+#include "core/native_reveal.h"
 #include "core/notify_settings.h"
+#include "core/panel_layout.h"
 #include "core/overflow_layout.h"
 #include "core/restore_state.h"
 #include "core/resize_clamp.h"
+#include "core/save_delay.h"
 #include "core/start_button.h"
 #include "core/startup_approved.h"
 #include "core/startup_report.h"
@@ -35,7 +43,10 @@
 #include "core/tray_icons.h"
 #include "core/appbar_protocol.h"
 #include "core/tray_protocol.h"
+#include "core/tray_snapshot.h"
+#include "core/volume_sample.h"
 #include "core/wallpaper_layout.h"
+#include "core/wireless.h"
 
 using namespace seventaskbar;
 
@@ -760,6 +771,422 @@ void TrayLimitTests() {
           "messages de Windows refuses pour les clics");
 }
 
+void TrayRestoreTests() {
+    TrayIconList list;
+    TrayEntry entry;
+    entry.window = 1;
+    entry.id = 7;
+    entry.tip = L"Reprise";
+    entry.callback = 0x8001;
+    const std::uint64_t key = list.Restore(entry);
+    Check(key != 0 && list.entries().size() == 1 && list.entries()[0].key == key,
+          "icone reprise");
+    Check(list.Restore(entry) == 0 && list.entries().size() == 1, "deja la : pas de doublon");
+    list.Apply(*ParseTrayMessage(TrayBytes(0, 1, 7, 0x04, L"Redeposee")));
+    Check(list.entries().size() == 1 && list.entries()[0].key == key &&
+              list.entries()[0].tip == L"Redeposee",
+          "redeposee par son application : mise a jour");
+    TrayEntry byGuid;
+    byGuid.window = 2;
+    byGuid.hasGuid = true;
+    byGuid.guid[0] = 9;
+    Check(list.Restore(byGuid) != 0, "icone a GUID reprise");
+    byGuid.window = 3;
+    Check(list.Restore(byGuid) == 0, "meme GUID : pas de doublon");
+    list.Apply(*ParseTrayMessage(TrayBytes(0, 4, 5, 0x20, L"", 0, 0, 0, 9)));
+    Check(list.entries().size() == 2 && list.entries()[1].window == 4,
+          "GUID redepose par une autre fenetre");
+    entry.window = 5;
+    for (entry.id = 0; entry.id < 1000; ++entry.id) {
+        list.Restore(entry);
+    }
+    Check(list.entries().size() == 2 + kMaxTrayIconsPerWindow, "reprise bornee par fenetre");
+    entry.id = 1;
+    for (entry.window = 6; entry.window < 1000; ++entry.window) {
+        list.Restore(entry);
+    }
+    Check(list.entries().size() == kMaxTrayIcons, "reprise bornee au total");
+}
+
+void TrayRevisionTests() {
+    TrayIconList list;
+    std::uint64_t last = list.revision();
+    const auto changes = [&](const std::vector<std::byte>& data) {
+        list.Apply(*ParseTrayMessage(data));
+        return std::exchange(last, list.revision()) != list.revision();
+    };
+    Check(changes(TrayBytes(0, 1, 1, 0x05, L"A")), "revision : ajout");
+    Check(!changes(TrayBytes(1, 1, 1, 0x05, L"B")), "revision : infobulle sans effet");
+    Check(changes(TrayBytes(1, 1, 1, 0x08, L"", 1, 1)), "revision : masquee");
+    Check(!changes(TrayBytes(1, 1, 1, 0x08, L"", 1, 1)), "revision : deja masquee");
+    Check(changes(TrayBytes(4, 1, 1, 0, L"", 0, 0, 4)), "revision : version du protocole");
+    Check(!changes(TrayBytes(2, 9, 9, 0)), "revision : retrait d'une inconnue sans effet");
+    Check(changes(TrayBytes(2, 1, 1, 0)), "revision : retrait");
+}
+
+SavedTrayIcon SampleIcon(std::uint32_t window) {
+    SavedTrayIcon icon;
+    icon.entry.window = window;
+    icon.entry.id = 0xFFFFFFFFu;
+    icon.entry.hasGuid = true;
+    icon.entry.guid = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+    icon.entry.callback = 0x8001;
+    icon.entry.version = 4;
+    icon.entry.hidden = true;
+    icon.entry.tip = L"Infobulle accentuée";
+    icon.process = 1234;
+    icon.processStarted = 0x01DC123456789ABCull;
+    icon.width = 3;
+    icon.height = 2;
+    icon.pixels = {0, 0xFFFFFFFFu, 0x80402010u, 4, 5, 6};
+    return icon;
+}
+
+void TraySnapshotTests() {
+    const auto same = [](const SavedTrayIcon& a, const SavedTrayIcon& b) {
+        return a.entry.window == b.entry.window && a.entry.id == b.entry.id &&
+               a.entry.hasGuid == b.entry.hasGuid && a.entry.guid == b.entry.guid &&
+               a.entry.callback == b.entry.callback && a.entry.version == b.entry.version &&
+               a.entry.hidden == b.entry.hidden && a.entry.tip == b.entry.tip &&
+               a.process == b.process && a.processStarted == b.processStarted &&
+               a.width == b.width && a.height == b.height && a.pixels == b.pixels;
+    };
+    SavedTrayIcon bare;  // sans infobulle, image, GUID ni heure de création
+    bare.entry.window = 2;
+    bare.process = 4;
+    const std::string data = SerializeTrayIcons({SampleIcon(1), bare});
+    const auto icons = ParseTrayIcons(data);
+    Check(icons && icons->size() == 2 && same((*icons)[0], SampleIcon(1)) &&
+              same((*icons)[1], bare),
+          "enregistrement relu a l'identique");
+    const auto none = ParseTrayIcons(SerializeTrayIcons({}));
+    Check(none && none->empty(), "enregistrement sans icone");
+
+    bool refused = !ParseTrayIcons({});
+    for (std::size_t length = 0; length < data.size(); ++length) {
+        refused = refused && !ParseTrayIcons(std::string_view(data).substr(0, length));
+    }
+    Check(refused, "fichier tronque refuse, quelle que soit la coupure");
+    Check(!ParseTrayIcons(data + '\0'), "octets en trop refuses");
+
+    // Positions dans le fichier : en-tête de 12 octets, puis la première icône.
+    const auto altered = [&data](std::size_t offset, std::uint32_t value) {
+        std::string copy = data;
+        std::memcpy(copy.data() + offset, &value, sizeof(value));
+        return ParseTrayIcons(copy);
+    };
+    Check(!altered(0, 0) && !altered(4, 2), "signature ou version inconnue refusee");
+    Check(!altered(8, 0xFFFFFFFFu) && !altered(8, kMaxTrayIcons + 1) && !altered(8, 1),
+          "nombre d'icones faux refuse");
+    Check(!altered(12, 0) && !altered(12 + 36, 0), "fenetre ou processus nul refuse");
+    Check(!altered(12 + 8, 4), "option inconnue refusee");
+    Check(!altered(12 + 48, 129) && !altered(12 + 48, 0xFFFFFFFFu), "infobulle trop longue");
+    Check(!altered(12 + 52, 81) && !altered(12 + 52, 0) && !altered(12 + 56, 0x40000000u),
+          "taille d'image refusee");
+    const auto close = altered(12 + 28, 0x0010);  // WM_CLOSE
+    Check(close && (*close)[0].entry.callback == 0, "message de Windows retire");
+
+    SavedTrayIcon large = SampleIcon(1);
+    large.width = large.height = 81;
+    large.pixels.assign(81 * 81, 0);
+    SavedTrayIcon wrong = SampleIcon(1);
+    wrong.pixels.pop_back();
+    const auto kept = ParseTrayIcons(SerializeTrayIcons({large, wrong, SampleIcon(3)}));
+    Check(kept && kept->size() == 1 && (*kept)[0].entry.window == 3,
+          "icone hors limites non ecrite");
+    SavedTrayIcon biggest = SampleIcon(1);
+    biggest.entry.tip.assign(kTrayTipChars, L'x');
+    biggest.width = biggest.height = kMaxTrayIconPixels;
+    biggest.pixels.assign(std::size_t{kMaxTrayIconPixels} * kMaxTrayIconPixels, 1);
+    const std::string full =
+        SerializeTrayIcons(std::vector<SavedTrayIcon>(kMaxTrayIcons + 5, biggest));
+    Check(full.size() == kMaxTraySnapshotBytes && ParseTrayIcons(full)->size() == kMaxTrayIcons,
+          "taille maximale du fichier");
+}
+
+void SaveDelayTests() {
+    SaveDelay delay(2000, 30000);
+    Check(!delay.Observe(1, 0) && !delay.Observe(1, 1000) && delay.Observe(1, 2000),
+          "enregistre apres deux secondes de calme");
+    Check(!delay.Observe(1, 3000) && !delay.Observe(1, 99000), "rien de neuf : rien a ecrire");
+    Check(!delay.Observe(2, 100000) && !delay.Observe(3, 101500) &&
+              !delay.Observe(3, 102500) && delay.Observe(3, 103500),
+          "un nouveau changement repousse l'enregistrement");
+    int writes = 0;
+    for (std::int64_t second = 0; second < 120; ++second) {
+        writes += delay.Observe(static_cast<std::uint64_t>(10 + second),
+                                200000 + second * 1000)
+                      ? 1
+                      : 0;
+    }
+    Check(writes >= 2 && writes <= 4, "changements sans fin : une fois toutes les 30 s environ");
+    delay.Reset();
+    Check(!delay.Observe(1, 500000) && delay.Observe(1, 502000), "apres remise a zero");
+}
+
+void WirelessTests() {
+    Check(BarsFromQuality(0) == 0 && BarsFromQuality(1) == 1 && BarsFromQuality(20) == 1 &&
+              BarsFromQuality(21) == 2 && BarsFromQuality(40) == 2 && BarsFromQuality(41) == 3 &&
+              BarsFromQuality(60) == 3 && BarsFromQuality(61) == 4 && BarsFromQuality(80) == 4 &&
+              BarsFromQuality(81) == 5 && BarsFromQuality(100) == 5,
+          "une barre par tranche de 20 %");
+    Check(BarsFromQuality(-5) == 0 && BarsFromQuality(400) == 5, "qualite hors limites");
+    Check(QualityFromRssi(-100) == 0 && QualityFromRssi(-75) == 50 && QualityFromRssi(-50) == 100 &&
+              QualityFromRssi(-120) == 0 && QualityFromRssi(-20) == 100,
+          "qualite d'apres la puissance recue");
+    Check(LinkFromState(1) == WirelessLink::Connected && LinkFromState(5) == WirelessLink::Connecting &&
+              LinkFromState(6) == WirelessLink::Connecting &&
+              LinkFromState(7) == WirelessLink::Connecting && LinkFromState(0) == WirelessLink::None &&
+              LinkFromState(3) == WirelessLink::None && LinkFromState(4) == WirelessLink::None &&
+              LinkFromState(99) == WirelessLink::None,
+          "etats de la carte Wi-Fi");
+    bool order = ConnectingBars(-10) == 0;
+    for (int step = 0; step < 13; ++step) {
+        order = order && ConnectingBars(step * kConnectingStepMs) == step % 6 &&
+                ConnectingBars(step * kConnectingStepMs + kConnectingStepMs - 1) == step % 6;
+    }
+    Check(order, "connexion : une barre de plus a chaque pas, en boucle");
+
+    using View = WirelessTracker::View;
+    constexpr View kConnecting{NetworkKind::Connecting, -1};
+    constexpr View kUnknown{NetworkKind::Wireless, -1};
+    constexpr View kNone{};
+    WirelessTracker t(30000, 5000);
+    // Connexion complète : carte, puis réseau configuré, puis force.
+    Check(t.Observe(NetworkKind::None, WirelessLink::None, {}, 0) == kNone, "aucun reseau");
+    Check(t.Observe(NetworkKind::None, WirelessLink::Connecting, {}, 1000) == kConnecting,
+          "association en cours");
+    Check(t.Observe(NetworkKind::None, WirelessLink::Connected, {}, 2000) == kConnecting,
+          "connectee, reseau pas encore configure");
+    Check(t.Observe(NetworkKind::Wireless, WirelessLink::Connected, {}, 3000) == kConnecting,
+          "force pas encore connue : toujours en attente");
+    Check(t.Observe(NetworkKind::Wireless, WirelessLink::Connected, 90, 4000) ==
+              View{NetworkKind::Wireless, 5},
+          "force lue");
+    // Force illisible : la dernière connue d'abord, puis inconnue.
+    Check(t.Observe(NetworkKind::Wireless, WirelessLink::Connected, 50, 5000) ==
+              View{NetworkKind::Wireless, 3},
+          "force plus faible");
+    Check(t.Observe(NetworkKind::Wireless, WirelessLink::Connected, {}, 6000) ==
+                  View{NetworkKind::Wireless, 3} &&
+              t.Observe(NetworkKind::Wireless, WirelessLink::Connected, {}, 10999) ==
+                  View{NetworkKind::Wireless, 3},
+          "un rate passager garde la derniere force");
+    Check(t.Observe(NetworkKind::Wireless, WirelessLink::Connected, {}, 11000) == kUnknown &&
+              t.Observe(NetworkKind::Wireless, WirelessLink::Connected, {}, 90000) == kUnknown,
+          "au bout de 5 s : force inconnue, et elle le reste");
+    Check(t.Observe(NetworkKind::Wireless, WirelessLink::Connected, 15, 91000) ==
+              View{NetworkKind::Wireless, 1},
+          "de nouveau lisible");
+    // Changement de réseau : l'ancienne force est oubliée.
+    Check(t.Observe(NetworkKind::Wireless, WirelessLink::Connecting, 90, 92000) == kConnecting &&
+              t.Observe(NetworkKind::Wireless, WirelessLink::Connected, {}, 93000) == kConnecting,
+          "reconnexion : l'ancienne force ne revient pas");
+    // Service Wi-Fi muet alors que le réseau marche.
+    WirelessTracker mute(30000, 5000);
+    Check(mute.Observe(NetworkKind::Wireless, WirelessLink::None, {}, 0) == kConnecting &&
+              mute.Observe(NetworkKind::Wireless, WirelessLink::None, {}, 5000) == kUnknown,
+          "service muet : force inconnue");
+    // Connectée à un point d'accès qui ne donne jamais de réseau.
+    WirelessTracker stuck(30000, 5000);
+    Check(stuck.Observe(NetworkKind::None, WirelessLink::Connected, {}, 0) == kConnecting &&
+              stuck.Observe(NetworkKind::None, WirelessLink::Connected, {}, 29999) == kConnecting &&
+              stuck.Observe(NetworkKind::None, WirelessLink::Connected, {}, 30000) == kNone &&
+              stuck.Observe(NetworkKind::None, WirelessLink::Connected, {}, 60000) == kNone,
+          "sans reseau configure : l'animation s'arrete a 30 s");
+    Check(stuck.Observe(NetworkKind::None, WirelessLink::Connecting, {}, 61000) == kConnecting &&
+              stuck.Observe(NetworkKind::None, WirelessLink::Connected, {}, 62000) == kConnecting,
+          "nouvel essai : nouveau delai");
+    Check(stuck.Observe(NetworkKind::Wired, WirelessLink::Connecting, 90, 63000) ==
+              View{NetworkKind::Wired, -1},
+          "le cable passe avant le Wi-Fi");
+    Check(stuck.Observe(NetworkKind::None, WirelessLink::None, {}, 64000) == kNone, "deconnecte");
+}
+
+void CalendarDateTests() {
+    Check(WeekdayOf({2026, 12, 31}) == 3 && WeekdayOf({2000, 1, 1}) == 5 &&
+              WeekdayOf({1900, 1, 1}) == 0 && WeekdayOf({2099, 12, 31}) == 3,
+          "jours de la semaine");
+    Check(DaysInMonth(2024, 2) == 29 && DaysInMonth(2100, 2) == 28 && DaysInMonth(2000, 2) == 29 &&
+              DaysInMonth(2026, 2) == 28 && DaysInMonth(2026, 4) == 30 &&
+              DaysInMonth(2026, 12) == 31,
+          "longueur des mois");
+    // Toute la plage du calendrier, jour par jour.
+    bool continuous = true;
+    CalendarDate date = kFirstCalendarDate;
+    const int first = DayNumber(date);
+    const int last = DayNumber(kLastCalendarDate);
+    for (int n = first; n <= last; ++n) {
+        continuous = continuous && DateFromDayNumber(n) == date && DayNumber(date) == n &&
+                     WeekdayOf(date) == (n - first) % 7;
+        if (++date.day > DaysInMonth(date.year, date.month)) {
+            date.day = 1;
+            if (++date.month > 12) {
+                date.month = 1;
+                ++date.year;
+            }
+        }
+    }
+    Check(continuous && last - first + 1 == 73049, "deux siecles sans trou");
+}
+
+void CalendarModelTests() {
+    // Relevé sur Windows 7, au 31 décembre 2026.
+    CalendarModel m({2026, 12, 31}, 0);
+    auto cells = m.Cells();
+    Check(cells.size() == 42 && cells[0].date == CalendarDate{2026, 11, 30} && cells[0].outside &&
+              cells[1].date == CalendarDate{2026, 12, 1} && !cells[1].outside &&
+              cells[41].date == CalendarDate{2027, 1, 10} && m.SelectedCell() == 31,
+          "decembre 2026");
+    Check(m.Turn(1) && m.selected() == CalendarDate{2027, 1, 1}, "fleche : le premier du mois");
+    m.GoTo({2026, 6, 1});
+    cells = m.Cells();
+    Check(cells[0].date == CalendarDate{2026, 5, 25} && cells[7].date == CalendarDate{2026, 6, 1} &&
+              m.SelectedCell() == 7,
+          "un mois qui commence un lundi garde une semaine au-dessus");
+    CalendarModel sunday({2026, 6, 1}, 6);
+    Check(sunday.Cells()[0].date == CalendarDate{2026, 5, 31} && sunday.SelectedCell() == 1,
+          "semaine commencant le dimanche");
+    m.GoTo({2026, 6, 8});
+    Check(m.TurnKeepingDay(-1) && m.selected() == CalendarDate{2026, 5, 8}, "page : le meme jour");
+    m.GoTo({2026, 1, 31});
+    Check(m.TurnKeepingDay(1) && m.selected() == CalendarDate{2026, 2, 28}, "jour ramene au mois");
+    m.GoTo({2026, 12, 31});
+    Check(m.Move(1, 0) && m.selected() == CalendarDate{2027, 1, 1} && m.Move(0, -1) &&
+              m.selected() == CalendarDate{2026, 12, 25},
+          "fleches du clavier");
+
+    // Année, décennie, siècle.
+    m.GoTo({2026, 12, 31});
+    Check(m.ZoomOut() && m.view() == CalendarView::Year && m.Cells().size() == 12 &&
+              m.SelectedCell() == 11,
+          "vue de l'annee");
+    Check(m.Turn(1) && m.selected() == CalendarDate{2027, 1, 31} && m.Choose(5) &&
+              m.view() == CalendarView::Month && m.selected() == CalendarDate{2027, 6, 30},
+          "annee suivante puis juin : le 30");
+    m.GoTo({2026, 12, 31});
+    m.ZoomOut();
+    m.ZoomOut();
+    cells = m.Cells();
+    Check(m.view() == CalendarView::Decade && cells[0].date.year == 2019 && cells[0].outside &&
+              cells[1].date.year == 2020 && cells[11].date.year == 2030 && cells[11].outside &&
+              m.SelectedCell() == 7 && m.Origin() == 2020,
+          "vue de la decennie");
+    Check(m.ZoomOut() && !m.ZoomOut(), "le siecle est la plus grande vue");
+    cells = m.Cells();
+    Check(cells[0].date.year == 1990 && cells[0].outside && cells[10].date.year == 2090 &&
+              !cells[11].valid && m.SelectedCell() == 3 && !m.Neighbor(1) && m.Neighbor(-1),
+          "2000-2099 : rien apres");
+    Check(!m.Choose(11) && !m.Choose(-1) && !m.Choose(12), "case vide ou absente : rien");
+    Check(m.Turn(-1) && m.Origin() == 1900 && !m.Cells()[0].valid && !m.Neighbor(-1) &&
+              m.SelectedCell() == 1,
+          "1900-1999 : rien avant");
+    Check(m.Choose(1) && m.view() == CalendarView::Decade && m.Choose(1) && m.Choose(0) &&
+              m.view() == CalendarView::Month && m.selected() == CalendarDate{1900, 1, 31},
+          "retour jusqu'au jour");
+    Check(!m.Turn(-1), "pas de mois avant janvier 1900");
+    m.GoTo({1900, 1, 1});
+    Check(!m.Cells()[0].valid && m.Cells()[7].valid && !m.Move(-1, 0) && !m.Move(0, -1),
+          "limite basse");
+    m.GoTo(kLastCalendarDate);
+    Check(!m.Turn(1) && !m.Move(1, 0) && !m.TurnKeepingDay(1) && !m.Cells()[41].valid,
+          "limite haute");
+}
+
+void PanelLayoutTests() {
+    // Positions relevées sur Windows 7 : écran de 1280 sur 954, barre à 914.
+    const Rect screen{0, 0, 1280, 954};
+    Check(PlacePanel({1158, 914, 1182, 954}, 914, screen, kVolumePanelDip, 96) ==
+              Rect{1128, 601, 1212, 906},
+          "volume centre sur son icone");
+    Check(PlacePanel({1182, 914, 1265, 954}, 914, screen, kCalendarPanelDip, 96) ==
+              Rect{927, 643, 1272, 906},
+          "calendrier contre le bord droit");
+    Check(PlacePanel({0, 914, 24, 954}, 914, screen, kVolumePanelDip, 96).left == 8,
+          "pas hors de l'ecran a gauche");
+    bool same = true;
+    for (int volume = 0; volume <= 100; ++volume) {
+        same = same && VolumeAt(VolumeY(volume)) == volume;
+    }
+    Check(same && VolumeAt(0) == 100 && VolumeAt(999) == 0, "curseur et volume se correspondent");
+    Check(VolumeY(82) > 97.0 && VolumeY(82) < 98.5, "curseur a 82 comme sous Windows 7");
+    Check(VolumePartAt(41, 38) == VolumePart::Device && VolumePartAt(38, 98) == VolumePart::Slider &&
+              VolumePartAt(42, 221) == VolumePart::Mute && VolumePartAt(42, 276) == VolumePart::Mixer &&
+              VolumePartAt(3, 100) == VolumePart::None && VolumePartAt(42, 245) == VolumePart::None,
+          "zones du volume");
+    // Clic maintenu, relevé sous Windows 7. Une page à l'appui, puis toutes les 500 ms et
+    // à chaque mouvement de la souris ; ici, `aims` : hauteur de la souris à chaque page.
+    const auto hold = [](int volume, std::initializer_list<int> aims) {
+        const int way = VolumePageWay(VolumeY(*aims.begin()), volume);
+        for (const int aim : aims) {
+            volume = VolumeAfterPage(VolumeY(aim), volume, way);
+        }
+        return volume;
+    };
+    Check(hold(70, {60}) == 50 && hold(70, {60, 60, 60, 60}) == 50 &&
+              hold(50, {60, 60, 60, 60}) == 70,
+          "clic maintenu : une page trop loin, et il y reste");
+    Check(hold(50, {95}) == 70 && hold(50, {95, 95, 95, 95}) == 90 &&
+              hold(50, {88, 88, 88, 88}) == 90 && hold(0, {100, 100, 100, 100, 100}) == 100 &&
+              hold(100, {0, 0, 0, 0, 0, 0}) == 0,
+          "clic maintenu : page apres page jusqu'a la souris");
+    Check(hold(70, {60, 20, 20, 20}) == 10 && hold(70, {60, 90, 90}) == 50 &&
+              hold(70, {60, 10, 10, 95}) == 10,
+          "clic maintenu : suit la souris, sans jamais changer de sens");
+    Check(VolumePageWay(139, 40) == 1 && VolumePageWay(140, 40) == 0 &&
+              VolumePageWay(128, 60) == 0 && VolumePageWay(129, 60) == -1,
+          "clic maintenu : arret au pixel pres comme Windows 7");
+    bool settles = true;
+    for (int from = 0; from <= 100; ++from) {
+        for (int aim = 0; aim <= 100; ++aim) {
+            const int there = hold(from, {aim, aim, aim, aim, aim, aim});
+            settles = settles && there == hold(from, {aim, aim, aim, aim, aim, aim, aim}) &&
+                      std::abs(there - aim) <= kVolumePage;
+        }
+    }
+    Check(settles, "clic maintenu : le curseur s'arrete toujours");
+    bool letters = true;
+    for (wchar_t c = L'a'; c <= L'z'; ++c) {
+        const VolumeTyping wanted = c == L'm'   ? VolumeTyping::Mixer
+                                    : c == L'v' ? VolumeTyping::Nothing
+                                                : VolumeTyping::Sample;
+        letters = letters && VolumeAfterCharacter(c) == wanted &&
+                  VolumeAfterCharacter(static_cast<wchar_t>(c - L'a' + L'A')) == wanted;
+    }
+    Check(letters, "lettres : ding, sauf M (melangeur) et V (rien)");
+    Check(VolumeAfterCharacter(L'1') == VolumeTyping::Sample &&
+              VolumeAfterCharacter(L',') == VolumeTyping::Sample &&
+              VolumeAfterCharacter(L'\b') == VolumeTyping::Sample &&
+              VolumeAfterCharacter(0x01) == VolumeTyping::Sample &&
+              VolumeAfterCharacter(L' ') == VolumeTyping::Nothing &&
+              VolumeAfterCharacter(L'\t') == VolumeTyping::Nothing &&
+              VolumeAfterCharacter(L'\r') == VolumeTyping::Nothing &&
+              VolumeAfterCharacter(0x1B) == VolumeTyping::Nothing,
+          "autres touches : ding, sauf Espace, Tab, Entree et Echap");
+    Check(OnVolumeThumb(38, 98, 82) && !OnVolumeThumb(38, 120, 82) && !OnVolumeThumb(52, 98, 82),
+          "souris sur le curseur");
+    using View = CalendarView;
+    bool cells = true;
+    for (const View view : {View::Month, View::Year, View::Century}) {
+        for (int i = 0; i < (view == View::Month ? 42 : 12); ++i) {
+            const Rect r = CalendarCellDip(view, i);
+            cells = cells &&
+                    CalendarPartAt(view, r.left, r.top) == CalendarHit{CalendarPart::Cell, i} &&
+                    CalendarPartAt(view, r.right - 0.1, r.bottom - 0.1) ==
+                        CalendarHit{CalendarPart::Cell, i};
+        }
+    }
+    Check(cells, "chaque case repond sur toute sa surface");
+    Check(CalendarPartAt(View::Month, 28, 65).part == CalendarPart::Back &&
+              CalendarPartAt(View::Month, 176, 65).part == CalendarPart::Forward &&
+              CalendarPartAt(View::Month, 102, 66).part == CalendarPart::Title &&
+              CalendarPartAt(View::Month, 170, 28).part == CalendarPart::Date &&
+              CalendarPartAt(View::Month, 170, 234).part == CalendarPart::Settings &&
+              CalendarPartAt(View::Month, 256, 114).part == CalendarPart::None &&
+              CalendarPartAt(View::Month, 60, 88).part == CalendarPart::None,
+          "zones du calendrier");
+}
+
 void RightZoneTests() {
     const RightZoneMetrics m;
     const auto layout = LayoutRightZone(1000, 50, m, {true, 2, 3, 70});
@@ -953,23 +1380,44 @@ void FullscreenTests() {
     Check(!Covers({1920, 0, 3840, 1080}, screen), "plein ecran sur un autre ecran");
     Check(!Covers(screen, Rect{}), "ecran vide");
 
-    // Arguments : jeu au premier plan, jeu encore ouvert, menu Démarrer ouvert,
-    // instant en millisecondes.
+    // Alt+Tab : comme la barre de Windows, un peu plus tard pour ignorer les passages.
+    using enum FullscreenFocus;
     FullscreenLayer layer;
-    Check(layer.Update(true, true, false, 0), "jeu au premier plan : dessous");
-    Check(layer.Update(true, true, false, 1000), "jeu toujours au premier plan");
-    Check(layer.Update(false, true, false, 1100), "fenetre transitoire devant le jeu : dessous");
-    Check(!layer.Update(false, true, true, 1200), "menu Demarrer : au-dessus");
-    // Fermeture du menu : le jeu reprend la main 100 ms, puis l'application choisie.
-    Check(layer.Update(true, true, false, 1300), "bref retour au jeu : dessous");
-    Check(!layer.Update(false, true, false, 1400), "application lancee depuis le menu : au-dessus");
-    Check(!layer.Update(false, true, false, 5000), "et le reste");
-    // Vrai retour au jeu : une demi-seconde au premier plan.
-    Check(layer.Update(true, true, false, 6000), "retour au jeu : dessous");
-    Check(layer.Update(true, true, false, 6600), "toujours dans le jeu");
-    Check(layer.Update(false, true, false, 6700), "nouvelle fenetre transitoire : dessous");
-    Check(!layer.Update(false, false, false, 7000), "jeu ferme ou reduit : au-dessus");
-    Check(!layer.Update(false, false, false, 8000), "sans jeu : au-dessus");
+    Check(layer.Update(Game, true, 0) && layer.Update(Game, true, 1000),
+          "jeu au premier plan : dessous");
+    Check(layer.Update(Other, true, 1100) && layer.Update(Other, true, 1390),
+          "autre application devant depuis un instant : encore dessous");
+    Check(!layer.Update(Other, true, 1400) && !layer.Update(Other, true, 60000),
+          "Alt+Tab : au-dessus, et le reste");
+    Check(layer.Update(Game, true, 60100) && layer.Update(Game, true, 60700),
+          "retour au jeu : dessous tout de suite");
+    // Un jeu cede la main un instant pendant un chargement.
+    Check(layer.Update(Other, true, 60800) && layer.Update(Game, true, 61000) &&
+              layer.Update(Other, true, 61100) && layer.Update(Other, true, 61300) &&
+              layer.Update(Game, true, 61350),
+          "passages brefs : toujours dessous");
+    Check(layer.Update(Game, true, 62000) && layer.Update(Neutral, true, 62100) &&
+              layer.Update(Neutral, true, 90000),
+          "autre fenetre du jeu, ou aucune : dessous");
+    // Nos propres fenetres ne changent rien non plus une fois la barre revenue.
+    Check(layer.Update(Other, true, 90100) && !layer.Update(Other, true, 90400) &&
+              !layer.Update(Neutral, true, 90500),
+          "menu de la barre ouvert apres Alt+Tab : au-dessus");
+
+    // Menu Demarrer depuis le jeu : tout de suite, puis l'application lancee.
+    FullscreenLayer menu;
+    Check(menu.Update(Game, true, 0) && menu.Update(Game, true, 1000) &&
+              !menu.Update(StartMenu, true, 1100),
+          "menu Demarrer : au-dessus tout de suite");
+    Check(menu.Update(Game, true, 1200) && !menu.Update(Other, true, 1300),
+          "bref retour au jeu a la fermeture du menu, puis l'application");
+    Check(menu.Update(Game, true, 2000) && menu.Update(Game, true, 2600) &&
+              menu.Update(Other, true, 2700),
+          "vrai retour au jeu : la regle repart de zero");
+    Check(!menu.Update(Other, false, 2800) && !menu.Update(Neutral, false, 9000),
+          "jeu ferme ou reduit : au-dessus");
+    Check(!menu.Update(Neutral, false, 9100) && menu.Update(Game, false, 9200),
+          "un jeu s'ouvre : dessous");
 }
 
 void WallpaperTests() {
@@ -1079,6 +1527,133 @@ void StartButtonTests() {
     Check(FitStartButton(66, 66, 0, 50) == Size{}, "zone vide");
 }
 
+void VolumeSampleTests() {
+    Check(ChooseVolumeSample(L"C:\\Windows\\media\\Windows Background.wav") ==
+              VolumeSample::Ding,
+          "son d'origine de Windows 11 : le ding de Windows 7");
+    Check(ChooseVolumeSample(L"D:\\WINDOWS\\Media\\WINDOWS BACKGROUND.WAV") ==
+                  VolumeSample::Ding &&
+              ChooseVolumeSample(L"Windows Background.wav") == VolumeSample::Ding,
+          "casse et dossier ignores");
+    Check(ChooseVolumeSample(L"") == VolumeSample::System, "sons coupes dans Windows");
+    Check(ChooseVolumeSample(L"C:\\Users\\moi\\cloche.wav") == VolumeSample::System &&
+              ChooseVolumeSample(L"C:\\Windows\\media\\Windows Foreground.wav") ==
+                  VolumeSample::System,
+          "son choisi par l'utilisateur");
+    Check(ChooseVolumeSample(L"C:\\Windows Background.wav\\") == VolumeSample::System,
+          "un dossier n'est pas un son");
+    Check(ChooseVolumeSample(std::nullopt) == VolumeSample::System, "reglage illisible");
+}
+
+void VolumeKeyTests() {
+    Check(VolumeAfterKey(0x26, 50) == 51 && VolumeAfterKey(0x27, 50) == 51 &&
+              VolumeAfterKey(0x28, 50) == 49 && VolumeAfterKey(0x25, 50) == 49,
+          "fleches : un cran");
+    Check(VolumeAfterKey(0x21, 50) == 70 && VolumeAfterKey(0x22, 50) == 30, "pages : vingt");
+    Check(VolumeAfterKey(0x24, 50) == 100 && VolumeAfterKey(0x23, 50) == 0, "debut et fin");
+    // Le son est joue meme quand la touche ne change rien.
+    Check(VolumeAfterKey(0x24, 100).has_value() && VolumeAfterKey(0x26, 100).has_value(),
+          "touche de reglage a la limite");
+    // Maj, Ctrl, Tab, Echap, une lettre : ni reglage, ni son.
+    for (const unsigned key : {0x10u, 0x11u, 0x09u, 0x1Bu, 0x41u, 0x20u}) {
+        Check(!VolumeAfterKey(key, 50), "autre touche : rien");
+    }
+}
+
+void CaptureWatchTests() {
+    CloseDelay delay(500);
+    Check(!delay.Observe(true, true, 0) && !delay.deadline(), "capture utile gardee");
+    Check(!delay.Observe(false, true, 1000) && delay.deadline() == 1500, "inutile : on attend");
+    Check(!delay.Observe(false, true, 1499) && delay.Observe(false, true, 1500),
+          "fermee apres le delai");
+    // Elle redevient utile avant : tout repart de zero.
+    CloseDelay back(500);
+    Check(!back.Observe(false, true, 0) && !back.Observe(true, true, 400) && !back.deadline() &&
+              !back.Observe(false, true, 600) && !back.Observe(false, true, 1099) &&
+              back.Observe(false, true, 1100),
+          "revenue avant le delai");
+    // Son programme s'arrete pendant l'attente : le delai repart, une seule fois.
+    CloseDelay gone(500);
+    Check(!gone.Observe(false, true, 0) && !gone.Observe(false, false, 499) &&
+              gone.deadline() == 999 && !gone.Observe(false, false, 500) &&
+              !gone.Observe(false, false, 998) && gone.Observe(false, false, 999),
+          "programme arrete pendant l'attente");
+    CloseDelay late(500);
+    Check(!late.Observe(false, true, 0) && !late.Observe(false, false, 500) &&
+              late.Observe(false, false, 1000),
+          "programme arrete juste a l'echeance");
+
+    using Action = StallWatch::Action;
+    StallWatch stall(5000, 1);
+    Check(stall.Observe(0, 100000) == Action::None, "fil au repos");
+    Check(stall.Observe(1000, 5999) == Action::None, "appel lent");
+    Check(stall.Observe(1000, 6000) == Action::Restart, "appel bloque : autre fil");
+    Check(stall.Observe(0, 6001) == Action::None, "nouveau fil au repos");
+    Check(stall.Observe(7000, 12000) == Action::GiveUp, "une fois de trop : on renonce");
+}
+
+void NativeSurfaceTests() {
+    // Relevé sur Windows 11 (build 26300) le 31/12/2026.
+    Check(ClassifyNative(L"explorer.exe", L"Shell_TrayWnd") == NativeSurface::Bar,
+          "barre de Windows");
+    Check(ClassifyNative(L"ShellHost.exe", L"ControlCenterWindow") ==
+              NativeSurface::QuickSettings,
+          "reglages rapides");
+    Check(ClassifyNative(L"ShellExperienceHost.exe", L"Windows.UI.Core.CoreWindow") ==
+              NativeSurface::Notifications,
+          "calendrier et notifications");
+    Check(ClassifyNative(L"explorer.exe", L"TopLevelWindowForOverflowXamlIsland") ==
+              NativeSurface::Menu,
+          "icones cachees de Windows");
+    Check(ClassifyNative(L"Explorer.EXE", L"Xaml_WindowedPopupClass") == NativeSurface::Menu,
+          "menu de la barre, casse du programme ignoree");
+    Check(ClassifyNative(L"Discord.exe", L"#32768") == NativeSurface::AppMenu,
+          "menu d'une icone d'application");
+    Check(ClassifyNative(L"explorer.exe", L"CabinetWClass") == NativeSurface::None,
+          "fenetre de dossier");
+    // L'hote des icones de 7taskbar porte la meme classe que la barre de Windows.
+    Check(ClassifyNative(L"7taskbar.exe", L"Shell_TrayWnd") == NativeSurface::None,
+          "notre propre fenetre");
+    Check(ClassifyNative(L"SearchApp.exe", L"Windows.UI.Core.CoreWindow") ==
+              NativeSurface::None,
+          "autre application");
+    Check(ClassifyNative(L"", L"") == NativeSurface::None, "fenetre disparue");
+    Check(IsNativeMenu(NativeSurface::QuickSettings) && IsNativeMenu(NativeSurface::Notifications) &&
+              IsNativeMenu(NativeSurface::Menu) && !IsNativeMenu(NativeSurface::Bar) &&
+              !IsNativeMenu(NativeSurface::AppMenu) && !IsNativeMenu(NativeSurface::None),
+          "menus de Windows");
+}
+
+void HideButtonTests() {
+    // Mesure a 100 % : barre de 1032 a 1080, zone de droite a partir de 1598.
+    const Rect bar{0, 1032, 1920, 1080};
+    Check(PlaceHideButton(bar, 1598, nullptr, 96) == Rect{1490, 1041, 1588, 1071},
+          "bouton Masquer a gauche des icones");
+    // La barre glisse : le bouton garde sa place par rapport a elle.
+    Check(PlaceHideButton({0, 1060, 1920, 1108}, 1598, nullptr, 96) == Rect{1490, 1069, 1588, 1099},
+          "bouton pendant le glissement");
+    Check(PlaceHideButton({0, 1008, 1920, 1080}, 1437, nullptr, 144) == Rect{1275, 1021, 1422, 1066},
+          "bouton a 150 %");
+    const Rect fallback = PlaceHideButton(bar, 1490, nullptr, 96);
+    for (const int unknown : {0, 40, 1920, 5000}) {
+        const Rect place = PlaceHideButton(bar, unknown, nullptr, 96);
+        Check(place.right == 1490 && place.left == 1392, "zone de droite introuvable");
+    }
+    Check(fallback.right == 1480, "position lue suivie");
+    // Un menu ouvert : en languette sur le bord, a gauche du menu.
+    const Rect settings{1536, 0, 1920, 1032};
+    Check(PlaceHideButton(bar, 1598, &settings, 96) == Rect{1428, 1008, 1526, 1032},
+          "languette a gauche des reglages rapides");
+    const Rect hidden{1497, 958, 1731, 1032};
+    Check(PlaceHideButton(bar, 1598, &hidden, 96) == Rect{1389, 1008, 1487, 1032},
+          "languette a gauche des icones cachees");
+    const Rect farRight{1700, 900, 1920, 1032};
+    Check(PlaceHideButton(bar, 1598, &farRight, 96) == Rect{1490, 1008, 1588, 1032},
+          "menu plus a droite : place habituelle");
+    const Rect farLeft{0, 400, 600, 1032};
+    Check(PlaceHideButton(bar, 1598, &farLeft, 96).right == 1588, "menu a gauche de l'ecran");
+}
+
 }  // namespace
 
 int main() {
@@ -1098,12 +1673,25 @@ int main() {
     OverflowTests();
     JumpMenuTests();
     HostWatchTests();
+    VolumeSampleTests();
+    VolumeKeyTests();
+    CaptureWatchTests();
+    NativeSurfaceTests();
+    HideButtonTests();
     HoverIntentTests();
     ThumbnailLayoutTests();
     FlagTests();
     AppBarProtocolTests();
     TrayProtocolTests();
     TrayLimitTests();
+    TrayRestoreTests();
+    TrayRevisionTests();
+    TraySnapshotTests();
+    SaveDelayTests();
+    WirelessTests();
+    CalendarDateTests();
+    CalendarModelTests();
+    PanelLayoutTests();
     RightZoneTests();
     LanguageTests();
     TrayConfigTests();

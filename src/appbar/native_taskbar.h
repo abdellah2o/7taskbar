@@ -35,6 +35,15 @@ private:
 // et masque les fenêtres de la barre. Ne modifie rien si l'enregistrement échoue.
 bool Hide() noexcept;
 
+// Affiche la barre à la place de la nôtre, sans masquage automatique : elle réserve
+// alors sa propre place. L'état d'origine reste enregistré ; Hide la remasque. Renvoie
+// false si la barre est introuvable, ou si elle n'avait pas été masquée par Hide.
+bool ShowInstead() noexcept;
+
+// Cache ses fenêtres, et rien d'autre, sans attendre l'Explorateur : avant un Hide, qui
+// prend son temps.
+void HideWindows() noexcept;
+
 // Remasque la barre si l'Explorateur l'a réaffichée. Sans effet si aucun état
 // n'est enregistré (une restauration a eu lieu).
 void EnforceHidden() noexcept;

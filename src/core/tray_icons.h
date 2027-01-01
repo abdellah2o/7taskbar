@@ -16,6 +16,9 @@ namespace seventaskbar {
 // des autres.
 inline constexpr std::size_t kMaxTrayIcons = 256;
 inline constexpr std::size_t kMaxTrayIconsPerWindow = 64;
+// Les icônes sont dessinées sur 16 unités : 80 pixels à 500 %, l'agrandissement
+// maximal de Windows. Plus grandes, elles sont réduites à leur arrivée.
+inline constexpr std::uint32_t kMaxTrayIconPixels = 80;
 
 struct TrayEntry {
     std::uint64_t key = 0;  // stable tant que l'icône existe, sert à l'affichage
@@ -40,7 +43,8 @@ struct TrayChange {
 class TrayIconList {
 public:
     TrayChange Apply(const TrayMessage& message) {
-        const auto found = Find(message);
+        const auto found = Find(message.window, message.id,
+                                (message.flags & kTrayHasGuid) != 0, message.guid);
         switch (message.operation) {
             case TrayOperation::Add:
                 if (found == entries_.end()) {
@@ -55,6 +59,7 @@ public:
                     entry.guid = message.guid;
                     Update(entry, message);
                     entries_.push_back(std::move(entry));
+                    ++revision_;
                     return {true, &entries_.back(), 0};
                 }
                 Update(*found, message);
@@ -73,11 +78,13 @@ public:
                 }
                 const std::uint64_t key = found->key;
                 entries_.erase(found);
+                ++revision_;
                 return {true, nullptr, key};
             }
             case TrayOperation::SetVersion:
-                if (found != entries_.end()) {
+                if (found != entries_.end() && found->version != message.version) {
                     found->version = message.version;
+                    ++revision_;
                 }
                 return {};
             case TrayOperation::SetFocus:
@@ -86,13 +93,31 @@ public:
         return {};
     }
 
+    // Reprend une icône enregistrée, avec les mêmes limites qu'un dépôt. Renvoie
+    // sa clé, ou 0 si elle est refusée (plus de place, ou déjà dans la liste).
+    std::uint64_t Restore(TrayEntry entry) {
+        if (Find(entry.window, entry.id, entry.hasGuid, entry.guid) != entries_.end() ||
+            !HasRoom(entry.window)) {
+            return 0;
+        }
+        entry.key = nextKey_++;
+        entries_.push_back(std::move(entry));
+        ++revision_;
+        return entries_.back().key;
+    }
+
     // Retire les icônes dont la fenêtre n'existe plus.
     template <typename Predicate>
     bool RemoveIf(const Predicate& dead) {
-        return std::erase_if(entries_, dead) > 0;
+        const bool removed = std::erase_if(entries_, dead) > 0;
+        revision_ += removed ? 1 : 0;
+        return removed;
     }
 
     const std::vector<TrayEntry>& entries() const noexcept { return entries_; }
+    // Change quand une icône arrive, part, se montre, se cache ou change de moyen
+    // d'être prévenue ; pas quand seule son infobulle change.
+    std::uint64_t revision() const noexcept { return revision_; }
     void Clear() noexcept { entries_.clear(); }
 
 private:
@@ -103,15 +128,17 @@ private:
                static_cast<std::size_t>(same) < kMaxTrayIconsPerWindow;
     }
 
-    std::vector<TrayEntry>::iterator Find(const TrayMessage& message) {
-        const bool byGuid = (message.flags & kTrayHasGuid) != 0;
+    std::vector<TrayEntry>::iterator Find(std::uint32_t window, std::uint32_t id, bool byGuid,
+                                          const std::array<std::uint8_t, 16>& guid) {
         return std::find_if(entries_.begin(), entries_.end(), [&](const TrayEntry& e) {
-            return byGuid ? e.hasGuid && e.guid == message.guid
-                          : e.window == message.window && e.id == message.id;
+            return byGuid ? e.hasGuid && e.guid == guid : e.window == window && e.id == id;
         });
     }
 
-    static void Update(TrayEntry& entry, const TrayMessage& message) {
+    void Update(TrayEntry& entry, const TrayMessage& message) {
+        const std::uint32_t window = entry.window;
+        const std::uint32_t callback = entry.callback;
+        const bool hidden = entry.hidden;
         entry.window = message.window;
         if (message.flags & kTrayHasMessage) {
             entry.callback = message.callback;
@@ -122,10 +149,14 @@ private:
         if ((message.flags & kTrayHasState) && (message.stateMask & kTrayStateHidden)) {
             entry.hidden = (message.state & kTrayStateHidden) != 0;
         }
+        if (entry.window != window || entry.callback != callback || entry.hidden != hidden) {
+            ++revision_;
+        }
     }
 
     std::vector<TrayEntry> entries_;
     std::uint64_t nextKey_ = 1;
+    std::uint64_t revision_ = 0;
 };
 
 }  // namespace seventaskbar

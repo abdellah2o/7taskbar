@@ -21,6 +21,8 @@ namespace {
 
 constexpr UINT_PTR kIntentTimerId = 1;
 constexpr UINT_PTR kAnimationTimerId = 2;
+constexpr UINT_PTR kNativeMenuTimerId = 3;
+constexpr UINT kNativeMenuIntervalMs = 40;
 constexpr float kOpenAnimationMs = 160.0f;
 constexpr int kOpenSlideDip = 10;
 constexpr int kGapAboveBarDip = 1;
@@ -250,6 +252,8 @@ bool ThumbnailFlyout::Open(std::uint64_t button) noexcept {
                         openedAt_ = GetTickCount64();
                         opening_ = 0.0f;
                         SetTimer(window_, kAnimationTimerId, 15, nullptr);
+                        nativeMenu_.Start();
+                        SetTimer(window_, kNativeMenuTimerId, kNativeMenuIntervalMs, nullptr);
                     }
                     const int slide = static_cast<int>(std::lround(
                         (1.0f - opening_) * static_cast<float>(ScaleDip(kOpenSlideDip, dpi))));
@@ -280,6 +284,7 @@ void ThumbnailFlyout::Close() noexcept {
     UpdatePeek();
     if (window_) {
         KillTimer(window_, kAnimationTimerId);
+        KillTimer(window_, kNativeMenuTimerId);
         ShowWindow(window_, SW_HIDE);
     }
     items_.clear();
@@ -501,6 +506,8 @@ LRESULT ThumbnailFlyout::HandleMessage(UINT message, WPARAM wParam,
                 OnDeadline();
             } else if (wParam == kAnimationTimerId) {
                 Animate();
+            } else if (wParam == kNativeMenuTimerId && nativeMenu_.Opened()) {
+                Dismiss(pointed_);  // un menu de Windows vient de s'ouvrir
             }
             return 0;
         case WM_MOUSEMOVE:

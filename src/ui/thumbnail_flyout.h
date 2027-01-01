@@ -17,6 +17,7 @@
 #include "render/surface.h"
 #include "ui/dwm_thumbnail.h"
 #include "ui/peek_window.h"
+#include "shell/native_surface.h"
 #include "shell/wallpaper.h"
 
 namespace seventaskbar {
@@ -127,6 +128,7 @@ private:
     bool hoverClose_ = false;
     bool mouseInside_ = false;
     bool busy_ = false;
+    NativeMenuWatch nativeMenu_;
     ULONGLONG openedAt_ = 0;
     float opening_ = 1.0f;
 };

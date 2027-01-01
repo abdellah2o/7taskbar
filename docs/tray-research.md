@@ -38,7 +38,7 @@ La barre se présente comme `Shell_TrayWnd`, **copie** les messages d'icônes po
 ## Option B : repli intégré
 Rien de non documenté dans l'échange avec les applications.
 - Indicateurs système dessinés par 7taskbar à partir d'API publiques (son, réseau, batterie) ; un clic ouvre les réglages rapides par `Win+A`.
-- Une flèche fait remonter temporairement la barre native (`Win+B`) pour atteindre les icônes d'applications, puis la remasque.
+- Une flèche fait remonter temporairement la barre native (`Win+B`) pour atteindre les icônes d'applications, puis la remasque. *Depuis le 01/01/2027, elle prend la place de la nôtre, sans `Win+B` : [native-taskbar.md](native-taskbar.md).*
 - Pour : robuste, peu de code.
 - Contre : les icônes d'applications ne sont pas dans la barre. La barre native recouvre la nôtre le temps de l'accès, et sa remise en retrait reste à mettre au point.
 

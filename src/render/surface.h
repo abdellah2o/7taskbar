@@ -18,8 +18,14 @@ struct GraphicsDevice;
 
 // Le périphérique Direct3D de toutes les surfaces, pour d'autres usages (capture
 // des fenêtres) : un second périphérique coûterait des dizaines de mégaoctets.
-// nullptr s'il ne peut pas être créé.
-Microsoft::WRL::ComPtr<ID3D11Device> SharedD3D11Device() noexcept;
+struct SharedGraphics {
+    Microsoft::WRL::ComPtr<ID3D11Device> device;  // nul s'il ne peut pas être créé
+    // À tenir pendant les appels à Direct3D depuis un autre fil que celui
+    // d'interface : Direct2D s'en sert aussi (Enter, Leave).
+    Microsoft::WRL::ComPtr<ID2D1Multithread> lock;
+};
+// Réservé au fil d'interface ; le résultat peut servir sur un autre.
+SharedGraphics AcquireSharedGraphics() noexcept;
 
 // Surface Direct2D d'une fenêtre, sur une chaîne d'échange DirectComposition à
 // alpha prémultiplié (le flou du système reste visible à travers). La fenêtre

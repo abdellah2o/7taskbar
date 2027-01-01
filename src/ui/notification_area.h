@@ -17,12 +17,17 @@
 #include "core/host_watch.h"
 #include "core/notify_settings.h"
 #include "core/hover_intent.h"
+#include "core/native_reveal.h"
+#include "core/save_delay.h"
 #include "core/right_zone.h"
 #include "render/notification_paint.h"
 #include "shell/system_info.h"
 #include "tray/tray_host.h"
+#include "ui/calendar_window.h"
+#include "ui/native_hide_button.h"
 #include "ui/overflow_window.h"
 #include "ui/peek_window.h"
+#include "ui/volume_window.h"
 
 namespace seventaskbar {
 
@@ -36,8 +41,10 @@ public:
         std::function<void()> redraw;
         // Fenêtres à représenter dans l'aperçu du bureau.
         std::function<std::vector<HWND>()> windows;
-        // La barre native doit rester visible (true) ou être remasquée (false).
-        std::function<void(bool)> holdNative;
+        // La barre de Windows prend la place de la nôtre (true), ou la lui rend (false).
+        std::function<void(bool)> showNative;
+        // Ferme les menus de la barre qui ne sont pas à la zone de notification.
+        std::function<void()> closeMenus;
         // Appelé juste avant que l'hébergement diffuse TaskbarCreated.
         std::function<void()> announceBroadcast;
     };
@@ -67,7 +74,14 @@ public:
     void OnMouseLeave() noexcept;
     // `button` : WM_LBUTTONDOWN, WM_LBUTTONUP, etc.
     void OnMouseButton(UINT button, int x, int y) noexcept;
+    // Un clic commence sur la barre ; il vient de fermer le menu de Windows `closed`,
+    // ou aucun (None).
+    void OnClickStart(NativeSurface closed) noexcept { closedMenu_ = closed; }
+    // Rend le premier plan à la dernière application active, sinon au bureau.
+    void GiveForegroundBack() noexcept;
     bool OnTimer(UINT_PTR id) noexcept;
+    // Rend sa place à notre barre, si celle de Windows l'a prise.
+    void EndReveal() noexcept;
     // `result` : valeur à renvoyer pour WM_NOTIFY quand la fonction renvoie true.
     bool OnNotify(NMHDR* header, LRESULT& result) noexcept;
     // Garde l'hôte devant la barre de Windows ; l'arrête si elle reste
@@ -93,20 +107,36 @@ private:
     // `reason` : pour le journal.
     bool StartHost(std::wstring_view reason) noexcept;
     void StopHost(std::wstring_view reason) noexcept;
+    // Enregistre les icônes hébergées, pour les reprendre à la prochaine relance.
+    void SaveHostIcons() noexcept;
     void RefreshHostIcons() noexcept;
     void RefreshHostIconsNow() noexcept;
     // Icônes derrière la flèche, dans l'ordre.
     std::vector<TrayHost::Icon> HiddenIcons() const;
     void ShowOverflow() noexcept;
     void Click(const ZoneItem& item, UINT button) noexcept;
+    // Met la barre de Windows à la place de la nôtre, avec le bouton « Masquer ».
     void RevealNative() noexcept;
-    void EndReveal() noexcept;
+    // Garde le bouton « Masquer » à sa place sur la barre de Windows.
+    void FollowReveal() noexcept;
+    // Bouton « Masquer » : ferme les menus de Windows et remasque sa barre.
+    void HideNative() noexcept;
+    // Note l'application active dans `lastApp_`.
+    void TrackLastApp() noexcept;
+    // Réglages rapides ou notifications, sauf si le clic en cours vient de les fermer.
+    void OpenNativeMenu(NativeSurface menu) noexcept;
+    // Un menu de Windows va s'ouvrir : les nôtres se ferment.
+    void CloseOwnMenus() noexcept;
     void ToggleOverflow() noexcept;
+    // Ouvre ou ferme le volume ou le calendrier au-dessus de `item`.
+    bool TogglePanel(PanelWindow& panel, const ZoneItem& item) noexcept;
     // Menu des langues de saisie, comme sous Windows 7.
     void ShowLanguageMenu(const ZoneItem& item) noexcept;
     void PointPeek(bool overShowDesktop) noexcept;
     void UpdatePeek() noexcept;
     void UpdateTooltips() noexcept;
+    // Anime l'indicateur réseau tant qu'une connexion Wi-Fi est en cours.
+    void AnimateConnecting() noexcept;
     std::wstring TooltipText(std::size_t index) const;
     Rect BarRect() const noexcept;
     POINT ScreenAnchor(const ZoneItem& item) const noexcept;
@@ -118,16 +148,19 @@ private:
     SystemStatusReader reader_;
     SystemStatus status_;
     ClockText clock_;
-    // Bouton de langue : langue de la dernière fenêtre active d'une autre
-    // application (la barre prend le premier plan quand on clique dessus).
+    // Bouton de langue : langue de `lastApp_`.
     std::wstring language_;
     std::wstring languageName_;
-    HWND languageTarget_ = nullptr;
+    // Dernière fenêtre active d'une application : ni la barre, ni un menu de Windows.
+    HWND lastApp_ = nullptr;
     bool languageMenu_ = false;
     std::shared_ptr<TrayHost> tray_;
     std::vector<TrayHost::Icon> trayIcons_;
     OverflowWindow overflow_;
     PeekWindow peek_;
+    VolumeWindow volume_;
+    CalendarWindow calendar_;
+    NativeHideButton hideButton_;
     HoverIntent peekIntent_{500, 0, 0};
     RightZoneLayout layout_;
     std::vector<Rect> tooltipRects_;
@@ -140,15 +173,19 @@ private:
     ULONGLONG settingsReadAt_ = 0;
     bool showSystemIcons_ = true;
     bool wantHost_ = false;
+    bool startingHost_ = false;
     bool startFailing_ = false;  // échec déjà noté au journal
+    // Icônes enregistrées après 2 s de calme, ou au plus tard au bout de 30 s.
+    SaveDelay saveDelay_{2000, 30000};
     int windowRefreshesLeft_ = 0;  // voir RefreshWindowsAfterHostStart
     // Arrêt après 2 s sans barre native ; relance au plus toutes les 5 s.
     HostWatch watch_{2000, 5000};
     bool aeroPeek_ = true;
     bool peeking_ = false;
-    bool revealing_ = false;
-    bool revealTookFocus_ = false;
-    ULONGLONG revealedAt_ = 0;
+    bool nativeShown_ = false;  // la barre de Windows a pris la place de la nôtre
+    NativeSurface closedMenu_ = NativeSurface::None;  // voir OnClickStart
+    std::optional<Rect> nativeMenu_;  // menu de Windows ouvert pendant ce temps
+    ULONGLONG connectingSince_ = 0;  // 0 : pas de connexion Wi-Fi en cours
 };
 
 }  // namespace seventaskbar

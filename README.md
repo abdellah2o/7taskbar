@@ -20,7 +20,7 @@
 
 Elle est faite pour fonctionner avec **[Open-Shell](https://github.com/Open-Shell/Open-Shell-Menu)**, qui fournit le menu Démarrer façon Windows 7 : 7taskbar lui laisse la place du bouton Démarrer et peut reprendre son image et sa couleur.
 
-C'est un programme natif (C++, Win32, Direct2D), léger (environ 45 Mo de mémoire), sans droits administrateur, sans injection dans d'autres programmes et sans accès au réseau. Quand on le quitte, la barre de Windows revient telle qu'elle était.
+C'est un programme natif (C++, Win32, Direct2D), sans droits administrateur, sans injection dans d'autres programmes et sans accès au réseau. Il occupe environ 60 Mo de mémoire au lancement, 80 après usage. Quand on le quitte, la barre de Windows revient telle qu'elle était.
 
 ## Sommaire
 
@@ -33,7 +33,7 @@ C'est un programme natif (C++, Win32, Direct2D), léger (environ 45 Mo de mémoi
 
 1. Fermez toute application qui modifie votre barre des tâches.
 2. Installez [Open-Shell](https://github.com/Open-Shell/Open-Shell-Menu) si ce n'est pas déjà fait (recommandé, pas obligatoire).
-3. Téléchargez `7taskbar-1.2.2-setup.exe` depuis la [page des versions](https://github.com/abdellah2o/7taskbar/releases/latest) et lancez-le.
+3. Téléchargez `7taskbar-1.3.0-setup.exe` depuis la [page des versions](https://github.com/abdellah2o/7taskbar/releases/latest) et lancez-le.
 
 L'installation se fait pour votre compte seulement, sans droits administrateur, dans `%LOCALAPPDATA%\Programs\7taskbar`. Une case propose de lancer 7taskbar à l'ouverture de session. L'application apparaît ensuite dans **Paramètres > Applications > Applications installées**, d'où on la désinstalle : la barre de Windows est rétablie, et l'on choisit de garder ou non ses réglages.
 
@@ -47,7 +47,7 @@ Configuration requise : Windows 11, 64 bits.
 | **Épingles** | Applications épinglées toujours en tête, réorganisables par glisser-déposer, importables depuis Windows. |
 | **Menus façon Windows 7** | Clic droit sur un bouton : nom de l'application, épingler, réduire ou restaurer, fermer. |
 | **Miniatures et aperçu** | Miniatures vivantes au survol ; au survol d'une miniature, seule sa fenêtre reste visible. |
-| **Zone de notification** | Flèche et panneau des icônes cachées, icônes des applications (option), son, réseau, batterie, horloge, « Afficher le bureau » avec aperçu du bureau. |
+| **Zone de notification** | Flèche et panneau des icônes cachées, icônes des applications (option), son, réseau, batterie, horloge, fenêtres du volume et du calendrier de Windows 7, « Afficher le bureau » avec aperçu du bureau. |
 | **Apparence** | Verre flouté ou transparent, intensité et opacité réglables, couleur de Windows, d'Open-Shell ou au choix. |
 | **Confort** | Fenêtre Paramètres, démarrage avec Windows dès l'ouverture de session, barre cachée pendant les jeux en plein écran, fenêtre agrandie jusque sous la barre ramenée au-dessus, rétablissement automatique de la barre de Windows. |
 
@@ -94,11 +94,11 @@ Survolez le bouton d'une application ouverte : ses fenêtres apparaissent en min
 
 ### Zone de notification
 
-- **Flèche** : un clic ouvre le panneau des icônes cachées ; un clic sur la flèche ou en dehors du panneau le ferme. En bas du panneau, l'icône à flèche montante fait remonter la barre de Windows (utile pour ce que 7taskbar ne montre pas). Clic droit sur la flèche : la barre de Windows directement.
+- **Flèche** : un clic ouvre le panneau des icônes cachées ; un clic sur la flèche ou en dehors du panneau le ferme. En bas du panneau, l'icône à flèche montante affiche la barre de Windows (utile pour ce que 7taskbar ne montre pas). Clic droit sur la flèche : la barre de Windows directement. Elle prend la place de la nôtre jusqu'au bouton **Masquer** posé sur elle, qui ferme aussi ses menus.
 - **Icônes des applications** (Discord, Steam…) : avec l'option *Icônes de notification des applications*, celles que Windows affiche dans sa barre (Paramètres > Personnalisation > Barre des tâches > autres icônes de la barre des tâches) sont dans la barre, les autres dans le panneau. Clic et clic droit fonctionnent comme d'habitude. Option expérimentale : sans elle, ces icônes restent accessibles par la barre de Windows.
 - **Langue** (« FR », à gauche de la flèche) : la langue de saisie de la fenêtre active ; un clic ouvre la liste des langues installées pour en changer.
-- **Son, réseau, batterie** : leur infobulle donne le volume, le nom de la connexion et la charge ; un clic ouvre les réglages rapides de Windows.
-- **Horloge** : l'infobulle donne la date complète ; un clic ouvre le calendrier et les notifications.
+- **Son, réseau, batterie** : leur infobulle donne le volume, le nom de la connexion et la charge ; les barres du Wi-Fi suivent la force du signal. Un clic sur le son ouvre la fenêtre du volume de Windows 7 (curseur, niveau du son, coupure, mélangeur) ; un clic sur le réseau ou la batterie, ou un clic droit sur le son, ouvre les réglages rapides de Windows.
+- **Horloge** : l'infobulle donne la date complète ; un clic ouvre le calendrier et l'horloge de Windows 7, un clic droit le calendrier et les notifications de Windows.
 - **Afficher le bureau** (le rectangle tout à droite) : un clic réduit toutes les fenêtres, un second les rétablit ; au survol, les fenêtres s'effacent pour montrer le bureau.
 
 ### Apparence
@@ -121,7 +121,7 @@ Au lancement, 7taskbar réserve sa place en bas de l'écran avant tout le reste 
 
 ### Jeux en plein écran
 
-La barre se cache pendant un jeu ou une vidéo en plein écran, y compris entre deux parties et avec Alt+Tab. La touche Windows la fait revenir, ainsi que la fermeture ou la réduction du jeu.
+La barre se cache pendant un jeu ou une vidéo en plein écran. Elle revient quand vous passez à une autre application (Alt+Tab), avec la touche Windows, ou quand le jeu est fermé ou réduit, puis se cache de nouveau quand vous y retournez. Si le jeu cède la main moins de 0,3 seconde, pendant un chargement par exemple, elle reste cachée.
 
 ### Quitter et sécurité
 
@@ -176,6 +176,7 @@ Remplies par la barre elle-même ; on peut aussi les écrire à la main. Chaque 
 - **Deux barres ou des clignotements** : fermez toute application qui modifie votre barre des tâches.
 - **Une icône d'application manque** : activez l'option *Icônes de notification des applications*, ou ouvrez la barre de Windows depuis le panneau de la flèche.
 - **Journal** : `%LOCALAPPDATA%\7taskbar\journal.txt` note les événements rares (démarrage, arrêt et relance des icônes de notification). Rien n'est envoyé nulle part.
+- **Icônes de notification enregistrées** : avec `experimentalTrayHost`, `%LOCALAPPDATA%\7taskbar\icones.bin` garde les icônes et leurs infobulles pour les retrouver quand 7taskbar est relancé. Vous pouvez le supprimer sans risque.
 
 ## Compiler
 
@@ -191,7 +192,7 @@ Les exécutables sont dans `build\Release` (`7taskbar.exe` et `7taskbar-garde.ex
 
 ## Originalité
 
-Le code et les visuels sont originaux : tout est dessiné par code, et aucune image, icône ou ressource de Windows n'est copiée ni distribuée. Les icônes des applications sont demandées à Windows au moment de l'affichage ; l'image du bouton Démarrer d'Open-Shell est lue, chez l'utilisateur, dans sa propre installation. Projet personnel, ni affilié ni approuvé par Microsoft.
+Le code et les visuels sont originaux : tout est dessiné par code, et aucune image, icône ou ressource de Windows n'est copiée ni distribuée. Les icônes des applications sont demandées à Windows au moment de l'affichage ; l'image du bouton Démarrer d'Open-Shell et le « ding » du volume sont lus, chez l'utilisateur, dans sa propre installation d'Open-Shell et de Windows. Projet personnel, ni affilié ni approuvé par Microsoft.
 
 ## Licence
 

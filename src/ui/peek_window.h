@@ -29,11 +29,13 @@ public:
     // sous `below` pour ne pas le recouvrir. Sans cible (nullptr), il montre le
     // bureau.
     void Show(HWND target, const std::vector<HWND>& others, HWND below) noexcept;
-    // Disparaît en fondu, comme sous Windows 7.
+    // Disparaît en fondu, comme sous Windows 7. Dès le début, les clics vont aux
+    // fenêtres du dessous.
     void Hide() noexcept;
 
 private:
     void HideNow() noexcept;
+    void LetClicksThrough(bool through) noexcept;
     static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam,
                                        LPARAM lParam) noexcept;
     HWND CreateLayer(HINSTANCE instance) noexcept;

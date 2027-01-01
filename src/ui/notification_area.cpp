@@ -11,7 +11,9 @@
 #include "core/geometry.h"
 #include "shell/journal.h"
 #include "shell/language.h"
+#include "shell/native_surface.h"
 #include "tray/notify_settings_reader.h"
+#include "tray/tray_store.h"
 #include "ui/maximized_refresh.h"
 #include "ui/popup_menu.h"
 
@@ -22,15 +24,15 @@ namespace {
 
 constexpr UINT_PTR kPeekTimerId = 20;
 constexpr UINT_PTR kRevealTimerId = 21;
+constexpr UINT_PTR kConnectingTimerId = 22;
 // Contrôles des fenêtres déjà agrandies après un démarrage de l'hébergement, un par
 // seconde. Plusieurs : pendant les 5 premières secondes, des questions posées à
 // l'hôte arrivent encore à la barre de Windows (DirectShellCall).
 constexpr int kWindowRefreshes = 8;
-constexpr UINT kRevealPollMs = 150;
-// Sans prise de focus après ce délai, ou au bout de la durée maximale, la barre
-// native est remasquée.
-constexpr ULONGLONG kRevealGraceMs = 1500;
-constexpr ULONGLONG kRevealMaxMs = 120000;
+// Bouton « Masquer » sur la barre de Windows : suivi de près tant qu'elle bouge, puis
+// moins souvent, car elle peut rester là des heures.
+constexpr UINT kRevealMovingMs = 15;
+constexpr UINT kRevealRestMs = 100;
 constexpr int kTooltipGapDip = 4;  // entre les infobulles et la barre
 // Le réglage « affichée dans la barre » de Windows est relu au plus tard après.
 constexpr ULONGLONG kNotifySettingsMaxAgeMs = 3000;
@@ -49,17 +51,6 @@ void SendWindowsShortcut(WORD key) noexcept {
     inputs[3].ki.wVk = VK_LWIN;
     inputs[3].ki.dwFlags = KEYEVENTF_KEYUP;
     SendInput(4, inputs, sizeof(INPUT));
-}
-
-// La fenêtre appartient-elle à la barre native, ou à l'un de ses menus ?
-bool IsExplorerTray(HWND window) noexcept {
-    wchar_t name[96] = {};
-    GetClassNameW(window, name, static_cast<int>(std::size(name)));
-    const std::wstring_view cls = name;
-    return cls == L"Shell_TrayWnd" || cls == L"Shell_SecondaryTrayWnd" ||
-           cls == L"TopLevelWindowForOverflowXamlIsland" ||
-           cls == L"NotifyIconOverflowWindow" || cls == L"#32768" ||
-           cls == L"Xaml_WindowedPopupClass";
 }
 
 }  // namespace
@@ -87,7 +78,6 @@ bool NotificationArea::Create(HINSTANCE instance, Host host) {
     overflow_.Create(instance, [this](std::uint64_t key, UINT message, POINT anchor) {
         if (key == OverflowWindow::kNativeBarKey) {
             if (message == WM_LBUTTONUP) {
-                overflow_.Hide();
                 RevealNative();
             }
             return;
@@ -105,26 +95,46 @@ bool NotificationArea::Create(HINSTANCE instance, Host host) {
         }
     });
     peek_.Create(instance);
+    calendar_.Create(instance);
+    hideButton_.Create(instance, [this] { HideNative(); });
+    // L'indicateur du son suit la fenêtre du volume sans attendre sa relecture.
+    volume_.Create(instance, [this](int volume, bool muted) {
+        status_.volume = volume;
+        status_.muted = muted;
+        if (host_.redraw) {
+            host_.redraw();
+        }
+    });
     clock_ = ReadClock();
     status_ = reader_.Read();
+    AnimateConnecting();
     RefreshLanguage();
     return true;
 }
 
+void NotificationArea::TrackLastApp() noexcept {
+    const HWND foreground = GetForegroundWindow();
+    DWORD process = 0;
+    if (foreground) {
+        GetWindowThreadProcessId(foreground, &process);
+    }
+    if (foreground && process != GetCurrentProcessId() && !IsNativeWindow(foreground)) {
+        lastApp_ = foreground;
+    }
+    if (lastApp_ && !IsWindow(lastApp_)) {
+        lastApp_ = nullptr;
+    }
+}
+
+void NotificationArea::GiveForegroundBack() noexcept {
+    const bool usable = lastApp_ && IsWindowVisible(lastApp_) && !IsIconic(lastApp_);
+    SetForegroundWindow(usable ? lastApp_ : GetShellWindow());
+}
+
 bool NotificationArea::RefreshLanguage() noexcept {
     try {
-        const HWND foreground = GetForegroundWindow();
-        DWORD process = 0;
-        if (foreground) {
-            GetWindowThreadProcessId(foreground, &process);
-        }
-        if (foreground && process != GetCurrentProcessId()) {
-            languageTarget_ = foreground;
-        }
-        if (languageTarget_ && !IsWindow(languageTarget_)) {
-            languageTarget_ = nullptr;
-        }
-        const InputLanguage current = DescribeLayout(LayoutOf(languageTarget_));
+        TrackLastApp();
+        const InputLanguage current = DescribeLayout(LayoutOf(lastApp_));
         if (current.abbreviation == language_ && current.name == languageName_) {
             return false;
         }
@@ -141,7 +151,7 @@ void NotificationArea::ShowLanguageMenu(const ZoneItem& item) noexcept {
     constexpr UINT kFirstLanguageId = 100;
     try {
         const std::vector<InputLanguage> languages = InputLanguages();
-        const HKL current = LayoutOf(languageTarget_);
+        const HKL current = LayoutOf(lastApp_);
         std::vector<MenuItem> items;
         for (std::size_t i = 0; i < languages.size(); ++i) {
             const InputLanguage& language = languages[i];
@@ -151,7 +161,7 @@ void NotificationArea::ShowLanguageMenu(const ZoneItem& item) noexcept {
         }
         items.push_back({0, L""});
         items.push_back({kSettingsId, L"Préférences linguistiques..."});
-        const HWND target = languageTarget_;
+        const HWND target = lastApp_;
         languageMenu_ = true;  // le bouton reste allumé, comme sous Windows 7
         if (host_.redraw) {
             host_.redraw();
@@ -183,6 +193,12 @@ void NotificationArea::Shutdown() noexcept {
     peekIntent_.Dismiss();
     UpdatePeek();
     EndReveal();
+    volume_.Hide();
+    calendar_.Hide();
+    if (connectingSince_ != 0) {
+        connectingSince_ = 0;
+        KillTimer(host_.window, kConnectingTimerId);
+    }
     overflow_.Hide();
     wantHost_ = false;
     StopHost(L"barre fermée");
@@ -202,14 +218,26 @@ void NotificationArea::ApplyConfig(const Config& config,
 }
 
 bool NotificationArea::StartHost(std::wstring_view reason) noexcept {
+    // Le démarrage interroge Windows, et des messages sont traités pendant cette
+    // attente : l'un d'eux peut redemander un démarrage.
+    if (startingHost_) {
+        return false;
+    }
+    startingHost_ = true;
+    const struct Leave {
+        bool& flag;
+        ~Leave() { flag = false; }
+    } leave{startingHost_};
     try {
+        std::vector<SavedTrayIcon> saved = LoadTrayIcons();
+        const std::size_t savedCount = saved.size();
         auto host = std::make_shared<TrayHost>();
         if (!host->Start(instance_, BarRect(), [this] {
                 RefreshHostIcons();
                 if (host_.redraw) {
                     host_.redraw();
                 }
-            })) {
+            }, std::move(saved))) {
             // Une seule ligne par série d'échecs : les relances se répètent.
             if (!startFailing_) {
                 startFailing_ = true;
@@ -221,10 +249,17 @@ bool NotificationArea::StartHost(std::wstring_view reason) noexcept {
             }
             return false;
         }
+        if (!wantHost_) {
+            return false;  // la barre se ferme : elle l'a appris pendant le démarrage
+        }
         tray_ = std::move(host);
         startFailing_ = false;
         windowRefreshesLeft_ = kWindowRefreshes;
-        WriteJournal(std::wstring(L"Hébergement démarré (") + std::wstring(reason) + L")");
+        saveDelay_.Reset();
+        RefreshHostIcons();
+        WriteJournal(std::wstring(L"Hébergement démarré (") + std::wstring(reason) + L", " +
+                     std::to_wstring(tray_->count()) + L" icône(s) reprise(s) sur " +
+                     std::to_wstring(savedCount) + L" enregistrée(s))");
         // La barre ne doit pas prendre notre diffusion pour un redémarrage de
         // l'Explorateur.
         if (host_.announceBroadcast) {
@@ -247,6 +282,7 @@ void NotificationArea::StopHost(std::wstring_view reason) noexcept {
         } catch (...) {
         }
     }
+    SaveHostIcons();
     // Arrêt explicite : un message en cours de traitement peut garder l'objet en
     // vie un peu plus longtemps.
     if (const std::shared_ptr<TrayHost> host = std::exchange(tray_, nullptr)) {
@@ -254,6 +290,16 @@ void NotificationArea::StopHost(std::wstring_view reason) noexcept {
     }
     trayIcons_.clear();
     barTrayIcons_ = 0;
+}
+
+void NotificationArea::SaveHostIcons() noexcept {
+    if (!tray_) {
+        return;
+    }
+    try {
+        SaveTrayIcons(tray_->Snapshot());
+    } catch (...) {
+    }
 }
 
 void NotificationArea::RefreshHostIcons() noexcept {
@@ -367,6 +413,8 @@ void NotificationArea::AskForIconsAgain() noexcept {
 
 void NotificationArea::OnBarMoved() noexcept {
     overflow_.Hide();
+    volume_.Hide();
+    calendar_.Hide();
     EnforceHost();
 }
 
@@ -389,12 +437,18 @@ bool NotificationArea::Update() noexcept {
     const SystemStatus status = reader_.Read();
     if (status != status_) {
         status_ = status;
+        AnimateConnecting();
         changed = true;
     }
     changed = RefreshLanguage() || changed;
     if (tray_ && tray_->Prune()) {
         RefreshHostIcons();
         changed = true;
+    }
+    // Pendant la marche aussi : un plantage ne prévient pas.
+    if (tray_ && saveDelay_.Observe(tray_->revision(),
+                                    static_cast<std::int64_t>(GetTickCount64()))) {
+        SaveHostIcons();
     }
     // Réglage de Windows modifié (Paramètres > Barre des tâches) : nouveau tri.
     if (tray_ && GetTickCount64() - settingsReadAt_ >= kNotifySettingsMaxAgeMs) {
@@ -460,6 +514,10 @@ NotificationVisual NotificationArea::Visual() const {
     visual.date = clock_.date;
     visual.language = language_;
     visual.status = status_;
+    if (connectingSince_ != 0) {
+        visual.connectingBars =
+            ConnectingBars(static_cast<std::int64_t>(GetTickCount64() - connectingSince_));
+    }
     const std::vector<SystemIconKind> system = SystemIcons();
     for (std::size_t i = 0; i < layout_.items.size(); ++i) {
         ZoneItemVisual item;
@@ -559,19 +617,32 @@ void NotificationArea::OnMouseButton(UINT button, int x, int y) noexcept {
     }
 }
 
+void NotificationArea::OpenNativeMenu(NativeSurface menu) noexcept {
+    CloseOwnMenus();
+    if (closedMenu_ != menu) {  // sinon ce second clic l'a déjà refermé
+        SendWindowsShortcut(menu == NativeSurface::Notifications ? 'N' : 'A');
+    }
+}
+
 void NotificationArea::Click(const ZoneItem& item, UINT button) noexcept {
     const bool left = button == WM_LBUTTONUP;
     switch (item.kind) {
+        // Clic : la fenêtre de Windows 7 ; clic droit, ou si elle ne peut pas s'ouvrir :
+        // le panneau de Windows (notifications, réglages rapides).
         case ZoneKind::Clock:
-            if (left) {
-                SendWindowsShortcut('N');
+            if (!left || !TogglePanel(calendar_, item)) {
+                OpenNativeMenu(NativeSurface::Notifications);
             }
             break;
-        case ZoneKind::SystemIcon:
-            if (left) {
-                SendWindowsShortcut('A');
+        case ZoneKind::SystemIcon: {
+            const std::vector<SystemIconKind> system = SystemIcons();
+            const auto index = static_cast<std::size_t>(item.index);
+            const bool sound = index < system.size() && system[index] == SystemIconKind::Volume;
+            if (!left || !sound || !TogglePanel(volume_, item)) {
+                OpenNativeMenu(NativeSurface::QuickSettings);
             }
             break;
+        }
         case ZoneKind::ShowDesktop:
             if (left) {
                 peekIntent_.Dismiss(1);
@@ -596,6 +667,15 @@ void NotificationArea::Click(const ZoneItem& item, UINT button) noexcept {
         case ZoneKind::TrayIcon:
             break;
     }
+}
+
+bool NotificationArea::TogglePanel(PanelWindow& panel, const ZoneItem& item) noexcept {
+    POINT topLeft{item.bounds.left, item.bounds.top};
+    POINT bottomRight{item.bounds.right, item.bounds.bottom};
+    ClientToScreen(host_.window, &topLeft);
+    ClientToScreen(host_.window, &bottomRight);
+    return panel.Toggle({topLeft.x, topLeft.y, bottomRight.x, bottomRight.y}, BarRect().top,
+                        colorization_);
 }
 
 void NotificationArea::ToggleOverflow() noexcept {
@@ -641,28 +721,83 @@ void NotificationArea::ShowOverflow() noexcept {
     }
 }
 
-// La barre native, laissée en masquage automatique, remonte avec Win+B. Elle est
-// remasquée dès que le focus la quitte.
+void NotificationArea::CloseOwnMenus() noexcept {
+    overflow_.Hide();
+    volume_.Hide();
+    calendar_.Hide();
+    if (host_.closeMenus) {
+        host_.closeMenus();
+    }
+}
+
+// La barre de Windows prend la place de la nôtre, comme si 7taskbar était fermé : elle
+// reste jusqu'au bouton « Masquer », quoi qu'on fasse entre-temps.
 void NotificationArea::RevealNative() noexcept {
-    if (revealing_ || !host_.holdNative) {
+    if (nativeShown_ || !host_.showNative) {
         return;
     }
-    revealing_ = true;
-    revealTookFocus_ = false;
-    revealedAt_ = GetTickCount64();
-    host_.holdNative(true);
-    SendWindowsShortcut('B');
-    SetTimer(host_.window, kRevealTimerId, kRevealPollMs, nullptr);
+    CloseOwnMenus();
+    nativeShown_ = true;
+    host_.showNative(true);
+    SetTimer(host_.window, kRevealTimerId, kRevealMovingMs, nullptr);
 }
 
 void NotificationArea::EndReveal() noexcept {
-    if (!revealing_) {
+    if (!nativeShown_) {
         return;
     }
-    revealing_ = false;
+    nativeShown_ = false;
     KillTimer(host_.window, kRevealTimerId);
-    if (host_.holdNative) {
-        host_.holdNative(false);
+    hideButton_.Hide();
+    if (host_.showNative) {
+        host_.showNative(false);
+    }
+}
+
+void NotificationArea::FollowReveal() noexcept {
+    const HWND native = native_taskbar::FindNative();
+    RECT place{};
+    if (!native || !IsWindowVisible(native) || !GetWindowRect(native, &place) ||
+        (GetWindowLongPtrW(native, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0) {
+        // L'Explorateur redémarre, ou Windows a mis sa barre sous un jeu en plein écran :
+        // le bouton attend.
+        hideButton_.Hide();
+        SetTimer(host_.window, kRevealTimerId, kRevealRestMs, nullptr);
+        return;
+    }
+    const HWND foreground = GetForegroundWindow();
+    // Notre bouton enfoncé : rien ne change jusqu'au relâchement.
+    if (foreground && foreground != hideButton_.window()) {
+        nativeMenu_.reset();
+        if (RECT menu{}; IsNativeMenu(NativeSurfaceOf(foreground)) &&
+                         GetWindowRect(foreground, &menu)) {
+            nativeMenu_ = Rect{menu.left, menu.top, menu.right, menu.bottom};
+        }
+    }
+    const bool moving =
+        hideButton_.Follow(native, {place.left, place.top, place.right, place.bottom},
+                           nativeMenu_ ? &*nativeMenu_ : nullptr);
+    SetTimer(host_.window, kRevealTimerId, moving ? kRevealMovingMs : kRevealRestMs, nullptr);
+}
+
+void NotificationArea::HideNative() noexcept {
+    // Le clic sur le bouton lui a donné le premier plan, ce qui a fermé les menus de
+    // Windows : il revient à la fenêtre qui l'avait.
+    GiveForegroundBack();
+    EndReveal();
+}
+
+void NotificationArea::AnimateConnecting() noexcept {
+    const bool connecting = status_.network == NetworkKind::Connecting;
+    if (connecting == (connectingSince_ != 0)) {
+        return;
+    }
+    if (connecting) {
+        connectingSince_ = GetTickCount64();
+        SetTimer(host_.window, kConnectingTimerId, kConnectingStepMs, nullptr);
+    } else {
+        connectingSince_ = 0;
+        KillTimer(host_.window, kConnectingTimerId);
     }
 }
 
@@ -706,15 +841,14 @@ bool NotificationArea::OnTimer(UINT_PTR id) noexcept {
         }
         return true;
     }
-    if (id == kRevealTimerId) {
-        const ULONGLONG elapsed = GetTickCount64() - revealedAt_;
-        const bool onTray = IsExplorerTray(GetForegroundWindow());
-        revealTookFocus_ = revealTookFocus_ || onTray;
-        const bool left = revealTookFocus_ && !onTray;
-        const bool never = !revealTookFocus_ && elapsed > kRevealGraceMs;
-        if (left || never || elapsed > kRevealMaxMs) {
-            EndReveal();
+    if (id == kConnectingTimerId) {
+        if (connectingSince_ != 0 && showSystemIcons_ && host_.redraw) {
+            host_.redraw();
         }
+        return true;
+    }
+    if (id == kRevealTimerId) {
+        FollowReveal();
         return true;
     }
     return false;
@@ -759,12 +893,18 @@ std::wstring NotificationArea::TooltipText(std::size_t index) const {
             if (status_.network == NetworkKind::None) {
                 return L"Aucun réseau";
             }
+            if (status_.network == NetworkKind::Connecting) {
+                return L"Connexion au réseau sans fil en cours";
+            }
             // Comme Windows 7 : le nom de la connexion, puis l'accès à Internet.
             const std::wstring name =
                 !status_.networkName.empty() ? status_.networkName
                 : status_.network == NetworkKind::Wired ? L"Réseau filaire"
                                                         : L"Réseau sans fil";
-            return name + (status_.internet ? L"\nAccès Internet" : L"\nPas d'accès Internet");
+            const bool unknown =
+                status_.network == NetworkKind::Wireless && status_.signalBars < 0;
+            return name + (status_.internet ? L"\nAccès Internet" : L"\nPas d'accès Internet") +
+                   (unknown ? L"\nForce du signal inconnue" : L"");
         }
     }
     return {};

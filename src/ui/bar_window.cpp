@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <thread>
 #include <utility>
 
 #include "app_ids.h"
@@ -22,6 +23,7 @@
 #include "shell/apps.h"
 #include "shell/openshell_button.h"
 #include "shell/journal.h"
+#include "shell/native_surface.h"
 #include "shell/startup.h"
 #include "shell/window_actions.h"
 #include "ui/jump_menu.h"
@@ -51,6 +53,9 @@ constexpr UINT_PTR kFullscreenTimerId = 4;
 constexpr UINT_PTR kBehindTimerId = 5;
 constexpr UINT kBehindIdleMs = 100;
 constexpr UINT kBehindFrameMessage = WM_APP + 2;
+// La barre de Windows a fini de changer (ApplyNative) : wParam, affichée ou non ; lParam,
+// réussite.
+constexpr UINT kNativeAppliedMessage = WM_APP + 3;
 constexpr UINT kFullscreenIntervalMs = 100;
 constexpr UINT kFrameIntervalMs = 15;
 // Une pulsation d'une seconde reste fluide à 30 images par seconde.
@@ -189,17 +194,10 @@ void BarWindow::CreateNotificationArea(HINSTANCE instance) noexcept {
             }
             return windows;
         };
-        host.holdNative = [this](bool hold) {
-            nativeHeld_ = hold;
-            if (!hold && active_) {
-                native_taskbar::EnforceHidden();
-                StartEnforcing();
-            } else if (hold) {
-                // La barre native doit être affichable : on la montre sans
-                // toucher à son masquage automatique.
-                if (const HWND native = native_taskbar::FindNative()) {
-                    ShowWindow(native, SW_SHOWNA);
-                }
+        host.showNative = [this](bool show) { ShowNative(show); };
+        host.closeMenus = [this] {
+            if (flyout_) {
+                flyout_->Dismiss(hoverButton_);
             }
         };
         // Notre propre diffusion de TaskbarCreated ne doit pas être prise pour un
@@ -373,9 +371,23 @@ void BarWindow::UpdateFullscreenLayer() noexcept {
         // Fermée, réduite, ou sortie du plein écran pendant qu'on est ailleurs.
         fullscreenWindow_ = nullptr;
     }
-    const bool below = fullscreenLayer_.Update(
-        foregroundFullscreen, fullscreenWindow_ != nullptr, IsStartMenu(foreground),
-        static_cast<long long>(GetTickCount64()));
+    const auto processOf = [](HWND window) {
+        DWORD process = 0;
+        if (window) {
+            GetWindowThreadProcessId(window, &process);
+        }
+        return process;
+    };
+    const DWORD process = processOf(foreground);
+    const FullscreenFocus focus =
+        foregroundFullscreen      ? FullscreenFocus::Game
+        : IsStartMenu(foreground) ? FullscreenFocus::StartMenu
+        : process == 0 || process == GetCurrentProcessId() ||
+                process == processOf(fullscreenWindow_)
+            ? FullscreenFocus::Neutral
+            : FullscreenFocus::Other;
+    const bool below = fullscreenLayer_.Update(focus, fullscreenWindow_ != nullptr,
+                                               static_cast<long long>(GetTickCount64()));
     if (below != belowFullscreen_) {
         belowFullscreen_ = below;
         if (below && flyout_) {
@@ -425,6 +437,7 @@ void BarWindow::Deactivate() noexcept {
     }
     active_ = false;
     WriteJournal(L"Barre désactivée");
+    FinishNativeWork();  // sinon il pourrait remasquer la barre de Windows après nous
     if (flyout_) {
         flyout_->Dismiss();
     }
@@ -451,8 +464,79 @@ void BarWindow::Deactivate() noexcept {
     native_taskbar::Restore();
 }
 
+// La barre de Windows prend la place de la nôtre, ou la lui rend.
+//
+// La nôtre garde sa réservation pendant ce temps : Windows ne retient que la plus haute
+// des deux, et les fenêtres agrandies ne changent de taille qu'une fois. La retirer, ou
+// la modifier, ferait attendre 500 ms à chaque fois (mesuré).
+void BarWindow::ShowNative(bool show) noexcept {
+    if (!active_ || show == nativeWanted_) {
+        return;
+    }
+    nativeWanted_ = show;
+    if (!show) {
+        // À l'écran, l'échange est immédiat : la nôtre devant, puis la sienne cachée.
+        SetWindowPos(window_, belowFullscreen_ ? HWND_BOTTOM : HWND_TOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        native_taskbar::HideWindows();
+        RefreshButtons();
+        Redraw();
+    }
+    ApplyNative();
+}
+
+// Changer le masquage automatique prend jusqu'à 1 s à Windows, qui interroge nos fenêtres
+// pendant ce temps : sur un autre fil, un changement à la fois.
+void BarWindow::ApplyNative() noexcept {
+    if (nativeWork_.joinable()) {
+        return;  // OnNativeApplied fera la suite
+    }
+    try {
+        nativeWork_ = std::thread([window = window_, show = nativeWanted_] {
+            const bool done = show ? native_taskbar::ShowInstead() : native_taskbar::Hide();
+            PostMessageW(window, kNativeAppliedMessage, show, done);
+        });
+    } catch (...) {
+        nativeWanted_ = false;  // la nôtre reste
+    }
+}
+
+void BarWindow::OnNativeApplied(bool shown, bool done) noexcept {
+    FinishNativeWork();
+    if (!active_) {
+        return;
+    }
+    if (shown && !done && nativeWanted_ && notification_) {
+        notification_->EndReveal();  // barre de Windows introuvable : la nôtre reste
+    }
+    if (shown != nativeWanted_) {
+        ApplyNative();  // un clic entre-temps
+    } else if (shown) {
+        behindPacer_.Stop();
+        ShowWindow(window_, SW_HIDE);
+    } else {
+        Reposition();
+    }
+}
+
+// Attend le fil sans cesser de répondre aux messages envoyés par Windows : il en a besoin
+// pour finir.
+void BarWindow::FinishNativeWork() noexcept {
+    if (!nativeWork_.joinable()) {
+        return;
+    }
+    const HANDLE thread = nativeWork_.native_handle();
+    while (MsgWaitForMultipleObjects(1, &thread, FALSE, INFINITE, QS_SENDMESSAGE) ==
+           WAIT_OBJECT_0 + 1) {
+        MSG message;
+        PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE | (QS_SENDMESSAGE << 16));
+    }
+    nativeWork_.join();
+}
+
 void BarWindow::Reposition() noexcept {
-    if (!active_ || positioning_) {
+    // Barre de Windows à notre place : tout est refait quand elle la rend.
+    if (!active_ || positioning_ || nativeWanted_ || nativeWork_.joinable()) {
         return;
     }
     // ABM_SETPOS peut provoquer des messages réentrants.
@@ -482,12 +566,8 @@ void BarWindow::Reposition() noexcept {
     }
     Redraw();
     // Le changement de zone de travail fait souvent réapparaître la barre native.
-    // Sauf si elle est affichée à la demande : son arrivée provoque aussi un
-    // repositionnement.
-    if (!nativeHeld_) {
-        native_taskbar::EnforceHidden();
-        StartEnforcing();
-    }
+    native_taskbar::EnforceHidden();
+    StartEnforcing();
 }
 
 bool BarWindow::ReserveWorkArea() noexcept {
@@ -927,8 +1007,8 @@ bool BarWindow::RefreshBehind(bool enumerate) noexcept {
     static std::uint64_t nextId = 0x2000000000000000ull;  // à part des autres images
     const Config* config = config_ ? &config_->config() : nullptr;
     RECT window{};
-    const bool wanted = active_ && config && config->blur && !belowFullscreen_ &&
-                        wallpaper_ && GetWindowRect(window_, &window);
+    const bool wanted = active_ && !nativeWanted_ && config && config->blur &&
+                        !belowFullscreen_ && wallpaper_ && GetWindowRect(window_, &window);
     const Rect bar{window.left, window.top, window.right, window.bottom};
     std::vector<HWND> windows;
     if (wanted) {
@@ -954,10 +1034,10 @@ bool BarWindow::RefreshBehind(bool enumerate) noexcept {
         behind_.reset();
         return had;
     }
-    const bool changed = capturer_.Update(windows, area);
+    const bool changed = capturer_.Update(windows, area, AcquireSharedGraphics());
     if (!capturer_.available()) {
         const bool had = behind_ != nullptr;
-        behind_.reset();  // API absente : le fond d'écran seul
+        behind_.reset();  // capture impossible : le fond d'écran seul
         return had;
     }
     if (!changed && behind_ && behind_->area == area) {
@@ -1470,7 +1550,10 @@ void BarWindow::ClickButton(std::uint64_t id, bool newInstance) noexcept {
         LaunchNewInstance(id);
     } else {
         const HWND target = ToWindow(button->model.windows.front());
-        ClickTaskWindow(target, list_->activeWindow() == target);
+        // Ce clic vient de fermer un menu de Windows : la fenêtre a déjà repris le
+        // premier plan, mais ne l'avait pas. Elle vient devant, sans être réduite.
+        ClickTaskWindow(target, list_->activeWindow() == target &&
+                                    closedMenu_ == NativeSurface::None);
     }
 }
 
@@ -1687,6 +1770,10 @@ void BarWindow::OnExplorerRestarted() noexcept {
     if (!active_) {
         return;
     }
+    if (notification_) {
+        notification_->EndReveal();  // la nôtre reprend sa place avec le nouvel Explorateur
+    }
+    FinishNativeWork();
     appBar_.Forget();
     native_taskbar::Hide();
     knownNative_ = native_taskbar::FindNative();
@@ -1751,6 +1838,46 @@ LRESULT CALLBACK BarWindow::WindowProc(HWND window, UINT message, WPARAM wParam,
                 : DefWindowProcW(window, message, wParam, lParam);
 }
 
+// La barre ne prend pas le premier plan, sauf si un menu de Windows est ouvert : il
+// resterait par-dessus celui qu'on ouvre ici, car il ne se ferme qu'en le perdant et
+// refuse de le céder autrement qu'à un clic. Il est rendu aussitôt (OnButtonDown).
+//
+// Au clic, Windows choisit la fenêtre active avant d'envoyer le moindre message :
+// WS_EX_NOACTIVATE doit donc être retiré dès le survol (vérifié).
+void BarWindow::OnHover() noexcept {
+    for (const int button : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON}) {
+        if (GetAsyncKeyState(button) & 0x8000) {
+            return;  // clic en cours
+        }
+    }
+    const NativeSurface surface = NativeSurfaceOf(GetForegroundWindow());
+    openMenu_ = active_ && (surface == NativeSurface::Bar || IsNativeMenu(surface))
+                    ? surface
+                    : NativeSurface::None;
+    SetActivatable(openMenu_ != NativeSurface::None);
+}
+
+void BarWindow::OnButtonDown() noexcept {
+    SetActivatable(false);
+    closedMenu_ = GetForegroundWindow() == window_ ? openMenu_ : NativeSurface::None;
+    openMenu_ = NativeSurface::None;
+    if (notification_) {
+        notification_->OnClickStart(closedMenu_);
+        if (closedMenu_ != NativeSurface::None) {
+            notification_->GiveForegroundBack();
+        }
+    }
+}
+
+void BarWindow::SetActivatable(bool activatable) noexcept {
+    const LONG_PTR style = GetWindowLongPtrW(window_, GWL_EXSTYLE);
+    const LONG_PTR wanted =
+        activatable ? style & ~LONG_PTR{WS_EX_NOACTIVATE} : style | WS_EX_NOACTIVATE;
+    if (wanted != style) {
+        SetWindowLongPtrW(window_, GWL_EXSTYLE, wanted);
+    }
+}
+
 LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noexcept {
     if (taskbarCreatedMessage_ != 0 && message == taskbarCreatedMessage_) {
         if (ownBroadcasts_ > 0) {
@@ -1803,6 +1930,9 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
                 return result;
             }
             break;
+        case kNativeAppliedMessage:
+            OnNativeApplied(wParam != 0, lParam != 0);
+            return 0;
         case kBehindFrameMessage:
             OnBehindFrame();
             return 0;
@@ -1815,7 +1945,7 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             }
             return 0;
         case WM_MOUSEACTIVATE:
-            return MA_NOACTIVATE;
+            return openMenu_ != NativeSurface::None ? MA_ACTIVATE : MA_NOACTIVATE;
         case WM_ACTIVATE:
             appBar_.NotifyActivate();
             break;
@@ -1861,6 +1991,9 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             }
             if (wParam == kBehindTimerId) {
                 OnBehindTimer();
+                if (hovered_) {
+                    OnHover();  // un menu s'est ouvert ou fermé, souris immobile
+                }
             }
             if (wParam == kSweepTimerId) {
                 UpdateFullscreenLayer();  // plein écran que Windows n'a pas signalé
@@ -1889,7 +2022,7 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
                 notification_->OnTimer(wParam);
             }
             if (wParam == kEnforceTimerId && active_) {
-                if (!nativeHeld_) {
+                if (!nativeWanted_) {
                     native_taskbar::EnforceHidden();
                 }
                 if (notification_) {
@@ -1912,9 +2045,14 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             }
             return 0;
         case WM_MOUSEMOVE:
+            hovered_ = true;
+            OnHover();
             OnMouseMove(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
             return 0;
         case WM_MOUSELEAVE:
+            hovered_ = false;
+            openMenu_ = NativeSurface::None;
+            SetActivatable(false);
             if (notification_) {
                 notification_->OnMouseLeave();
             }
@@ -1922,6 +2060,7 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             SetButtonState(0, pressedButton_);
             return 0;
         case WM_LBUTTONDOWN:
+            OnButtonDown();
             if (InNotificationArea(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam))) {
                 if (flyout_) {
                     flyout_->Dismiss();
@@ -1943,8 +2082,12 @@ LRESULT BarWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam) noe
             }
             OnLeftUp(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
             return 0;
+        case WM_MBUTTONDOWN:
+            OnButtonDown();
+            return 0;
         case WM_RBUTTONDOWN:
         case WM_LBUTTONDBLCLK:
+            OnButtonDown();
             if (InNotificationArea(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam))) {
                 notification_->OnMouseButton(message, GET_X_LPARAM(lParam),
                                              GET_Y_LPARAM(lParam));

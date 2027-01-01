@@ -140,8 +140,8 @@ std::vector<std::uint8_t> RenderAppIcon(int size, AppIconKind kind) noexcept {
     }
 }
 
-HICON CreateSettingsIcon(int size) noexcept {
-    const std::vector<std::uint8_t> pixels = RenderAppIcon(size, AppIconKind::Settings);
+HICON CreateAppIcon(int size, AppIconKind kind) noexcept {
+    const std::vector<std::uint8_t> pixels = RenderAppIcon(size, kind);
     if (pixels.empty()) {
         return nullptr;
     }
