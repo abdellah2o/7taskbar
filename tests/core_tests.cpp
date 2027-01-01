@@ -15,6 +15,7 @@
 
 #include "core/aero_glass.h"
 #include "core/animation.h"
+#include "core/bar_shade.h"
 #include "core/calendar.h"
 #include "core/capture_watch.h"
 #include "core/color.h"
@@ -1131,6 +1132,29 @@ void AeroGlassTests() {
           "verre sans fond : couche unie equivalente");
 }
 
+// Part du verre gardée, relevée sous Windows 7 à gauche de la barre (bouton Démarrer de 54).
+void BarShadeTests() {
+    struct Sample {
+        int x;
+        float kept;
+    };
+    constexpr Sample kSamples[] = {{0, 0.771f},  {52, 0.772f}, {55, 0.772f}, {58, 0.784f},
+                                   {62, 0.804f}, {66, 0.826f}, {70, 0.851f}, {74, 0.878f},
+                                   {78, 0.906f}, {82, 0.933f}, {86, 0.959f}, {90, 0.979f},
+                                   {94, 0.996f}, {97, 1.0f},   {400, 1.0f}};
+    const BarEnds ends = BarEndsFor(59, 1060, 96);
+    Check(ends.left == 54 && ends.right == 1055, "bouts de la barre : pleins jusqu'a 54 et 1055");
+    bool same = true;
+    for (const Sample& sample : kSamples) {
+        const float middle = static_cast<float>(sample.x - ends.left) + 0.5f;
+        same = same && std::abs(1.0f - BarShadeAt(middle) - sample.kept) < 0.006f;
+    }
+    Check(same, "bouts de la barre : meme fondu que Windows 7");
+    const BarEnds twice = BarEndsFor(118, 2120, 192);
+    Check(twice.left == 108 && twice.right == 2110 && BarEndsFor(0, 1060, 96).left == 0,
+          "bouts de la barre : a 200 %, et sans bouton Demarrer");
+}
+
 void PanelLayoutTests() {
     // Positions relevées sur Windows 7 : écran de 1280 sur 954, barre à 914.
     const Rect screen{0, 0, 1280, 954};
@@ -1733,6 +1757,7 @@ int main() {
     CalendarDateTests();
     CalendarModelTests();
     AeroGlassTests();
+    BarShadeTests();
     PanelLayoutTests();
     RightZoneTests();
     LanguageTests();

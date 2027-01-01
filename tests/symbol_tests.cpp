@@ -89,9 +89,9 @@ Columns BatteryColumns(IWICImagingFactory* imaging, ID2D1Factory* factory, int d
     return found;
 }
 
-// Colonne de la barre devant un fond uni, de haut en bas (0xRRGGBB).
-std::vector<std::uint32_t> BarColumn(IWICImagingFactory* imaging, ID2D1Factory* factory,
-                                     std::uint32_t behind) {
+// La barre devant un fond uni, 40 lignes de `width` pixels (0xRRGGBB).
+std::vector<std::uint32_t> RenderBar(IWICImagingFactory* imaging, ID2D1Factory* factory,
+                                     std::uint32_t behind, UINT width, const BarEnds& ends) {
     constexpr UINT kHeight = 40;
     ComPtr<IWICBitmap> bitmap;
     ComPtr<ID2D1RenderTarget> target;
@@ -99,26 +99,25 @@ std::vector<std::uint32_t> BarColumn(IWICImagingFactory* imaging, ID2D1Factory* 
     ComPtr<ID2D1Bitmap> back;
     const D2D1_PIXEL_FORMAT format =
         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
-    const std::vector<std::uint32_t> fill(kHeight, 0xFF000000u | behind);
-    if (FAILED(imaging->CreateBitmap(1, kHeight, GUID_WICPixelFormat32bppPBGRA,
+    std::vector<std::uint32_t> pixels(std::size_t{width} * kHeight, 0xFF000000u | behind);
+    if (FAILED(imaging->CreateBitmap(width, kHeight, GUID_WICPixelFormat32bppPBGRA,
                                      WICBitmapCacheOnDemand, &bitmap)) ||
         FAILED(factory->CreateWicBitmapRenderTarget(
             bitmap.Get(),
             D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE, format, 96.0f, 96.0f),
             &target)) ||
         FAILED(target.As(&context)) ||
-        FAILED(target->CreateBitmap(D2D1::SizeU(1, kHeight), fill.data(), 4,
+        FAILED(target->CreateBitmap(D2D1::SizeU(width, kHeight), pixels.data(), width * 4,
                                     D2D1::BitmapProperties(format), &back))) {
         return {};
     }
     ComPtr<ID2D1Effect> effect;
     context->BeginDraw();
     context->Clear(D2D1::ColorF(0x000000));
-    PaintBarBackground(context.Get(), 1.0f, static_cast<float>(kHeight), 1.0f, 0xFF74B8FCu, 1.0f,
-                       back.Get(), effect);
-    std::vector<std::uint32_t> pixels(kHeight);
+    PaintBarBackground(context.Get(), static_cast<float>(width), static_cast<float>(kHeight), 1.0f,
+                       0xFF74B8FCu, 1.0f, back.Get(), effect, ends);
     if (FAILED(context->EndDraw()) ||
-        FAILED(bitmap->CopyPixels(nullptr, 4, kHeight * 4,
+        FAILED(bitmap->CopyPixels(nullptr, width * 4, width * kHeight * 4,
                                   reinterpret_cast<BYTE*>(pixels.data())))) {
         return {};
     }
@@ -150,7 +149,8 @@ void BarTests(IWICImagingFactory* imaging, ID2D1Factory* factory) {
         {0x1E8CF0, 0x13314C, 0x83AFD8, 0x307ABE},
     };
     for (const Sample& sample : kSamples) {
-        const std::vector<std::uint32_t> column = BarColumn(imaging, factory, sample.behind);
+        const std::vector<std::uint32_t> column =
+            RenderBar(imaging, factory, sample.behind, 1, {});
         bool same = column.size() == 40 && Near(column[0], sample.dark) &&
                     Near(column[1], sample.light);
         for (std::size_t y = 2; same && y < column.size(); ++y) {
@@ -163,6 +163,28 @@ void BarTests(IWICImagingFactory* imaging, ID2D1Factory* factory) {
         }
         failures += same ? 0 : 1;
     }
+    // Bouts assombris, relevés devant du blanc ; les deux filets du haut ne le sont pas.
+    struct End {
+        int x;
+        std::uint32_t body;
+    };
+    constexpr End kEnds[] = {{2, 0x8EA9C3},  {52, 0x8EA9C3}, {70, 0x9DBAD7},
+                             {80, 0xAACAE9}, {90, 0xB4D7F8}, {100, 0xB8DBFD}};
+    constexpr int kWidth = 300;
+    const std::vector<std::uint32_t> bar =
+        RenderBar(imaging, factory, 0xFFFFFF, kWidth, {54, kWidth - 54});
+    bool ends = bar.size() == kWidth * 40u;
+    for (const End& end : kEnds) {
+        for (const int x : {end.x, kWidth - 1 - end.x}) {  // symétrique
+            for (const int y : {2, 20, 39}) {
+                ends = ends && Near(bar[static_cast<std::size_t>(y) * kWidth + x], end.body);
+            }
+            ends = ends && Near(bar[static_cast<std::size_t>(x)], 0x4A5865) &&
+                   Near(bar[static_cast<std::size_t>(kWidth + x)], 0xD4E9FE);
+        }
+    }
+    std::printf("%s  bouts de la barre assombris comme sous Windows 7\n", ends ? "ok   " : "ECHEC");
+    failures += ends ? 0 : 1;
 }
 
 }  // namespace

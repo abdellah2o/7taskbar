@@ -23,9 +23,17 @@ C'est celle déjà relevée pour le cadre du volume et du calendrier ([volets.md
 - **Fond `"clear"`** : il ne peut pas être lu ; une couche unie donne le même résultat devant un gris moyen.
 - **Bouton Démarrer** : 54 unités contre le bord de l'écran, puis 5 de vide. Il était centré dans les 59 de sa zone, donc 2 pixels trop à droite.
 
-Vérifié : `core_tests` et `symbol_tests` comparent le calcul puis le rendu aux valeurs relevées. Sur la barre réelle, avec `"color": "#74B8FC"`, une colonne vide est identique à celle de la machine virtuelle sur les 40 lignes et les sept fonds.
+Vérifié : `core_tests` et `symbol_tests` comparent le calcul puis le rendu aux valeurs relevées. Sur la barre réelle, avec `"color": "#74B8FC"`, une colonne vide **du milieu** est identique à celle de la machine virtuelle sur les 40 lignes et les sept fonds. Les bouts, non mesurés ce jour-là, ne l'étaient pas : voir ci-dessous.
 
 Le panneau des miniatures garde son ancien verre, non comparé à Windows 7.
+
+### Bouts plus sombres (01/01/2027)
+Signalé par l'utilisateur, qui le voit aussi avec le thème Windows 7 Basic : la barre de Windows 7 est plus foncée à ses deux extrémités. Relevé colonne par colonne, à 1 niveau près sur les sept fonds :
+- un voile noir de 23 %, le même du haut en bas, sauf sur les deux filets du haut qu'il ne touche pas ;
+- **à gauche**, plein sous le bouton Démarrer (54 unités), effacé à 96 ;
+- **à droite**, symétrique : plein à partir de 5 unités avant la zone de notification. Il la suit quand elle s'élargit (vérifié en 1280 et en 1920 de large).
+
+Courbe du fondu dans `src/core/bar_shade.h`, testée ; rendu comparé dans `symbol_tests`. Barre réelle devant les sept fonds : 1 niveau d'écart au plus dans les deux fondus. Non relevé : sans bouton de langue, ni avec une autre échelle que 100 %.
 
 **Menu Démarrer de Windows 7** : le même verre, sous un voile noir qui en garde 85 % en haut, 40 % au milieu et 99 % en bas ; ni ombre autour du menu, ni ombre sous le texte, ni bandes de reflet dans la machine virtuelle. Ce que permet Open-Shell : voir [m1.md](m1.md#menu-dopen-shell-au-plus-près-de-windows-7-01012027).
 
