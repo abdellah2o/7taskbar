@@ -45,17 +45,20 @@ constexpr float BarShadeAt(float distance) noexcept {
     return 0.0f;
 }
 
-// Parties pleines, en pixels : de 0 à `left`, et de `right` au bout de la barre.
+// Parties pleines, en pixels : de 0 à `left`, et de `right` à `stop`.
 // `right` <= `left` : pas de voile.
 struct BarEnds {
     int left = 0;
     int right = 0;
+    // Bord gauche du bouton « Afficher le bureau », qui a son propre cadre : ni voile ni
+    // filets au-delà. 0 : pas de bouton.
+    int stop = 0;
 };
 
-// `zoneLeft` : bord gauche du premier élément de la zone de droite.
-constexpr BarEnds BarEndsFor(int startZoneWidth, int zoneLeft, int dpi) noexcept {
+// `zoneLeft` : bord gauche du premier élément de la zone de droite ; `stop` : voir BarEnds.
+constexpr BarEnds BarEndsFor(int startZoneWidth, int zoneLeft, int stop, int dpi) noexcept {
     return {std::max(0, startZoneWidth - ScaleDip(kStartButtonGapDip, dpi)),
-            zoneLeft - ScaleDip(kBarShadeGapDip, dpi)};
+            zoneLeft - ScaleDip(kBarShadeGapDip, dpi), stop};
 }
 
 }  // namespace seventaskbar

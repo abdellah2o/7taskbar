@@ -91,7 +91,8 @@ Columns BatteryColumns(IWICImagingFactory* imaging, ID2D1Factory* factory, int d
 
 // La barre devant un fond uni, 40 lignes de `width` pixels (0xRRGGBB).
 std::vector<std::uint32_t> RenderBar(IWICImagingFactory* imaging, ID2D1Factory* factory,
-                                     std::uint32_t behind, UINT width, const BarEnds& ends) {
+                                     std::uint32_t behind, UINT width, const BarEnds& ends,
+                                     const NotificationVisual& zone = {}) {
     constexpr UINT kHeight = 40;
     ComPtr<IWICBitmap> bitmap;
     ComPtr<ID2D1RenderTarget> target;
@@ -116,6 +117,8 @@ std::vector<std::uint32_t> RenderBar(IWICImagingFactory* imaging, ID2D1Factory* 
     context->Clear(D2D1::ColorF(0x000000));
     PaintBarBackground(context.Get(), static_cast<float>(width), static_cast<float>(kHeight), 1.0f,
                        0xFF74B8FCu, 1.0f, back.Get(), effect, ends);
+    GlowText text;
+    PaintNotificationArea(context.Get(), zone, 96, text);
     if (FAILED(context->EndDraw()) ||
         FAILED(bitmap->CopyPixels(nullptr, width * 4, width * kHeight * 4,
                                   reinterpret_cast<BYTE*>(pixels.data())))) {
@@ -127,10 +130,10 @@ std::vector<std::uint32_t> RenderBar(IWICImagingFactory* imaging, ID2D1Factory* 
     return pixels;
 }
 
-bool Near(std::uint32_t a, std::uint32_t b) {
+bool Near(std::uint32_t a, std::uint32_t b, int most = 2) {
     for (const int shift : {0, 8, 16}) {
         const int gap = static_cast<int>((a >> shift) & 0xFF) - static_cast<int>((b >> shift) & 0xFF);
-        if (gap < -2 || gap > 2) {
+        if (gap < -most || gap > most) {
             return false;
         }
     }
@@ -187,6 +190,95 @@ void BarTests(IWICImagingFactory* imaging, ID2D1Factory* factory) {
     failures += ends ? 0 : 1;
 }
 
+// Bouton « Afficher le bureau » relevé sous Windows 7, pixel par pixel.
+void ShowDesktopTests(IWICImagingFactory* imaging, ID2D1Factory* factory) {
+    struct Sample {
+        std::uint32_t behind;
+        int x, y;
+        std::uint32_t seen[3];  // au repos, survolé, enfoncé
+    };
+    constexpr Sample kSamples[] = {
+        {0x808080, 0, 0, {0x445260, 0x445260, 0x445260}},
+        {0x808080, 0, 15, {0x35404B, 0x35404B, 0x35404B}},
+        {0x808080, 0, 38, {0x414E5B, 0x414E5B, 0x414E5B}},
+        {0x808080, 1, 1, {0xB2B7BC, 0xD4D9DF, 0xEAEDEF}},
+        {0x808080, 1, 10, {0x9CA3AA, 0xBFC7CF, 0xDEE2E6}},
+        {0x808080, 1, 24, {0x5E6B78, 0x8191A1, 0xBBC4CD}},
+        {0x808080, 1, 38, {0x8E9CAA, 0x97A4B1, 0xC7CED5}},
+        {0x808080, 3, 3, {0x818992, 0xB6BFC8, 0xDCE0E5}},
+        {0x808080, 3, 9, {0x5A6571, 0x94A2AF, 0xCAD0D7}},
+        {0x808080, 5, 5, {0x6C7680, 0xA7B2BD, 0xD4DADF}},
+        {0x808080, 7, 3, {0x767F88, 0xB0BAC4, 0xD9DDE2}},
+        {0x808080, 8, 8, {0x44515E, 0x8998A7, 0xC4CCD3}},
+        {0x808080, 8, 20, {0x455462, 0x728496, 0xB4BEC7}},
+        {0x808080, 8, 30, {0x516172, 0x6E8093, 0xB1BBC5}},
+        {0x808080, 8, 37, {0x5F7286, 0x6E8093, 0xB0BAC4}},
+        {0x808080, 8, 38, {0x99A5B2, 0xA1ADB9, 0xCCD3D9}},
+        {0x808080, 11, 2, {0x727B85, 0xAEB8C2, 0xD8DDE2}},
+        {0x808080, 11, 6, {0x596470, 0x99A6B3, 0xCDD4DA}},
+        {0x808080, 13, 2, {0x9AA1A8, 0xC5CCD4, 0xE3E7EA}},
+        {0x808080, 13, 14, {0x5E6A76, 0x8F9DAB, 0xC5CCD4}},
+        {0x808080, 13, 34, {0x939FAB, 0xA1ADB9, 0xCCD2D9}},
+        {0x808080, 14, 10, {0x35404B, 0x35404B, 0x35404B}},
+        {0x808080, 14, 39, {0x414F5C, 0x414F5C, 0x414F5C}},
+        {0x1E8CF0, 0, 0, {0x225685, 0x225685, 0x225685}},
+        {0x1E8CF0, 0, 15, {0x1A4368, 0x1A4368, 0x1A4368}},
+        {0x1E8CF0, 0, 38, {0x20517F, 0x20517F, 0x20517F}},
+        {0x1E8CF0, 1, 1, {0xA5B9CA, 0xC6DAED, 0xE3EDF6}},
+        {0x1E8CF0, 1, 10, {0x8BA5BD, 0xABC9E4, 0xD4E3F1}},
+        {0x1E8CF0, 1, 24, {0x3E6E9A, 0x5995CB, 0xA7C6E3}},
+        {0x1E8CF0, 1, 38, {0x6CA0CF, 0x77A7D4, 0xB6D0E8}},
+        {0x1E8CF0, 3, 3, {0x6C8CA9, 0x9FC1E1, 0xD1E1F0}},
+        {0x1E8CF0, 3, 9, {0x3D6890, 0x73A5D3, 0xB9D2E9}},
+        {0x1E8CF0, 5, 5, {0x53799B, 0x8CB5DB, 0xC7DBED}},
+        {0x1E8CF0, 7, 3, {0x5F81A1, 0x97BCDE, 0xCDDFEF}},
+        {0x1E8CF0, 8, 8, {0x235480, 0x649BCE, 0xB2CDE7}},
+        {0x1E8CF0, 8, 20, {0x225788, 0x4789C5, 0x9DC0E0}},
+        {0x1E8CF0, 8, 30, {0x28659E, 0x4185C3, 0x99BDDF}},
+        {0x1E8CF0, 8, 37, {0x2F77BA, 0x4185C3, 0x98BDDF}},
+        {0x1E8CF0, 8, 38, {0x79A9D4, 0x84B0D8, 0xBCD4EA}},
+        {0x1E8CF0, 11, 2, {0x5A7E9F, 0x95BBDE, 0xCCDEEF}},
+        {0x1E8CF0, 11, 6, {0x3D678F, 0x7AA9D5, 0xBED5EB}},
+        {0x1E8CF0, 13, 2, {0x8AA3BB, 0xB3CEE7, 0xDAE8F4}},
+        {0x1E8CF0, 13, 14, {0x416D95, 0x6CA1D1, 0xB3CEE7}},
+        {0x1E8CF0, 13, 34, {0x76A2CA, 0x84B0D8, 0xBCD4EA}},
+        {0x1E8CF0, 14, 10, {0x1A4368, 0x1A4368, 0x1A4368}},
+        {0x1E8CF0, 14, 39, {0x205280, 0x205280, 0x205280}},
+    };
+    constexpr int kWidth = 300;
+    constexpr int kLeft = kWidth - 15;
+    const char* names[] = {"au repos", "survole", "enfonce"};
+    for (const std::uint32_t behind : {0x808080u, 0x1E8CF0u}) {
+        for (int state = 0; state < 3; ++state) {
+            NotificationVisual zone;
+            ZoneItemVisual item;
+            item.item.kind = ZoneKind::ShowDesktop;
+            item.item.bounds = {kLeft, 0, kWidth, 40};
+            item.hover = state > 0;
+            item.pressed = state == 2;
+            zone.items.push_back(item);
+            const std::vector<std::uint32_t> bar =
+                RenderBar(imaging, factory, behind, kWidth, {54, 200, kLeft}, zone);
+            bool same = bar.size() == kWidth * 40u;
+            for (const Sample& sample : kSamples) {
+                if (!same || sample.behind != behind) {
+                    continue;
+                }
+                const std::uint32_t got =
+                    bar[static_cast<std::size_t>(sample.y) * kWidth + kLeft + sample.x];
+                if (!Near(got, sample.seen[state], 5)) {
+                    same = false;
+                    std::printf("       (%d, %d) : %06X au lieu de %06X\n", sample.x, sample.y, got,
+                                sample.seen[state]);
+                }
+            }
+            std::printf("%s  bouton du bureau %s devant %06X comme sous Windows 7\n",
+                        same ? "ok   " : "ECHEC", names[state], behind);
+            failures += same ? 0 : 1;
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -216,6 +308,7 @@ int main() {
     const Columns plugged = BatteryColumns(imaging.Get(), factory.Get(), 96, 80, true);
     Check(plugged.first == 5 && plugged.last == 17, "sur secteur, inchangée", 96, 80);
     BarTests(imaging.Get(), factory.Get());
+    ShowDesktopTests(imaging.Get(), factory.Get());
     std::printf("%d échec(s)\n", failures);
     return failures == 0 ? 0 : 1;
 }

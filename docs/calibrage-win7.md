@@ -37,6 +37,19 @@ Courbe du fondu dans `src/core/bar_shade.h`, testée ; rendu comparé dans `symb
 
 **Menu Démarrer de Windows 7** : le même verre, sous un voile noir qui en garde 85 % en haut, 40 % au milieu et 99 % en bas ; ni ombre autour du menu, ni ombre sous le texte, ni bandes de reflet dans la machine virtuelle. Ce que permet Open-Shell : voir [m1.md](m1.md#menu-dopen-shell-au-plus-près-de-windows-7-01012027).
 
+### Horloge sans halo et bouton du bureau (01/01/2027)
+**Horloge** : nos chiffres avaient un halo sombre. Devant les sept fonds, Windows 7 n'a aucun pixel plus sombre que la barre autour des siens : halo retiré, sur un aperçu validé par l'utilisateur. Devant une fenêtre blanche, le contraste des chiffres passe de 5,0 à 2,4, comme sous Windows 7.
+
+**« Afficher le bureau »** : relevé pixel par pixel devant quatre fonds unis, au repos, survolé et enfoncé. Chaque pixel se décrit par un noir et un blanc ajoutés au verre, à 1 niveau près. De dessous en dessus (`src/render/show_desktop_paint.cpp`, opacités en tables) :
+- un cadre noir d'un filet, le même dans les trois états ;
+- à l'intérieur, un voile : noir au repos, de 35 % en haut à presque rien en bas ; blanc au survol (32 à 7 %) et à l'appui (67 à 50 %) ;
+- un reflet en biais, de 39 % dans le coin du haut à gauche à rien, coupé par une courbe qui va du bord droit, au septième filet, au bord gauche, au dix-septième ;
+- un liseré blanc, plus vif en haut à gauche et en bas à droite.
+
+Le bouton est posé sur le verre nu : le voile des bouts de la barre et ses filets du haut s'arrêtent avant lui (`BarEnds::stop`).
+
+Vérifié : `symbol_tests` compare les trois états à 23 points relevés, devant deux fonds. Barre réelle au repos, devant les sept fonds, tous les pixels du bouton : écart moyen de 0,4 à 0,8 niveau sur 255, 10 au plus, sur le bord de la courbe. Survol et appui non mesurés sur la barre réelle.
+
 ## Boutons
 
 - Premier bouton à x = 59, boutons de 60 de large (avec des icônes de 32), séparés de 2 (avant : 56, 56 et 1). Avec `iconSize` 28, le bouton fait 56. La valeur par défaut de `startZoneWidth` passe à 59.
@@ -61,7 +74,7 @@ Mesures sur les survols et appuis de la flèche, d'une icône (réseau), de l'ho
 
 - **Icônes et horloge** : la même case gravée que l'épingle, mais en plateau : filets de 4 à 36 sur 40 (0,28 de noir à l'extérieur, 0,31 de blanc à l'intérieur, des deux côtés), lueur posée sur le bord bas, plus large sous l'horloge (13 environ). Appui : creux de 0,35 entre les filets, filets 0,53 et 0,23 jusqu'en bas. L'ancien survol de l'horloge (rectangle de verre arrondi) et l'ancien survol des icônes (filets clairs à l'extérieur à droite, lueur décollée du bord) sont remplacés.
 - **Flèche** : bouton de 21 sur 20 centré dans sa case, un pixel sous le milieu. Contour sombre 0,30, renforcé sur les côtés jusqu'à 0,65 au milieu ; ligne claire en haut (0,87) et en bas (0,40), liseré de côté 0,25 ; verre 0,66 vers 0,21 sur la moitié haute, cassure nette, 0,03 à 0,11 en bas. Enfoncé : 0,74 vers 0,39 puis 0,24 à 0,32. Le triangle descend d'un pixel, sur la ligne mesurée.
-- **Bureau** : trait sombre de chaque côté (0,28), liseré clair d'un filet (0,6 en haut, 0,12 au milieu, 0,38 en bas), reflet sur le cinquième haut. Survolé : 0,40 de blanc en haut à 0,07 en bas ; enfoncé : 0,74 à 0,50 (avant : enfoncé était plus terne que survolé).
+- **Bureau** (*refait le 01/01/2027, voir [plus haut](#horloge-sans-halo-et-bouton-du-bureau-01012027)*) : trait sombre de chaque côté (0,28), liseré clair d'un filet (0,6 en haut, 0,12 au milieu, 0,38 en bas), reflet sur le cinquième haut. Survolé : 0,40 de blanc en haut à 0,07 en bas ; enfoncé : 0,74 à 0,50 (avant : enfoncé était plus terne que survolé).
 - **Horloge** : la date descend d'un pixel ; les deux lignes tombent sur celles de Windows 7 (haut des chiffres à 8 et à 25).
 
 Écarts restants : 0,05 environ sur les cases et l'horloge, 0,1 au plus sur la flèche. Les symboles eux-mêmes ont été refaits le 27/12/2026 (voir plus bas).

@@ -36,9 +36,13 @@ bool Renderer::Draw(HWND window, int width, int height, const BarVisual& visual,
         const float barHeight = static_cast<float>(height);
         const auto& zone = visual.notification.items;
         const int zoneLeft = zone.empty() ? width : zone.front().item.bounds.left;
+        const int stop = !zone.empty() && zone.back().item.kind == ZoneKind::ShowDesktop
+                             ? zone.back().item.bounds.left
+                             : 0;
         PaintBarBackground(context, static_cast<float>(width), barHeight, line,
                            visual.colorization, visual.strength, behind, glass_,
-                           BarEndsFor(visual.startZoneWidth, zoneLeft, visual.dpi), visual.dpi);
+                           BarEndsFor(visual.startZoneWidth, zoneLeft, stop, visual.dpi),
+                           visual.dpi);
         if (visual.startZoneWidth > 0 && visual.startImage) {
             PaintStartImage(context, visual, height);
         } else if (visual.startZoneWidth > 0) {

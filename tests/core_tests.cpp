@@ -1142,16 +1142,16 @@ void BarShadeTests() {
                                    {62, 0.804f}, {66, 0.826f}, {70, 0.851f}, {74, 0.878f},
                                    {78, 0.906f}, {82, 0.933f}, {86, 0.959f}, {90, 0.979f},
                                    {94, 0.996f}, {97, 1.0f},   {400, 1.0f}};
-    const BarEnds ends = BarEndsFor(59, 1060, 96);
-    Check(ends.left == 54 && ends.right == 1055, "bouts de la barre : pleins jusqu'a 54 et 1055");
+    const BarEnds ends = BarEndsFor(59, 1060, 1265, 96);
+    Check(ends.left == 54 && ends.right == 1055 && ends.stop == 1265, "bouts de la barre : pleins jusqu'a 54 et 1055");
     bool same = true;
     for (const Sample& sample : kSamples) {
         const float middle = static_cast<float>(sample.x - ends.left) + 0.5f;
         same = same && std::abs(1.0f - BarShadeAt(middle) - sample.kept) < 0.006f;
     }
     Check(same, "bouts de la barre : meme fondu que Windows 7");
-    const BarEnds twice = BarEndsFor(118, 2120, 192);
-    Check(twice.left == 108 && twice.right == 2110 && BarEndsFor(0, 1060, 96).left == 0,
+    const BarEnds twice = BarEndsFor(118, 2120, 2530, 192);
+    Check(twice.left == 108 && twice.right == 2110 && BarEndsFor(0, 1060, 1265, 96).left == 0,
           "bouts de la barre : a 200 %, et sans bouton Demarrer");
 }
 
