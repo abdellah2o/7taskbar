@@ -105,20 +105,21 @@ void PaintBarBackground(ID2D1DeviceContext* context, float width, float height, 
         context->FillRectangle(D2D1::RectF(0.0f, 0.0f, width, height), brush.Get());
     }
 
+    const float stop = ends.stop > 0 ? static_cast<float>(ends.stop) : width;
     if (ends.right > ends.left && strength > 0.0f) {
         const float unit = static_cast<float>(dpi) / 96.0f;
         PaintShade(context, brush.Get(), 0.0f, static_cast<float>(ends.left), 2.0f * line, height,
                    unit, strength);
-        PaintShade(context, brush.Get(), width, static_cast<float>(ends.right), 2.0f * line,
+        PaintShade(context, brush.Get(), stop, static_cast<float>(ends.right), 2.0f * line,
                    height, unit, strength);
     }
 
     // Bord haut : un filet sombre, puis le liseré clair juste en dessous.
     const float edge = kMinimumEdge + (1.0f - kMinimumEdge) * strength;
     brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.60f * edge));
-    context->FillRectangle(D2D1::RectF(0.0f, 0.0f, width, line), brush.Get());
+    context->FillRectangle(D2D1::RectF(0.0f, 0.0f, stop, line), brush.Get());
     brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.40f * edge));
-    context->FillRectangle(D2D1::RectF(0.0f, line, width, line * 2.0f), brush.Get());
+    context->FillRectangle(D2D1::RectF(0.0f, line, stop, line * 2.0f), brush.Get());
 }
 
 }  // namespace seventaskbar

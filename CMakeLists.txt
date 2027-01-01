@@ -47,6 +47,7 @@ add_library(taskbar_render STATIC
     src/render/orb.cpp
     src/render/panel_text.cpp
     src/render/peek_paint.cpp
+    src/render/show_desktop_paint.cpp
     src/render/surface.cpp
     src/render/volume_paint.cpp
     src/render/window_frame.cpp

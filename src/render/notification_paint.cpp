@@ -9,6 +9,7 @@
 #include "render/buttons.h"
 #include "render/gradients.h"
 #include "render/metrics.h"
+#include "render/show_desktop_paint.h"
 
 using Microsoft::WRL::ComPtr;
 
@@ -425,68 +426,6 @@ void PaintWithHalo(ID2D1DeviceContext* context, float u, const Paint& paint,
     context->SetTransform(transform);
 }
 
-// Bouton « Afficher le bureau », mesuré sous Windows 7 (opacités ajoutées à la
-// barre) : un trait sombre à gauche et à droite (0,28), un liseré clair d'un
-// filet tout autour (0,6 en haut, 0,12 au milieu, 0,38 en bas), un reflet sur
-// le cinquième haut (0,36 vers 0,08) et un léger éclaircissement en bas.
-// Survolé : de +0,40 de blanc en haut à +0,07 en bas ; enfoncé : de +0,74 à +0,50.
-void PaintShowDesktop(ID2D1DeviceContext* context, const D2D1_RECT_F& box, float line,
-                      bool hover, bool pressed) noexcept {
-    const D2D1_RECT_F inner =
-        D2D1::RectF(box.left + line, box.top, box.right - line, box.bottom);
-    ComPtr<ID2D1SolidColorBrush> brush;
-    if (FAILED(context->CreateSolidColorBrush(Black(0.0f), &brush))) {
-        return;
-    }
-    const D2D1_GRADIENT_STOP sheen[] = {
-        {0.0f, White(0.36f)},
-        {0.20f, White(0.08f)},
-        {0.27f, White(0.0f)},
-        {0.75f, White(0.0f)},
-        {0.97f, White(0.10f)},
-    };
-    if (const auto gradient = VerticalGradient(context, box.top + 2.0f * line, box.bottom, sheen)) {
-        context->FillRectangle(D2D1::RectF(inner.left + line, box.top + 2.0f * line,
-                                           inner.right - line, box.bottom - line),
-                               gradient.Get());
-    }
-    const D2D1_GRADIENT_STOP rim[] = {
-        {0.0f, White(0.60f)},
-        {0.5f, White(0.12f)},
-        {1.0f, White(0.38f)},
-    };
-    if (const auto gradient = VerticalGradient(context, box.top, box.bottom, rim)) {
-        const float top = box.top + line;
-        context->FillRectangle(D2D1::RectF(inner.left, top, inner.left + line, box.bottom),
-                               gradient.Get());
-        context->FillRectangle(D2D1::RectF(inner.right - line, top, inner.right, box.bottom),
-                               gradient.Get());
-        brush->SetColor(White(0.60f));
-        context->FillRectangle(D2D1::RectF(inner.left + line, top, inner.right - line, top + line),
-                               brush.Get());
-        brush->SetColor(White(0.38f));
-        context->FillRectangle(D2D1::RectF(inner.left + line, box.bottom - 2.0f * line,
-                                           inner.right - line, box.bottom - line),
-                               brush.Get());
-    }
-    brush->SetColor(Black(0.28f));
-    context->FillRectangle(D2D1::RectF(box.left, box.top + line, box.left + line, box.bottom),
-                           brush.Get());
-    context->FillRectangle(D2D1::RectF(box.right - line, box.top + line, box.right, box.bottom),
-                           brush.Get());
-    if (hover || pressed) {
-        const D2D1_GRADIENT_STOP light[] = {
-            {0.0f, White(pressed ? 0.74f : 0.40f)},
-            {1.0f, White(pressed ? 0.50f : 0.07f)},
-        };
-        if (const auto gradient = VerticalGradient(context, box.top, box.bottom, light)) {
-            context->FillRectangle(D2D1::RectF(inner.left, box.top + line, inner.right,
-                                               box.bottom - line),
-                                   gradient.Get());
-        }
-    }
-}
-
 }  // namespace
 
 float MeasureClock(GlowText& text, const std::wstring& time, const std::wstring& date,
@@ -727,17 +666,18 @@ void PaintNotificationArea(ID2D1DeviceContext* context, const NotificationVisual
                 break;
             }
             case ZoneKind::Clock: {
+                // Sans lueur, comme sous Windows 7.
                 const float middle = std::floor((box.top + box.bottom) * 0.5f);
                 const float row = 16.0f * u;
                 text.Draw(context, visual.time,
                           D2D1::RectF(box.left, middle - row, box.right, middle), dpi,
-                          TextAlign::Center);
+                          TextAlign::Center, false);
                 // La date un pixel plus bas que la moitié (Windows 7 : haut des
                 // chiffres à 8 et à 25 sur 40).
                 const float low = middle + std::round(u);
                 text.Draw(context, visual.date,
                           D2D1::RectF(box.left, low, box.right, low + row), dpi,
-                          TextAlign::Center);
+                          TextAlign::Center, false);
                 break;
             }
             default:

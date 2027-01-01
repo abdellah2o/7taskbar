@@ -499,7 +499,9 @@ bool RenderStates(const wchar_t* output, int dpi, int width, std::uint32_t color
                                    fill.Get());
         }
         PaintBar(context.Get(), width, height, i * height, line, color,
-                 BarEndsFor(startZone, zone.items.front().bounds.left, dpi), dpi);
+                 BarEndsFor(startZone, zone.items.front().bounds.left,
+                            zone.items.back().bounds.left, dpi),
+                 dpi);
 
         ButtonVisual button;
         button.bounds = {startZone, 0, startZone + buttonWidth, height};
