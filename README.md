@@ -20,7 +20,7 @@
 
 Elle est faite pour fonctionner avec **[Open-Shell](https://github.com/Open-Shell/Open-Shell-Menu)**, qui fournit le menu Démarrer façon Windows 7 : 7taskbar lui laisse la place du bouton Démarrer et peut reprendre son image et sa couleur.
 
-C'est un programme natif (C++, Win32, Direct2D), léger (environ 45 Mo de mémoire), sans droits administrateur, sans injection dans d'autres programmes et sans accès au réseau. Quand on le quitte, la barre de Windows revient telle qu'elle était.
+C'est un programme natif (C++, Win32, Direct2D), sans droits administrateur, sans injection dans d'autres programmes et sans accès au réseau. Il occupe environ 60 Mo de mémoire au lancement, 80 après usage. Quand on le quitte, la barre de Windows revient telle qu'elle était.
 
 ## Sommaire
 
@@ -121,7 +121,7 @@ Au lancement, 7taskbar réserve sa place en bas de l'écran avant tout le reste 
 
 ### Jeux en plein écran
 
-La barre se cache pendant un jeu ou une vidéo en plein écran, y compris entre deux parties et avec Alt+Tab. La touche Windows la fait revenir, ainsi que la fermeture ou la réduction du jeu.
+La barre se cache pendant un jeu ou une vidéo en plein écran. Elle revient quand vous passez à une autre application (Alt+Tab), avec la touche Windows, ou quand le jeu est fermé ou réduit, puis se cache de nouveau quand vous y retournez. Si le jeu cède la main moins de 0,3 seconde, pendant un chargement par exemple, elle reste cachée.
 
 ### Quitter et sécurité
 
@@ -192,7 +192,7 @@ Les exécutables sont dans `build\Release` (`7taskbar.exe` et `7taskbar-garde.ex
 
 ## Originalité
 
-Le code et les visuels sont originaux : tout est dessiné par code, et aucune image, icône ou ressource de Windows n'est copiée ni distribuée. Les icônes des applications sont demandées à Windows au moment de l'affichage ; l'image du bouton Démarrer d'Open-Shell est lue, chez l'utilisateur, dans sa propre installation. Projet personnel, ni affilié ni approuvé par Microsoft.
+Le code et les visuels sont originaux : tout est dessiné par code, et aucune image, icône ou ressource de Windows n'est copiée ni distribuée. Les icônes des applications sont demandées à Windows au moment de l'affichage ; l'image du bouton Démarrer d'Open-Shell et le « ding » du volume sont lus, chez l'utilisateur, dans sa propre installation d'Open-Shell et de Windows. Projet personnel, ni affilié ni approuvé par Microsoft.
 
 ## Licence
 

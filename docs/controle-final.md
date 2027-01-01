@@ -43,7 +43,8 @@ En cas de problème : `Ctrl+Alt+Maj+Q` pour quitter, puis au besoin, depuis le d
 - [ ] Éteindre Windows avec la barre active, rallumer, **sans** lancer 7taskbar : la barre de Windows doit être normale. Sinon lancer `--restore` et le signaler.
 - [ ] Mise en veille puis reprise.
 - [ ] Couper le son, débrancher le réseau, passer sur batterie : indicateurs et infobulles.
-- [ ] Brancher un casque : le volume affiché doit suivre en quelques secondes.
+- [ ] Brancher un casque : le volume affiché doit suivre en quelques secondes, et aussitôt si la fenêtre du volume est ouverte.
+- [ ] Wi-Fi faible, plusieurs cartes Wi-Fi, VPN : barres du signal et infobulle.
 
 ## 5. Menus et réglages
 - [ ] « Ouvrir config.json » et « Quitter 7taskbar » dans le menu.
@@ -58,7 +59,18 @@ En cas de problème : `Ctrl+Alt+Maj+Q` pour quitter, puis au besoin, depuis le d
 - [ ] Des notifications arrivent toujours.
 - [ ] Après désactivation, la zone de notification de Windows est complète.
 
-## 7. À surveiller (anomalies non expliquées)
-- [ ] Mémoire après une longue journée (environ 45 Mo au démarrage mesurés le 30/11/2026).
+## 7. Volume, calendrier et barre de Windows
+Relevés et essais déjà faits : [volets.md](volets.md) et [native-taskbar.md](native-taskbar.md).
+- [ ] Volume : curseur, clic maintenu sur la glissière, molette, flèches, « ding » ; M ouvre le mélangeur, Échap et Entrée ferment la fenêtre.
+- [ ] Calendrier : mois, année, décennie, retour à aujourd'hui par la date du haut.
+- [ ] Clic droit sur le son et sur l'horloge : les panneaux de Windows, sans superposition avec les nôtres.
+- [ ] Barre de Windows (icône en bas du panneau de la flèche, ou clic droit sur la flèche) : elle reste jusqu'à « Masquer », quoi qu'on fasse entre-temps.
+- [ ] Jeu en plein écran exclusif pendant que la barre de Windows est affichée.
+- [ ] Redémarrage de l'Explorateur pendant que la barre de Windows est affichée.
+- [ ] Ces fenêtres et le bouton « Masquer » à une échelle autre que 100 %, sur plusieurs écrans, avec un écran tactile.
+- [ ] Fortnite entre deux parties : la barre ne doit pas réapparaître. Sinon, allonger `kLeaveMs` (`src/core/geometry.h`).
+
+## 8. À surveiller (anomalies non expliquées)
+- [ ] Mémoire après une longue journée (59 Mo au démarrage et 78 après usage, mesurés le 01/01/2027 ; voir [flou.md](flou.md#mémoire)).
 - [ ] Infobulles de la zone de droite (réseau, horloge...) : aucune ne s'est affichée lors de 5 essais de suite, puis toutes les suivantes, sans changement (voir `docs/m6.md`). Noter quand cela se produit.
 - [ ] Fenêtre des icônes masquées : ne s'est pas ouverte une fois (puis 5 réussites).
