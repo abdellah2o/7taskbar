@@ -53,6 +53,7 @@ protected:
     virtual void OnMouseLeave() noexcept = 0;
     virtual void OnKey(WPARAM key) noexcept = 0;
     virtual void OnKeyUp(WPARAM) noexcept {}
+    virtual void OnCharacter(wchar_t) noexcept {}
     // `modified` : Maj ou Ctrl enfoncée.
     virtual void OnWheel(int delta, bool modified) noexcept = 0;
     virtual void OnTimer(UINT_PTR id) noexcept = 0;
